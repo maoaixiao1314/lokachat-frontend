@@ -245,6 +245,140 @@ export type Digest = {
   unsure: DigestItem | null;
   total: number;
 };
+/** One thing in the sea (识海). Every node has evidence behind it; the page never invents one. */
+export type SeaNode = {
+  node_id: string;
+  kind: string;
+  label: string;
+  summary: string;
+  about: string;
+  /** owner_said | owner_material | research | inferred | system */
+  origin: string;
+  /** candidate | active | dormant | archived, or a gap's open | studying | waiting | closed */
+  state: string;
+  /** 1 shallows .. 4 seabed, or "frontier" for a gap */
+  layer: number | "frontier";
+  q: number;
+  s: number;
+  e: number;
+  stability: number;
+  mentions: number;
+  mastery: number | null;
+  sealed: boolean;
+  locked: boolean;
+  region: string | null;
+  evidence_count: number;
+  attrs: Record<string, unknown>;
+  created_at: string;
+  last_mentioned_at: string | null;
+};
+export type SeaEdge = { src: string; dst: string; rel: string; weight: number; co_activations: number };
+export type SeaStats = {
+  nodes: number;
+  by_origin: Record<string, number>;
+  by_layer: Record<string, number>;
+  by_kind: Record<string, number>;
+  by_state: Record<string, number>;
+  mastery: Record<string, number>;
+  frontier: { open: number; closed: number; dropped: number };
+  edges: number;
+  values: { node_id: string; label: string; state: string }[];
+};
+export type Sea = {
+  twin_id: string;
+  nodes: SeaNode[];
+  edges: SeaEdge[];
+  regions: { name: string; size: number }[];
+  stats: SeaStats;
+  ontology_version: string;
+};
+export type SeaNodeDetail = SeaNode & {
+  evidence: {
+    level: string;
+    quote: string;
+    source_url: string | null;
+    record: { speaker: string; channel: string; said_at: string } | null;
+  }[];
+  links: { rel: string; direction: "in" | "out"; node_id: string; label: string; kind: string; weight: number }[];
+  history: { node_id: string; label: string; version: number }[];
+};
+export type Gap = {
+  node_id: string;
+  label: string;
+  state: string;
+  reason: string;
+  priority: number;
+  attempts: number;
+  retry_after: string | null;
+  ask_owner: boolean;
+};
+export type SeaTrace = {
+  trace_id: string;
+  query: string;
+  audience: string;
+  lit: { node_id: string; kind: string; label: string; activation: number; score: number; seed: boolean }[];
+  chosen: string[];
+  diagnosis: string | null;
+  created_at: string;
+};
+export type SeaSnapshot = { day: string; stats: SeaStats };
+export type SeaRuntime = {
+  doing: { what: string; detail: string; since?: string };
+  activity: { what: string; detail: string; at: string }[];
+  last_consolidation: { at: string; change: { nodes: number; gaps_closed: number; gaps_open: number } } | null;
+  study_today: { done: number; budget: number };
+  frontier_top: Gap[];
+  last_relearn?: {
+    at: string; records: number; new_nodes: number; new_evidence: number; ontology: string;
+  } | null;
+  /** Hours uploaded text is kept in full; null keeps it. */
+  keep_raw_hours?: number | null;
+  /** Promises coming due in the next three days, soonest first. */
+  promises_due?: { node_id: string; label: string; due_at: string | null }[];
+};
+/** A prediction of what the owner will do, written before they do it. Never a memory. */
+export type Rehearsal = {
+  rehearsal_id: string;
+  situation: string;
+  about_label: string | null;
+  prediction: string;
+  options: string[];
+  confidence: number;
+  basis: string[];
+  due_at: string | null;
+  state: "open" | "settled" | "expired";
+  outcome: string | null;
+  correct: boolean | null;
+  settled_by: "owner" | "conversation" | null;
+  created_at: string;
+};
+export type Rehearsals = {
+  open: Rehearsal[];
+  settled: Rehearsal[];
+  expired: number;
+  stats: { settled: number; correct: number; accuracy: number | null; brier: number | null };
+};
+/** A kind of thing the twin noticed keeps coming up, drafted for the owner to adopt or not. */
+export type TypeProposal = {
+  id: string;
+  name: string;
+  label: string;
+  hint: string;
+  properties: { name: string; type: string }[];
+  relations: { name: string; from: string; to: string }[];
+  members: string[];
+  member_labels: string[];
+  status: "draft" | "accepted" | "rejected";
+  proposed_at: string;
+  moved?: number;
+};
+export type SeaTypes = {
+  proposals: TypeProposal[];
+  types: { name: string; label: string; hint: string; properties: { name: string; type: string }[] }[];
+  ontology_version: string;
+};
+export type SeaAction =
+  | "right" | "wrong" | "edit" | "delete" | "seal" | "unseal" | "confirm" | "drop" | "prioritize";
 export class TwinRequestError extends Error {
   constructor(
     message: string,
@@ -422,6 +556,99 @@ export function twinClient({
         `/v1/twins/${encodeURIComponent(id)}/grants`,
         "POST",
         { scope, granted },
+        signal,
+      ),
+    /** The sea: every node with its layer, region and how much evidence is behind it. */
+    sea: (id: string, archived = false, signal?: AbortSignal) =>
+      request<Sea>(
+        `/v1/twins/${encodeURIComponent(id)}/sea${archived ? "?archived=true" : ""}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    seaNode: (id: string, nodeId: string, signal?: AbortSignal) =>
+      request<SeaNodeDetail>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/nodes/${encodeURIComponent(nodeId)}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** The owner's hand on a memory. Delete is real; everything else is kept as history. */
+    correctNode: (id: string, nodeId: string, action: SeaAction, edit?: { label?: string; summary?: string }) =>
+      request<{ node: SeaNode | null; deleted: boolean }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/nodes/${encodeURIComponent(nodeId)}`,
+        "PATCH",
+        { action, ...(edit ?? {}) },
+      ),
+    frontier: (id: string, signal?: AbortSignal) =>
+      request<{ twin_id: string; gaps: Gap[] }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/frontier`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** "Go and learn this": a gap at the top of the frontier. */
+    learn: (id: string, topic: string) =>
+      request<{ twin_id: string; gap: { node_id: string; label: string; state: string } }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/frontier`,
+        "POST",
+        { topic },
+      ),
+    seaTraces: (id: string, signal?: AbortSignal) =>
+      request<{ twin_id: string; traces: SeaTrace[] }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/traces?limit=10`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    seaSnapshots: (id: string, signal?: AbortSignal) =>
+      request<{ twin_id: string; snapshots: SeaSnapshot[] }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/snapshots`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    rehearsals: (id: string, signal?: AbortSignal) =>
+      request<Rehearsals & { twin_id: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/rehearsals`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** The owner says how it actually went. This is the only thing that makes it learn. */
+    settleRehearsal: (id: string, rehearsalId: string, correct: boolean, outcome = "") =>
+      request<{ twin_id: string; rehearsal_id: string; state: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/rehearsals/${encodeURIComponent(rehearsalId)}`,
+        "POST",
+        { correct, outcome },
+      ),
+    seaTypes: (id: string, signal?: AbortSignal) =>
+      request<SeaTypes & { twin_id: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/types`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** The owner adopts a drafted kind into their own sea, or turns it down for good. */
+    decideType: (id: string, proposalId: string, action: "accept" | "reject") =>
+      request<{ twin_id: string; proposal: TypeProposal }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/types/${encodeURIComponent(proposalId)}`,
+        "POST",
+        { action },
+      ),
+    /** Learn everything kept again, with today's extractor. Runs in the background. */
+    relearn: (id: string) =>
+      request<{ twin_id: string; queued: boolean; reason?: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/relearn`,
+        "POST",
+        {},
+      ),
+    /** What it is doing with its time right now. */
+    runtime: (id: string, signal?: AbortSignal) =>
+      request<SeaRuntime & { twin_id: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/runtime`,
+        "GET",
+        undefined,
         signal,
       ),
     /** An observer reporting a situation it saw. Not a message from the person. */

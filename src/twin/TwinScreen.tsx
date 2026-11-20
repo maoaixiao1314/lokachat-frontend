@@ -29,6 +29,7 @@ import {
   type Source,
 } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
+import SeaPage from "./Sea";
 import "./twin.css";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -42,9 +43,10 @@ const client = twinClient({ getToken: async () => "via-proxy" });
 type Phase = "loading" | "register" | "retelling" | "thread" | "broken";
 
 /** The preview desk's pages. */
-type Tab = "preview" | "history" | "grants" | "digest" | "record";
+type Tab = "preview" | "sea" | "history" | "grants" | "digest" | "record";
 const TABS: [Tab, string][] = [
   ["preview", "预览"],
+  ["sea", "识海"],
   ["history", "对话记录"],
   ["grants", "授权"],
   ["digest", "今日学到"],
@@ -374,6 +376,7 @@ export default function TwinScreen() {
         {phase === "thread" && (
           <section className="dock" aria-label="预览台">
             <Desk
+              twinId={twinId}
               onResearch={() => setHint(RESEARCH_HINT)}
               jobs={jobs}
               tab={tab}
@@ -575,6 +578,7 @@ function VoiceStage({
 // ──────────────────────────────── the preview desk ────────────────────────────────
 
 function Desk({
+  twinId,
   onResearch,
   jobs,
   tab,
@@ -596,6 +600,7 @@ function Desk({
   onRefreshDigest,
   onClose,
 }: {
+  twinId: string | null;
   onResearch: () => void;
   jobs: Job[];
   tab: Tab;
@@ -635,6 +640,7 @@ function Desk({
           <Preview onResearch={onResearch} jobs={jobs} sources={sources} picked={picked} setPicked={setPicked} onMark={onMark}
                    onAddMaterial={onAddMaterial} />
         )}
+        {tab === "sea" && twinId && <SeaPage twinId={twinId} />}
         {tab === "history" && <History thread={thread} busy={busy} onAnswer={onAnswer} />}
         {tab === "grants" && (
           <GrantsPage grants={grants} sources={sources} busy={busy} onGrant={onGrant}

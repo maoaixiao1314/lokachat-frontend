@@ -2001,3 +2001,184 @@
   min-height: 0;
   height: 100%;
 }
+
+/* ── 识海: the sea, as a cross-section. Depth is meaning: shallows are episodes, the seabed is
+   what they hold as their own, the frontier above the water is what it does not know yet. ── */
+.twin-root .sea {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 12px;
+}
+.twin-root .sea-dim { color: var(--muted); }
+.twin-root .sea-error { color: var(--red); margin: 0; }
+.twin-root .sea-empty {
+  margin: 0;
+  padding: 28px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  line-height: 1.7;
+  text-align: center;
+}
+.twin-root .sea-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.twin-root .sea-doing { display: flex; align-items: center; gap: 8px; }
+.twin-root .sea-doing .dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--dim);
+}
+.twin-root .sea-doing .dot.study { background: var(--busy); box-shadow: 0 0 8px var(--busy); }
+.twin-root .sea-doing .dot.consolidate { background: var(--think); box-shadow: 0 0 8px var(--think); }
+.twin-root .sea-nums { display: flex; flex-wrap: wrap; gap: 14px; }
+.twin-root .sea-num { display: flex; flex-direction: column; align-items: flex-end; }
+.twin-root .sea-num b { font: 600 15px var(--f-mono); color: var(--fg); }
+.twin-root .sea-num span { font-size: 10.5px; color: var(--muted); }
+
+.twin-root .sea-map {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(20, 30, 46, 0.5), rgba(3, 5, 9, 0.95));
+}
+.twin-root .sea-band { fill: transparent; }
+.twin-root .sea-band-frontier { fill: rgba(242, 201, 76, 0.04); }
+.twin-root .sea-band-1 { fill: rgba(111, 227, 189, 0.035); }
+.twin-root .sea-band-2 { fill: rgba(156, 192, 255, 0.035); }
+.twin-root .sea-band-3 { fill: rgba(185, 166, 255, 0.05); }
+.twin-root .sea-band-4 { fill: rgba(185, 166, 255, 0.09); }
+.twin-root .sea-band-label { fill: var(--dim); font: 10.5px var(--f-ui); }
+.twin-root .sea-region { fill: var(--muted); font: 10px var(--f-ui); opacity: 0.8; }
+.twin-root .sea-edge { stroke: var(--speak); stroke-width: 0.7; }
+.twin-root .sea-edge.hot { stroke: var(--glow); stroke-width: 1.4; }
+.twin-root .sea-node { cursor: pointer; }
+.twin-root .sea-node circle { transition: r 0.2s, filter 0.2s; }
+.twin-root .sea-node.lit circle { filter: drop-shadow(0 0 4px var(--glow)); }
+.twin-root .sea-node.chosen circle { stroke: #fff; stroke-width: 1.6; filter: drop-shadow(0 0 7px var(--glow)); }
+.twin-root .sea-node.picked circle { stroke: #fff; stroke-width: 2; }
+.twin-root .sea-node:hover circle { filter: drop-shadow(0 0 6px var(--glow)); }
+.twin-root .sea-label { fill: var(--fg); font: 10.5px var(--f-ui); pointer-events: none; }
+
+.twin-root .sea-legend {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 11px; color: var(--muted);
+}
+.twin-root .sea-legend i {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px;
+}
+.twin-root .sea-legend i.hollow { border: 1px dashed var(--muted); background: none; }
+.twin-root .sea-legend label, .twin-root .sea-trace label { display: flex; align-items: center; gap: 5px; }
+.twin-root .sea-trace {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px;
+}
+.twin-root .sea-q { color: var(--fg); }
+
+.twin-root .sea-cols {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px;
+}
+@media (max-width: 900px) {
+  .twin-root .sea-cols { grid-template-columns: minmax(0, 1fr); }
+}
+.twin-root .sea h4 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--fg); }
+.twin-root .sea h5 { margin: 12px 0 6px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.twin-root .sea-frontier, .twin-root .sea-detail, .twin-root .sea-growth {
+  border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; min-width: 0;
+}
+.twin-root .sea-learn { display: flex; gap: 6px; margin-bottom: 10px; }
+.twin-root .sea-learn input {
+  flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; color: var(--fg); padding: 6px 9px; font: 12px var(--f-ui);
+}
+.twin-root .sea button {
+  background: rgba(156, 192, 255, 0.1); border: 1px solid var(--line); color: var(--fg);
+  border-radius: 8px; padding: 5px 10px; font: 11.5px var(--f-ui); cursor: pointer;
+}
+.twin-root .sea button:disabled { opacity: 0.4; cursor: default; }
+.twin-root .sea button.mini { padding: 2px 7px; font-size: 10.5px; margin-left: 4px; }
+.twin-root .sea button.link {
+  background: none; border: none; padding: 0; color: var(--speak); text-align: left;
+}
+.twin-root .sea button.danger { color: var(--red); }
+.twin-root .sea-gap { padding: 8px 0; border-top: 1px solid var(--line); }
+.twin-root .sea-gap.studying .sea-bar i { background: var(--busy); }
+.twin-root .sea-gap-top, .twin-root .sea-gap-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.twin-root .sea-gap-foot { font-size: 10.5px; margin-top: 4px; }
+.twin-root .sea-bar {
+  height: 3px; margin-top: 5px; border-radius: 2px; background: rgba(130, 165, 215, 0.1);
+}
+.twin-root .sea-bar i { display: block; height: 100%; border-radius: 2px; background: var(--speak); }
+.twin-root .sea-card h3 { margin: 8px 0 4px; font-size: 14px; font-weight: 500; }
+.twin-root .sea-card p { margin: 0 0 4px; line-height: 1.6; }
+.twin-root .sea-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.twin-root .sea .chip {
+  font-size: 10px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line);
+  color: var(--muted);
+}
+.twin-root .sea .chip.warn { color: var(--busy); }
+.twin-root .sea-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.twin-root .sea-evidence li { line-height: 1.6; }
+.twin-root .sea-evidence q { color: var(--fg); margin: 0 4px; }
+.twin-root .sea-evidence a { color: var(--speak); }
+.twin-root .sea-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.twin-root .sea-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.twin-root .sea-spark {
+  display: flex; align-items: flex-end; gap: 3px; height: 64px; margin-bottom: 6px;
+}
+.twin-root .sea-spark div {
+  flex: 1; max-width: 18px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end;
+}
+.twin-root .sea-spark i { display: block; width: 100%; }
+.twin-root .sea-spark i.l1 { background: rgba(111, 227, 189, 0.7); }
+.twin-root .sea-spark i.l2 { background: rgba(156, 192, 255, 0.7); }
+.twin-root .sea-spark i.l3 { background: rgba(185, 166, 255, 0.7); }
+.twin-root .sea-spark i.l4 { background: rgba(185, 166, 255, 1); }
+.twin-root .sea input[type="checkbox"] {
+  appearance: auto; width: auto; height: auto; min-width: 0; margin: 0; padding: 0;
+  border: none; background: none; box-shadow: none; flex: none;
+}
+.twin-root .sea-legend label, .twin-root .sea-trace label { white-space: nowrap; }
+.twin-root .sea button { min-height: 0; height: auto; line-height: 1.4; }
+.twin-root .sea-3d {
+  display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; cursor: grab;
+  touch-action: none;
+  background: radial-gradient(ellipse at 50% 35%, rgba(20, 30, 46, 0.7), rgba(3, 5, 9, 0.98) 70%);
+}
+.twin-root .sea-3d:active { cursor: grabbing; }
+.twin-root .sea-views { display: inline-flex; gap: 0; }
+.twin-root .sea-views button { border-radius: 0; }
+.twin-root .sea-views button:first-child { border-radius: 8px 0 0 8px; }
+.twin-root .sea-views button:last-child { border-radius: 0 8px 8px 0; border-left: none; }
+.twin-root .sea-views button.on { background: rgba(156, 192, 255, 0.28); color: #fff; }
+.twin-root .sea-doing { flex-wrap: wrap; }
+.twin-root .sea-due {
+  font-size: 11px; color: var(--busy); border: 1px solid rgba(242, 201, 76, 0.3);
+  border-radius: 6px; padding: 1px 6px;
+}
+.twin-root .sea-relearn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.twin-root .sea-doing .dot.relearn { background: var(--speak); box-shadow: 0 0 8px var(--speak); }
+.twin-root .sea-kinds { display: flex; flex-direction: column; gap: 8px; }
+.twin-root .sea-kind-draft {
+  border: 1px solid rgba(185, 166, 255, 0.4); background: rgba(185, 166, 255, 0.06);
+  border-radius: 12px; padding: 11px 13px;
+}
+.twin-root .sea-kind-draft p { margin: 4px 0; line-height: 1.6; }
+.twin-root .sea-kind-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.twin-root .sea-kind-head b { font-weight: 500; color: var(--think); }
+.twin-root .sea-rehearsal {
+  border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.twin-root .sea-rehearsal h4 { margin: 0; }
+.twin-root .sea-rehearsal p { margin: 0; line-height: 1.6; }
+.twin-root .sea-rh { border-top: 1px solid var(--line); padding-top: 8px; line-height: 1.6; }
+.twin-root .sea-rh.done { padding-top: 6px; font-size: 11.5px; }
+.twin-root .sea-rh.hit > span:first-child { color: var(--ok); }
+.twin-root .sea-rh.miss > span:first-child { color: var(--red); }
+.twin-root .sea-doing .dot.rehearse { background: var(--think); box-shadow: 0 0 8px var(--think); }
