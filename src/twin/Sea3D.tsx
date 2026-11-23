@@ -11,14 +11,16 @@
  */
 import React, { useEffect, useRef } from "react";
 import type { Sea, SeaNode } from "../api/twin";
+import { bi, tr } from "../i18n";
 
 const FOCAL = 900;
 const HEIGHT = 460;
 /** Height of each layer in world units. Up the screen is negative. */
 const LAYER_Y: Record<string, number> = { frontier: -230, "1": -120, "2": 0, "3": 115, "4": 215 };
-const LAYER_NAME: Record<string, string> = {
-  frontier: "边疆", "1": "浅海 · 经历", "2": "中层 · 知识", "3": "深层 · 模式", "4": "海床 · 自我",
-};
+const LAYER_NAME: Record<string, string> = bi({
+  frontier: ["缺口", "Gaps"], "1": ["事件层", "Events"], "2": ["实体与事实层", "Entities & facts"],
+  "3": ["规律层", "Patterns"], "4": ["价值观层", "Values"],
+});
 const ORIGIN_VAR: Record<string, string> = {
   owner_said: "--listen", owner_material: "--speak", research: "--busy", inferred: "--think",
   system: "--muted",
@@ -316,6 +318,6 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
 
   return (
     <canvas ref={ref} className="sea-3d" style={{ height: HEIGHT }}
-            aria-label="识海三维视图：拖动旋转，滚轮缩放，点一个点看它从哪来" />
+            aria-label={tr("识海三维视图：拖动旋转，滚轮缩放，点一个点看它从哪来", "3D memory view: drag to rotate, scroll to zoom, click a dot to see where it came from")} />
   );
 }

@@ -22,6 +22,7 @@ import {
   type Rehearsals,
 } from "../api/twin";
 import Sea3D from "./Sea3D";
+import { bi, tr } from "../i18n";
 
 const VIEW_KEY = "loka.sea.view";
 type View = "plane" | "3d";
@@ -36,43 +37,64 @@ function savedView(): View {
 const client = twinClient({ getToken: async () => "via-proxy" });
 
 const W = 800;
-const BANDS: { key: string; label: string; top: number; bottom: number }[] = [
-  { key: "frontier", label: "边疆 · 还不懂的", top: 14, bottom: 74 },
-  { key: "1", label: "浅海 · 经历", top: 86, bottom: 176 },
-  { key: "2", label: "中层 · 知识", top: 188, bottom: 338 },
-  { key: "3", label: "深层 · 模式", top: 350, bottom: 420 },
-  { key: "4", label: "海床 · 自我", top: 432, bottom: 492 },
+const BAND_NAME = bi({
+  frontier: ["缺口 · 还不懂的", "Gaps · not yet known"],
+  "1": ["事件层", "Events"],
+  "2": ["实体与事实层", "Entities & facts"],
+  "3": ["规律层", "Patterns"],
+  "4": ["价值观层", "Values"],
+});
+const BANDS: { key: keyof typeof BAND_NAME; label: string; top: number; bottom: number }[] = [
+  { key: "frontier", get label() { return BAND_NAME.frontier; }, top: 14, bottom: 74 },
+  { key: "1", get label() { return BAND_NAME["1"]; }, top: 86, bottom: 176 },
+  { key: "2", get label() { return BAND_NAME["2"]; }, top: 188, bottom: 338 },
+  { key: "3", get label() { return BAND_NAME["3"]; }, top: 350, bottom: 420 },
+  { key: "4", get label() { return BAND_NAME["4"]; }, top: 432, bottom: 492 },
 ];
 const H = 504;
 const LEFT = 104;
 
+const ORIGIN_NAME = bi({
+  owner_said: ["你说的", "You said"],
+  owner_material: ["你给的材料", "Your material"],
+  research: ["它自己查的", "It looked up"],
+  inferred: ["它推断的", "It inferred"],
+  system: ["系统", "System"],
+});
 const ORIGIN: Record<string, { label: string; color: string }> = {
-  owner_said: { label: "你说的", color: "var(--listen)" },
-  owner_material: { label: "你给的材料", color: "var(--speak)" },
-  research: { label: "它自己查的", color: "var(--busy)" },
-  inferred: { label: "它推断的", color: "var(--think)" },
-  system: { label: "系统", color: "var(--muted)" },
+  owner_said: { get label() { return ORIGIN_NAME.owner_said; }, color: "var(--listen)" },
+  owner_material: { get label() { return ORIGIN_NAME.owner_material; }, color: "var(--speak)" },
+  research: { get label() { return ORIGIN_NAME.research; }, color: "var(--busy)" },
+  inferred: { get label() { return ORIGIN_NAME.inferred; }, color: "var(--think)" },
+  system: { get label() { return ORIGIN_NAME.system; }, color: "var(--muted)" },
 };
-const KIND: Record<string, string> = {
-  person: "人", project: "项目", topic: "话题", fact: "事实", concept: "知识", source: "来源",
-  event: "经历", judgment: "判断", tendency: "倾向", value: "价值观", gap: "缺口",
-  promise: "约定",
-};
-const STATE: Record<string, string> = {
-  candidate: "候选（还要再听到一次）", active: "清楚", dormant: "模糊了", archived: "归档",
-  open: "待学", studying: "正在学", waiting: "过几天再试", closed: "学完了", dropped: "不学了",
-};
-const REASON: Record<string, string> = {
-  asked: "你让它查的", recall_empty: "被问到却想不起来", unknown_term: "你提到的新词",
-  failed_quiz: "自测没答上", contradiction: "资料互相矛盾", low_confidence: "把握不够的判断",
-};
-const LEVEL: Record<string, string> = {
-  quote: "原话", observation: "观察", inference: "推断",
-};
-const CHANNEL: Record<string, string> = {
-  chat: "聊天", registration: "注册时填写", material: "你给的材料", research: "它查的网页",
-};
-const MASTERY = ["听说过", "了解", "能解释", "能用在你的事上"];
+const KIND: Record<string, string> = bi({
+  person: ["人", "Person"], project: ["项目", "Project"], topic: ["话题", "Topic"], fact: ["事实", "Fact"],
+  concept: ["知识", "Concept"], source: ["来源", "Source"], event: ["经历", "Event"], judgment: ["判断", "Judgment"],
+  tendency: ["倾向", "Tendency"], value: ["价值观", "Value"], gap: ["缺口", "Gap"], promise: ["约定", "Promise"],
+});
+const STATE: Record<string, string> = bi({
+  candidate: ["候选（还要再听到一次）", "Candidate (needs one more mention)"], active: ["清楚", "Clear"],
+  dormant: ["模糊了", "Fading"], archived: ["归档", "Archived"],
+  open: ["待学", "To learn"], studying: ["正在学", "Studying"], waiting: ["过几天再试", "Retry in a few days"],
+  closed: ["学完了", "Learned"], dropped: ["不学了", "Dropped"],
+});
+const REASON: Record<string, string> = bi({
+  asked: ["你让它查的", "You asked"], recall_empty: ["被问到却想不起来", "Asked but couldn't recall"],
+  unknown_term: ["你提到的新词", "New term you used"], failed_quiz: ["自测没答上", "Failed its self-test"],
+  contradiction: ["资料互相矛盾", "Sources disagree"], low_confidence: ["把握不够的判断", "Low-confidence judgment"],
+});
+const LEVEL: Record<string, string> = bi({
+  quote: ["原话", "Quote"], observation: ["观察", "Observation"], inference: ["推断", "Inference"],
+});
+const CHANNEL: Record<string, string> = bi({
+  chat: ["聊天", "Chat"], registration: ["注册时填写", "Sign-up form"], material: ["你给的材料", "Your material"],
+  research: ["它查的网页", "Web page it read"],
+});
+const MASTERY: Record<number, string> = bi({
+  0: ["听说过", "Heard of"], 1: ["了解", "Knows what it is"], 2: ["能解释", "Can explain"],
+  3: ["能用在你的事上", "Can apply to your work"],
+} as Record<string, [string, string]>);
 
 /** A stable pseudo-random number in [0, 1) from a string, so the map does not reshuffle. */
 function hash(text: string, salt = 0): number {
@@ -191,7 +213,7 @@ export default function SeaPage({ twinId }: { twinId: string }) {
     client.seaNode(twinId, nodeId).then(setDetail).catch((e) => setError((e as Error).message));
 
   const act = async (nodeId: string, action: SeaAction) => {
-    if (action === "delete" && !window.confirm("真的删掉这条记忆？删掉就找不回来了。")) return;
+    if (action === "delete" && !window.confirm(tr("真的删掉这条记忆？删掉就找不回来了。", "Delete this memory? It can't be recovered."))) return;
     try {
       const out = await client.correctNode(twinId, nodeId, action);
       if (out.deleted) setDetail(null);
@@ -221,7 +243,7 @@ export default function SeaPage({ twinId }: { twinId: string }) {
   const lit = new Set(replay && last ? last.lit.map((l) => l.node_id) : []);
   const chosen = new Set(replay && last ? last.chosen : []);
 
-  if (!sea) return <div className="sea"><p className="sea-dim">{error || "正在读识海…"}</p></div>;
+  if (!sea) return <div className="sea"><p className="sea-dim">{error || tr("正在读识海…", "Loading memory…")}</p></div>;
 
   const stats = sea.stats;
   const empty = stats.nodes === 0 && gaps.length === 0;
@@ -234,12 +256,12 @@ export default function SeaPage({ twinId }: { twinId: string }) {
       <div className="sea-head">
         <Doing runtime={runtime} />
         <div className="sea-nums">
-          <Num label="记忆" value={stats.nodes} />
+          <Num label={tr("记忆", "Memories")} value={stats.nodes} />
           {Object.entries(ORIGIN).filter(([k]) => stats.by_origin[k]).map(([k, o]) => (
             <Num key={k} label={o.label} value={stats.by_origin[k]} color={o.color} />
           ))}
-          <Num label="平均掌握" value={concepts ? (mastered / concepts).toFixed(1) : "—"} />
-          <Num label="待学 / 学完" value={`${stats.frontier.open} / ${stats.frontier.closed}`} />
+          <Num label={tr("平均掌握", "Avg. mastery")} value={concepts ? (mastered / concepts).toFixed(1) : "—"} />
+          <Num label={tr("待学 / 学完", "To learn / learned")} value={`${stats.frontier.open} / ${stats.frontier.closed}`} />
         </div>
       </div>
 
@@ -249,11 +271,11 @@ export default function SeaPage({ twinId }: { twinId: string }) {
       }} />}
 
       {empty ? (
-        <p className="sea-empty">识海还是空的。跟它多聊聊你在做的事，或者让它去查点什么，这里就会一点点长出来。</p>
+        <p className="sea-empty">{tr("识海还是空的。跟它多聊聊你在做的事，或者让它去查点什么，这里就会一点点长出来。", "Memory is empty. Talk about what you're working on, or have it look something up, and it will start to grow here.")}</p>
       ) : view === "3d" ? (
         <Sea3D sea={sea} lit={lit} chosen={chosen} picked={detail?.node_id ?? null} onPick={open} />
       ) : (
-        <svg className="sea-map" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="识海剖面图">
+        <svg className="sea-map" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tr("识海剖面图", "Memory cross-section")}>
           {BANDS.map((b) => (
             <g key={b.key}>
               <rect x={0} y={b.top} width={W} height={b.bottom - b.top}
@@ -296,42 +318,42 @@ export default function SeaPage({ twinId }: { twinId: string }) {
       )}
 
       <div className="sea-legend">
-        <span className="sea-views" role="group" aria-label="视图">
-          <button className={view === "plane" ? "on" : ""} onClick={() => setView("plane")}>剖面</button>
+        <span className="sea-views" role="group" aria-label={tr("视图", "View")}>
+          <button className={view === "plane" ? "on" : ""} onClick={() => setView("plane")}>{tr("剖面", "Layers")}</button>
           <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D</button>
         </span>
         {Object.entries(ORIGIN).map(([k, o]) => (
           <span key={k}><i style={{ background: o.color }} />{o.label}</span>
         ))}
-        <span><i className="hollow" />候选</span>
-        <span className="sea-dim">点越大越牢固 · 越淡越模糊</span>
-        <label><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />显示归档</label>
+        <span><i className="hollow" />{tr("候选", "Candidate")}</span>
+        <span className="sea-dim">{tr("点越大越牢固 · 越淡越模糊", "Bigger = more stable · fainter = fading")}</span>
+        <label><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />{tr("显示归档", "Show archived")}</label>
       </div>
 
       {last && (
         <div className="sea-trace">
           <label>
             <input type="checkbox" checked={replay} onChange={(e) => setReplay(e.target.checked)} />
-            回放最近一次回想
+            {tr("回放最近一次回想", "Replay the last recall")}
           </label>
-          <span className="sea-q">「{last.query}」</span>
+          <span className="sea-q">“{last.query}”</span>
           <span className="sea-dim">
             {last.chosen.length
-              ? `亮了 ${last.lit.length} 个，选了 ${last.chosen.length} 个`
-              : DIAGNOSIS[last.diagnosis ?? ""] ?? "什么也没想起来"}
+              ? tr(`亮了 ${last.lit.length} 个，选了 ${last.chosen.length} 个`, `${last.lit.length} lit up, ${last.chosen.length} chosen`)
+              : DIAGNOSIS[last.diagnosis ?? ""] ?? tr("什么也没想起来", "Nothing came to mind")}
           </span>
         </div>
       )}
 
       <div className="sea-cols">
         <section className="sea-frontier">
-          <h4>边疆 · 它知道自己还不懂的</h4>
+          <h4>{tr("缺口 · 它知道自己还不懂的", "Gaps · what it knows it doesn't know")}</h4>
           <div className="sea-learn">
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="让它去学…"
+            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={tr("让它去学…", "Have it learn…")}
                    onKeyDown={(e) => e.key === "Enter" && learn()} maxLength={60} />
-            <button onClick={learn} disabled={!topic.trim()}>去学</button>
+            <button onClick={learn} disabled={!topic.trim()}>{tr("去学", "Learn")}</button>
           </div>
-          {gaps.length === 0 && <p className="sea-dim">边疆是空的：它暂时没发现自己不懂什么。</p>}
+          {gaps.length === 0 && <p className="sea-dim">{tr("没有缺口：它暂时没发现自己不懂什么。", "No gaps: it hasn't found anything it doesn't know yet.")}</p>}
           {gaps.map((g) => (
             <div key={g.node_id} className={`sea-gap ${g.state}`}>
               <div className="sea-gap-top">
@@ -341,10 +363,10 @@ export default function SeaPage({ twinId }: { twinId: string }) {
               <div className="sea-bar"><i style={{ width: `${Math.min(100, g.priority * 100)}%` }} /></div>
               <div className="sea-gap-foot">
                 <span className="sea-dim">{REASON[g.reason] ?? g.reason}
-                  {g.attempts ? ` · 试过 ${g.attempts} 次` : ""}{g.ask_owner ? " · 想问你" : ""}</span>
+                  {g.attempts ? tr(` · 试过 ${g.attempts} 次`, ` · tried ${g.attempts}×`) : ""}{g.ask_owner ? tr(" · 想问你", " · wants to ask you") : ""}</span>
                 <span>
-                  <button className="mini" onClick={() => act(g.node_id, "prioritize")}>提前</button>
-                  <button className="mini" onClick={() => act(g.node_id, "drop")}>别学这个</button>
+                  <button className="mini" onClick={() => act(g.node_id, "prioritize")}>{tr("提前", "Prioritise")}</button>
+                  <button className="mini" onClick={() => act(g.node_id, "drop")}>{tr("别学这个", "Skip this")}</button>
                 </span>
               </div>
             </div>
@@ -353,7 +375,7 @@ export default function SeaPage({ twinId }: { twinId: string }) {
 
         <section className="sea-detail">
           {detail ? <Detail d={detail} onAct={act} onOpen={open} kindName={kindName} /> : (
-            <p className="sea-dim">点识海里任意一个点，看它是从哪句话来的。</p>
+            <p className="sea-dim">{tr("点识海里任意一个点，看它是从哪句话来的。", "Click any dot to see which sentence it came from.")}</p>
           )}
         </section>
       </div>
@@ -372,12 +394,12 @@ export default function SeaPage({ twinId }: { twinId: string }) {
   );
 }
 
-const DIAGNOSIS: Record<string, string> = {
-  never_learned: "没学过，记到边疆了",
-  archived_woken: "以前知道、淡忘了，刚想起来一点",
-  sea_empty: "识海还是空的",
-  no_match: "没想起相关的",
-};
+const DIAGNOSIS: Record<string, string> = bi({
+  never_learned: ["没学过，记成了一个缺口", "Never learned; logged as a gap"],
+  archived_woken: ["以前知道、淡忘了，刚想起来一点", "Knew it once, had faded; partly recalled now"],
+  sea_empty: ["识海还是空的", "Memory is empty"],
+  no_match: ["没想起相关的", "Nothing related came to mind"],
+});
 
 function Num({ label, value, color }: { label: string; value: React.ReactNode; color?: string }) {
   return (
@@ -391,17 +413,17 @@ function Num({ label, value, color }: { label: string; value: React.ReactNode; c
 function Doing({ runtime }: { runtime: SeaRuntime | null }) {
   if (!runtime) return <div className="sea-doing sea-dim">…</div>;
   const d = runtime.doing;
-  const text = d.what === "study" ? `正在学「${d.detail}」`
-    : d.what === "consolidate" ? "正在整理记忆"
-    : d.what === "relearn" ? "正在用新规则重新学"
-    : d.what === "rehearse" ? "正在预演你接下来会怎么做" : "在休息";
+  const text = d.what === "study" ? tr(`正在学「${d.detail}」`, `Studying “${d.detail}”`)
+    : d.what === "consolidate" ? tr("正在整理记忆", "Consolidating memory")
+    : d.what === "relearn" ? tr("正在用新规则重新学", "Relearning with the new rules")
+    : d.what === "rehearse" ? tr("正在预演你接下来会怎么做", "Predicting what you'll do next") : tr("在休息", "Resting");
   return (
     <div className="sea-doing">
       <i className={`dot ${d.what}`} />
       <span>{text}</span>
-      <span className="sea-dim">今天学了 {runtime.study_today.done}/{runtime.study_today.budget}</span>
+      <span className="sea-dim">{tr("今天学了 ", "Studied today ")}{runtime.study_today.done}/{runtime.study_today.budget}</span>
       {(runtime.promises_due ?? []).slice(0, 2).map((p) => (
-        <span key={p.node_id} className="sea-due">约定：{p.label}（{(p.due_at ?? "").replace("T", " ")}）</span>
+        <span key={p.node_id} className="sea-due">{tr("约定：", "Promise: ")}{p.label} ({(p.due_at ?? "").replace("T", " ")})</span>
       ))}
     </div>
   );
@@ -413,7 +435,7 @@ function Detail({ d, onAct, onOpen, kindName }: {
   onOpen: (id: string) => void;
   kindName: (kind: string) => string;
 }) {
-  const layer = d.layer === "frontier" ? "边疆" : BANDS.find((b) => b.key === String(d.layer))?.label;
+  const layer = d.layer === "frontier" ? BAND_NAME.frontier : BANDS.find((b) => b.key === String(d.layer))?.label;
   return (
     <div className="sea-card">
       <div className="sea-chips">
@@ -421,22 +443,22 @@ function Detail({ d, onAct, onOpen, kindName }: {
         <span className="chip">{layer}</span>
         <span className="chip" style={{ color: ORIGIN[d.origin]?.color }}>{ORIGIN[d.origin]?.label ?? d.origin}</span>
         <span className="chip">{STATE[d.state] ?? d.state}</span>
-        {d.sealed && <span className="chip warn">已封印</span>}
+        {d.sealed && <span className="chip warn">{tr("已封印", "Sealed")}</span>}
       </div>
       <h3>{d.label}</h3>
       {d.summary && d.summary !== d.label && <p>{d.summary}</p>}
       {typeof d.attrs.previous_kind === "string" && (
-        <p className="sea-dim">原来记作「{kindName(d.attrs.previous_kind)}」，你加了新类型后归到这里</p>
+        <p className="sea-dim">{tr(`原来记作「${kindName(d.attrs.previous_kind)}」，你加了新类型后归到这里`, `Was filed as “${kindName(d.attrs.previous_kind)}”; moved here when you added a new type`)}</p>
       )}
       <p className="sea-dim">
-        把握 {Math.round(d.q * 100)}% · 提到 {d.mentions} 次
-        {d.mastery != null && ` · 掌握：${MASTERY[d.mastery] ?? d.mastery}`}
-        {d.kind === "promise" && d.attrs.due_at ? ` · 约在 ${String(d.attrs.due_at).replace("T", " ")}` : ""}
-        {d.kind === "promise" && d.attrs.expired ? " · 已过期" : ""}
+        {tr(`把握 ${Math.round(d.q * 100)}% · 提到 ${d.mentions} 次`, `Confidence ${Math.round(d.q * 100)}% · mentioned ${d.mentions}×`)}
+        {d.mastery != null && tr(` · 掌握：${MASTERY[d.mastery] ?? d.mastery}`, ` · mastery: ${MASTERY[d.mastery] ?? d.mastery}`)}
+        {d.kind === "promise" && d.attrs.due_at ? tr(` · 约在 ${String(d.attrs.due_at).replace("T", " ")}`, ` · due ${String(d.attrs.due_at).replace("T", " ")}`) : ""}
+        {d.kind === "promise" && d.attrs.expired ? tr(" · 已过期", " · expired") : ""}
       </p>
 
-      <h5>证据</h5>
-      {d.evidence.length === 0 && <p className="sea-dim">没有证据。</p>}
+      <h5>{tr("证据", "Evidence")}</h5>
+      {d.evidence.length === 0 && <p className="sea-dim">{tr("没有证据。", "No evidence.")}</p>}
       <ul className="sea-evidence">
         {d.evidence.map((e, i) => (
           <li key={i}>
@@ -444,7 +466,7 @@ function Detail({ d, onAct, onOpen, kindName }: {
             <q>{e.quote}</q>
             <span className="sea-dim">
               {e.record ? ` ${CHANNEL[e.record.channel] ?? e.record.channel} · ${e.record.said_at.slice(0, 10)}` : ""}
-              {e.source_url && <> · <a href={e.source_url} target="_blank" rel="noreferrer">原网页</a></>}
+              {e.source_url && <> · <a href={e.source_url} target="_blank" rel="noreferrer">{tr("原网页", "Source page")}</a></>}
             </span>
           </li>
         ))}
@@ -452,7 +474,7 @@ function Detail({ d, onAct, onOpen, kindName }: {
 
       {d.links.length > 0 && (
         <>
-          <h5>连着</h5>
+          <h5>{tr("连着", "Linked to")}</h5>
           <div className="sea-links">
             {mergeLinks(d.links).slice(0, 12).map((l) => (
               <button key={l.node_id} className="link" onClick={() => onOpen(l.node_id)}>
@@ -464,31 +486,33 @@ function Detail({ d, onAct, onOpen, kindName }: {
       )}
       {d.history.length > 0 && (
         <>
-          <h5>以前</h5>
+          <h5>{tr("以前", "Earlier versions")}</h5>
           <ul className="sea-evidence">{d.history.map((h) => <li key={h.node_id}>v{h.version} {h.label}</li>)}</ul>
         </>
       )}
 
       <div className="sea-actions">
         {d.kind === "value" && d.state === "candidate" && (
-          <button onClick={() => onAct(d.node_id, "confirm")}>这是我认定的</button>
+          <button onClick={() => onAct(d.node_id, "confirm")}>{tr("这是我认定的", "Yes, this is mine")}</button>
         )}
-        {d.kind !== "gap" && <button onClick={() => onAct(d.node_id, "right")}>对</button>}
-        {d.kind !== "gap" && <button onClick={() => onAct(d.node_id, "wrong")}>不对</button>}
+        {d.kind !== "gap" && <button onClick={() => onAct(d.node_id, "right")}>{tr("对", "Right")}</button>}
+        {d.kind !== "gap" && <button onClick={() => onAct(d.node_id, "wrong")}>{tr("不对", "Wrong")}</button>}
         <button onClick={() => onAct(d.node_id, d.sealed ? "unseal" : "seal")}>
-          {d.sealed ? "解除封印" : "封印（永不提起）"}
+          {d.sealed ? tr("解除封印", "Unseal") : tr("封印（永不提起）", "Seal (never bring up)")}
         </button>
-        <button className="danger" onClick={() => onAct(d.node_id, "delete")}>删除</button>
+        <button className="danger" onClick={() => onAct(d.node_id, "delete")}>{tr("删除", "Delete")}</button>
       </div>
     </div>
   );
 }
 
-const REL: Record<string, string> = {
-  works_on: "在做", knows: "认识", involved_in: "参与", part_of: "属于", concerns: "关于",
-  explains: "解释", caused: "导致", contradicts: "矛盾", learned_from: "学自", fills: "补上",
-  gap_of: "缺口", sank_from: "沉淀自", co_occurs: "常一起出现",
-};
+const REL: Record<string, string> = bi({
+  works_on: ["在做", "works on"], knows: ["认识", "knows"], involved_in: ["参与", "involved in"],
+  part_of: ["属于", "part of"], concerns: ["关于", "about"], explains: ["解释", "explains"],
+  caused: ["导致", "caused"], contradicts: ["矛盾", "contradicts"], learned_from: ["学自", "learned from"],
+  fills: ["补上", "fills"], gap_of: ["缺口", "gap of"], sank_from: ["沉淀自", "formed from"],
+  co_occurs: ["常一起出现", "often together"],
+});
 
 /** One row per neighbour. "Often come up together" is the weakest thing two memories can
  *  share, so it is only shown when nothing more specific links them. */
@@ -517,21 +541,21 @@ function RehearsalPanel({ r, onSettle }: {
   return (
     <section className="sea-rehearsal">
       <h4>
-        预演 · 它猜你会怎么做
+        {tr("预演 · 它猜你会怎么做", "Rehearsal · what it predicts you'll do")}
         <span className="sea-dim">
-          {s.settled ? ` 猜对 ${s.correct}/${s.settled}（${Math.round((s.accuracy ?? 0) * 100)}%）` : " 还没有结算过"}
-          {r.expired ? ` · ${r.expired} 条过期没结果` : ""}
+          {s.settled ? tr(` 猜对 ${s.correct}/${s.settled}（${Math.round((s.accuracy ?? 0) * 100)}%）`, ` ${s.correct}/${s.settled} right (${Math.round((s.accuracy ?? 0) * 100)}%)`) : tr(" 还没有结算过", " none settled yet")}
+          {r.expired ? tr(` · ${r.expired} 条过期没结果`, ` · ${r.expired} expired without an outcome`) : ""}
         </span>
       </h4>
-      <p className="sea-dim">预演不是记忆：它只是猜，猜的内容不会被当成你说过的话。只有你说了结果，它才会据此调整对你的判断。</p>
+      <p className="sea-dim">{tr("预演不是记忆：它只是猜，猜的内容不会被当成你说过的话。只有你说了结果，它才会据此调整对你的判断。", "Rehearsals aren't memories: they are guesses, never treated as things you said. Only the outcome you report adjusts what it believes about you.")}</p>
       {r.open.map((x) => (
         <div key={x.rehearsal_id} className="sea-rh">
           <div className="sea-dim">{x.about_label ?? x.situation}</div>
-          <div>它猜：{x.prediction}<span className="sea-dim">（把握 {Math.round(x.confidence * 100)}%）</span></div>
-          {x.options.length > 0 && <div className="sea-dim">也可能：{x.options.join("；")}</div>}
+          <div>{tr("它猜：", "Prediction: ")}{x.prediction}<span className="sea-dim">{tr(`（把握 ${Math.round(x.confidence * 100)}%）`, ` (confidence ${Math.round(x.confidence * 100)}%)`)}</span></div>
+          {x.options.length > 0 && <div className="sea-dim">{tr("也可能：", "Or: ")}{x.options.join(tr("；", "; "))}</div>}
           <div className="sea-actions">
-            <button onClick={() => onSettle(x.rehearsal_id, true)}>猜对了</button>
-            <button onClick={() => onSettle(x.rehearsal_id, false)}>不对</button>
+            <button onClick={() => onSettle(x.rehearsal_id, true)}>{tr("猜对了", "Right")}</button>
+            <button onClick={() => onSettle(x.rehearsal_id, false)}>{tr("不对", "Wrong")}</button>
           </div>
         </div>
       ))}
@@ -539,7 +563,7 @@ function RehearsalPanel({ r, onSettle }: {
         <div key={x.rehearsal_id} className={`sea-rh done ${x.correct ? "hit" : "miss"}`}>
           <span>{x.correct ? "✓" : "✗"} {x.prediction}</span>
           <span className="sea-dim">
-            {x.outcome ? ` → ${x.outcome}` : ""}{x.settled_by === "conversation" ? "（从你的话里看出来的）" : ""}
+            {x.outcome ? ` → ${x.outcome}` : ""}{x.settled_by === "conversation" ? tr("（从你的话里看出来的）", " (read from what you said)") : ""}
           </span>
         </div>
       ))}
@@ -547,9 +571,10 @@ function RehearsalPanel({ r, onSettle }: {
   );
 }
 
-const BASE_TYPE: Record<string, string> = {
-  string: "文字", integer: "整数", double: "数字", boolean: "是/否", timestamp: "时间", date: "日期",
-};
+const BASE_TYPE: Record<string, string> = bi({
+  string: ["文字", "text"], integer: ["整数", "integer"], double: ["数字", "number"], boolean: ["是/否", "yes/no"],
+  timestamp: ["时间", "time"], date: ["日期", "date"],
+});
 
 /** Drafted kinds wait here for the owner. Nothing about the sea changes until they accept. */
 function NewKinds({ types, onDecide }: {
@@ -563,25 +588,25 @@ function NewKinds({ types, onDecide }: {
       {drafts.map((p) => (
         <div key={p.id} className="sea-kind-draft">
           <div className="sea-kind-head">
-            <b>它发现了一类新东西：「{p.label}」</b>
+            <b>{tr(`它发现了一类新东西：「${p.label}」`, `It found a new kind of thing: “${p.label}”`)}</b>
             <span className="sea-dim">{p.name}</span>
           </div>
           {p.hint && <p>{p.hint}</p>}
           {p.properties.length > 0 && (
             <p className="sea-dim">
-              会记下：{p.properties.map((x) => `${x.name}（${BASE_TYPE[x.type] ?? x.type}）`).join("、")}
+              {tr("会记下：", "Will record: ")}{p.properties.map((x) => `${x.name} (${BASE_TYPE[x.type] ?? x.type})`).join(", ")}
             </p>
           )}
-          <p className="sea-dim">这些已有的记忆会归进去：{p.member_labels.join("；")}</p>
+          <p className="sea-dim">{tr("这些已有的记忆会归进去：", "These existing memories move into it: ")}{p.member_labels.join(tr("；", "; "))}</p>
           <div className="sea-actions">
-            <button onClick={() => onDecide(p.id, "accept")}>加进我的识海</button>
-            <button onClick={() => onDecide(p.id, "reject")}>不要</button>
+            <button onClick={() => onDecide(p.id, "accept")}>{tr("加进我的识海", "Add to my memory")}</button>
+            <button onClick={() => onDecide(p.id, "reject")}>{tr("不要", "No")}</button>
           </div>
         </div>
       ))}
       {types.types.length > 0 && (
         <p className="sea-dim">
-          你加的类型：{types.types.map((t) => t.label).join("、")} · 本体版本 {types.ontology_version}
+          {tr("你加的类型：", "Types you added: ")}{types.types.map((t) => t.label).join(", ")} · {tr("本体版本", "ontology version")} {types.ontology_version}
         </p>
       )}
     </section>
@@ -598,11 +623,11 @@ function Growth({ snaps, runtime, onRelearn }: {
   const peak = Math.max(1, ...recent.map((s) => s.stats.nodes));
   return (
     <section className="sea-growth">
-      <h4>成长</h4>
-      {recent.length === 0 ? <p className="sea-dim">还没有夜间整理过：第一次整理后，这里会每天留一张快照。</p> : (
+      <h4>{tr("成长", "Growth")}</h4>
+      {recent.length === 0 ? <p className="sea-dim">{tr("还没有夜间整理过：第一次整理后，这里会每天留一张快照。", "No nightly consolidation yet. After the first one, a snapshot is kept here every day.")}</p> : (
         <div className="sea-spark">
           {recent.map((s) => (
-            <div key={s.day} title={`${s.day}：${s.stats.nodes} 条记忆`}>
+            <div key={s.day} title={tr(`${s.day}：${s.stats.nodes} 条记忆`, `${s.day}: ${s.stats.nodes} memories`)}>
               {(["4", "3", "2", "1"] as const).map((k) => (
                 <i key={k} className={`l${k}`} style={{ height: `${(100 * (s.stats.by_layer[k] ?? 0)) / peak}%` }} />
               ))}
@@ -612,24 +637,23 @@ function Growth({ snaps, runtime, onRelearn }: {
       )}
       {last && (
         <p className="sea-dim">
-          最近一次整理 {last.at.slice(0, 16).replace("T", " ")}：
-          记忆 {last.change.nodes >= 0 ? "+" : ""}{last.change.nodes}，学完 {last.change.gaps_closed} 个缺口，
-          还有 {last.change.gaps_open} 个待学
+          {tr(`最近一次整理 ${last.at.slice(0, 16).replace("T", " ")}：记忆 ${last.change.nodes >= 0 ? "+" : ""}${last.change.nodes}，学完 ${last.change.gaps_closed} 个缺口，还有 ${last.change.gaps_open} 个待学`,
+              `Last consolidation ${last.at.slice(0, 16).replace("T", " ")}: memories ${last.change.nodes >= 0 ? "+" : ""}${last.change.nodes}, ${last.change.gaps_closed} gaps closed, ${last.change.gaps_open} still to learn`)}
         </p>
       )}
       <div className="sea-relearn">
         <button onClick={onRelearn} disabled={runtime?.doing.what === "relearn"}>
-          {runtime?.doing.what === "relearn" ? "正在重新学…" : "用现在的规则重新学一遍"}
+          {runtime?.doing.what === "relearn" ? tr("正在重新学…", "Relearning…") : tr("用现在的规则重新学一遍", "Relearn with the current rules")}
         </button>
         <span className="sea-dim">
           {runtime?.last_relearn
-            ? `上次 ${runtime.last_relearn.at.slice(0, 16).replace("T", " ")}：重读 ${runtime.last_relearn.records} 条，`
+            ? tr(`上次 ${runtime.last_relearn.at.slice(0, 16).replace("T", " ")}：重读 ${runtime.last_relearn.records} 条，`, `Last ${runtime.last_relearn.at.slice(0, 16).replace("T", " ")}: reread ${runtime.last_relearn.records} records, `)
               + (runtime.last_relearn.new_nodes || runtime.last_relearn.new_evidence
-                ? `新学到 ${runtime.last_relearn.new_nodes} 个点、${runtime.last_relearn.new_evidence} 条证据`
-                : "没有新东西")
-            : "抽取规则或模型升级后，用它把以前的聊天和材料重新学一遍"}
+                ? tr(`新学到 ${runtime.last_relearn.new_nodes} 个点、${runtime.last_relearn.new_evidence} 条证据`, `learned ${runtime.last_relearn.new_nodes} new nodes and ${runtime.last_relearn.new_evidence} pieces of evidence`)
+                : tr("没有新东西", "nothing new"))
+            : tr("抽取规则或模型升级后，用它把以前的聊天和材料重新学一遍", "After the extraction rules or model change, use this to relearn past chats and material")}
           {" · "}
-          {runtime?.keep_raw_hours ? `上传原文保留 ${Math.round(runtime.keep_raw_hours / 24)} 天` : "上传原文一直保留"}
+          {runtime?.keep_raw_hours ? tr(`上传原文保留 ${Math.round(runtime.keep_raw_hours / 24)} 天`, `Uploaded originals kept ${Math.round(runtime.keep_raw_hours / 24)} days`) : tr("上传原文一直保留", "Uploaded originals kept indefinitely")}
         </span>
       </div>
     </section>

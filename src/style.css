@@ -910,3 +910,19 @@ select:focus-visible {
 .page-judgment .actions button{width:100%;min-height:52px;border-radius:26px;background:#17191c;color:#fff}
 .page-judgment .actions button:first-child{background:#f0f1f3;color:#17191c}
 .review .onboarding-progress{flex-wrap:wrap}.review button{overflow-wrap:break-word}
+.lang-switch {
+  margin-left: auto;
+  margin-right: 8px;
+  padding: 6px 12px;
+  border: 1px solid #d8cfe3;
+  border-radius: 999px;
+  background: #fff;
+  color: #706982;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lang-switch:hover {
+  color: #3d3550;
+  border-color: #726286;
+}

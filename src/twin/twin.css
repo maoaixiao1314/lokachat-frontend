@@ -2182,3 +2182,14 @@
 .twin-root .sea-rh.hit > span:first-child { color: var(--ok); }
 .twin-root .sea-rh.miss > span:first-child { color: var(--red); }
 .twin-root .sea-doing .dot.rehearse { background: var(--think); box-shadow: 0 0 8px var(--think); }
+
+/* the language switch shares the window buttons' look, but holds a word, not an icon */
+.twin-root .wb.lang-switch {
+  width: auto;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+}

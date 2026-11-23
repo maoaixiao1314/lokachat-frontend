@@ -30,6 +30,7 @@ import {
 } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
+import { LangSwitch, dateLocale, tr } from "../i18n";
 import "./twin.css";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -44,20 +45,20 @@ type Phase = "loading" | "register" | "retelling" | "thread" | "broken";
 
 /** The preview desk's pages. */
 type Tab = "preview" | "sea" | "history" | "grants" | "digest" | "record";
-const TABS: [Tab, string][] = [
-  ["preview", "预览"],
-  ["sea", "识海"],
-  ["history", "对话记录"],
-  ["grants", "授权"],
-  ["digest", "今日学到"],
-  ["record", "战绩"],
+const tabs = (): [Tab, string][] => [
+  ["preview", tr("预览", "Preview")],
+  ["sea", tr("识海", "Memory")],
+  ["history", tr("对话记录", "History")],
+  ["grants", tr("授权", "Permissions")],
+  ["digest", tr("今日学到", "Learned today")],
+  ["record", tr("战绩", "Track record")],
 ];
 
 /** What the composer asks for when it is asking for something to read. */
-const MATERIAL_HINT = "贴一个路径：代码仓库目录、.eml / .mbox 邮件、Telegram 的 result.json、.txt / .md";
+const materialHint = () => tr("贴一个路径：代码仓库目录、.eml / .mbox 邮件、Telegram 的 result.json、.txt / .md", "Paste a path: a code repo folder, .eml / .mbox mail, a Telegram result.json, .txt / .md");
 
 /** What the composer asks for when it is asking what to read up on. */
-const RESEARCH_HINT = "想让它查什么？比如：去查一下 Pearl 的 PoUW 是怎么做的";
+const researchHint = () => tr("想让它查什么？比如：去查一下 Pearl 的 PoUW 是怎么做的", "What should it look up? e.g. how Pearl's PoUW works");
 
 /** What it is saying right now, before the thread is reloaded from the ledger. */
 type Live = { said: string; reply: string; typing: boolean } | null;
@@ -192,7 +193,7 @@ export default function TwinScreen() {
   const say = async (typed: string) => {
     if (!twinId || busy) return;
     // Asked what to look up, they may type just the topic; make it the request it is.
-    const text = hint === RESEARCH_HINT && !/查|搜|学|研究|了解/.test(typed) ? `去查一下 ${typed}` : typed;
+    const text = hint === researchHint() && !/查|搜|学|研究|了解/.test(typed) ? `去查一下 ${typed}` : typed;
     setBusy(true);
     setError("");
     setHint("");
@@ -243,7 +244,7 @@ export default function TwinScreen() {
       await load(twinId);
     });
 
-  const askForMaterial = () => setHint(MATERIAL_HINT);
+  const askForMaterial = () => setHint(materialHint());
 
   const openTab = (which: Tab) => {
     setTab(which);
@@ -296,7 +297,7 @@ export default function TwinScreen() {
             <div className="logo" title="Loka">
               <i />
             </div>
-            <span className="bar-name">{phase === "thread" ? "我的分身" : "正在认识你"}</span>
+            <span className="bar-name">{phase === "thread" ? tr("我的分身", "My twin") : tr("正在认识你", "Getting to know you")}</span>
             {phase === "thread" && stage && (
               <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stage.says}>
                 {stage.name}
@@ -304,21 +305,22 @@ export default function TwinScreen() {
             )}
           </div>
           <div className="wbtns">
+            <LangSwitch className="wb" />
             {phase === "thread" && (
               <>
                 <button className="learned-pill" onClick={() => openTab("digest")}>
                   <i />
-                  今天学到了什么
+                  {tr("今天学到了什么", "What I learned today")}
                 </button>
                 <button
                   className={`wb${deskOpen ? " on" : ""}`}
-                  title="预览台"
-                  aria-label="预览台"
+                  title={tr("预览台", "Preview desk")}
+                  aria-label={tr("预览台", "Preview desk")}
                   onClick={() => setDeskOpen(!deskOpen)}
                 >
                   <Icon name="record" />
                 </button>
-                <button className="wb" title="重来" aria-label="重来" onClick={startOver}>
+                <button className="wb" title={tr("重来", "Start over")} aria-label={tr("重来", "Start over")} onClick={startOver}>
                   <Icon name="reset" />
                 </button>
               </>
@@ -330,14 +332,14 @@ export default function TwinScreen() {
           {phase !== "thread" && <Orb className="orb" mode={mode} />}
 
           <div className="col">
-            {phase === "loading" && <Status title="正在连接" sub="" stage={null} />}
+            {phase === "loading" && <Status title={tr("正在连接", "Connecting")} sub="" stage={null} />}
 
             {phase === "broken" && (
               <>
-                <Status title="连不上" sub={error} stage={null} />
+                <Status title={tr("连不上", "Can't connect")} sub={error} stage={null} />
                 <div className="actions">
                   <button className="primary" onClick={() => location.reload()}>
-                    重试
+                    {tr("重试", "Retry")}
                   </button>
                 </div>
               </>
@@ -374,10 +376,10 @@ export default function TwinScreen() {
         </main>
 
         {phase === "thread" && (
-          <section className="dock" aria-label="预览台">
+          <section className="dock" aria-label={tr("预览台", "Preview desk")}>
             <Desk
               twinId={twinId}
-              onResearch={() => setHint(RESEARCH_HINT)}
+              onResearch={() => setHint(researchHint())}
               jobs={jobs}
               tab={tab}
               setTab={openTab}
@@ -409,12 +411,12 @@ export default function TwinScreen() {
 
 // ──────────────────────────────── the stage ────────────────────────────────
 
-const STATUS: Record<OrbMode, string> = { listen: "在听", think: "在想", speak: "在说" };
+const statusOf = (m: OrbMode) => ({ listen: tr("在听", "Listening"), think: tr("在想", "Thinking"), speak: tr("在说", "Speaking") })[m];
 
 const dayOf = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) : "—";
+  iso ? new Date(iso).toLocaleDateString(dateLocale(), { month: "long", day: "numeric" }) : "—";
 const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
 
 type AskMsg = Extract<ThreadMessage, { kind: "asked_by_twin" }>;
 const actionOf = (m: AskMsg, i: number) => {
@@ -488,7 +490,7 @@ function VoiceStage({
   const choose = (m: AskMsg, i: number) => {
     const action = actionOf(m, i);
     if (action === "point_repo") return onAddMaterial();
-    if (action === "tell_me") return setHint("说说你最近在忙什么…");
+    if (action === "tell_me") return setHint(tr("说说你最近在忙什么…", "Tell it what you've been busy with…"));
     onAnswer(m.ask_id, m.options[i]);
   };
 
@@ -496,7 +498,7 @@ function VoiceStage({
     <div className="vstage">
       <div className="vstatus" data-mode={mode}>
         <i />
-        {STATUS[mode]}
+        {statusOf(mode)}
       </div>
 
       <div className="vorb">
@@ -504,14 +506,14 @@ function VoiceStage({
       </div>
 
       <div className="subs" aria-live="polite">
-        {said && <p className="said">你：{said}</p>}
+        {said && <p className="said">{tr("你：", "You: ")}{said}</p>}
         {speaking ? (
           <p className="speaking">
             {speaking}
             {live?.typing && <span className="caret" />}
           </p>
         ) : (
-          <p className="speaking idle">它在等你开口。今天怎么样？</p>
+          <p className="speaking idle">{tr("它在等你开口。今天怎么样？", "It's waiting for you. How's your day?")}</p>
         )}
         {ask && !live && (
           <>
@@ -527,20 +529,20 @@ function VoiceStage({
         )}
         {kept && (
           <button className="kept" onClick={() => onOpen("record")}
-                  title={`这句里有个判断：「${kept.conclusion}」。它记在账本上，到期回头看说没说对。`}>
+                  title={tr(`这句里有个判断：「${kept.conclusion}」。它记在账本上，到期回头看说没说对。`, `This line contains a judgment: "${kept.conclusion}". It's on the ledger and gets checked when it falls due.`)}>
             {kept.settlement
-              ? kept.settlement.correct ? "后来说对了" : "后来说错了"
-              : `记下了 · ${dayOf(kept.due_at)}回头看`}
+              ? kept.settlement.correct ? tr("后来说对了", "Turned out right") : tr("后来说错了", "Turned out wrong")
+              : tr(`记下了 · ${dayOf(kept.due_at)}回头看`, `Noted · check back ${dayOf(kept.due_at)}`)}
           </button>
         )}
         {reading.length > 0 && (
           <button className="opened-link" onClick={() => onOpen("preview")}>
-            {reading.map((j) => `${j.kind === "research" ? "后台在查" : "后台在看"}：${j.name}`).join(" · ")}…
+            {reading.map((j) => `${j.kind === "research" ? tr("后台在查", "Looking up") : tr("后台在看", "Reading")}${tr("：", ": ")}${j.name}`).join(" · ")}…
           </button>
         )}
         {opened && live && (
           <button className="opened-link" onClick={() => onOpenSource(opened.context_id)}>
-            已在右边打开：{opened.title}
+            {tr("已在右边打开：", "Opened on the right: ")}{opened.title}
           </button>
         )}
       </div>
@@ -554,23 +556,23 @@ function VoiceStage({
           send();
         }}
       >
-        <button type="button" className="mic" title="语音即将接入" aria-label="按住说话（语音即将接入）" disabled>
+        <button type="button" className="mic" title={tr("语音即将接入", "Voice coming soon")} aria-label={tr("按住说话（语音即将接入）", "Hold to talk (voice coming soon)")} disabled>
           <Icon name="mic" />
         </button>
-        <label htmlFor="twin-say" className="sr">跟它说</label>
+        <label htmlFor="twin-say" className="sr">{tr("跟它说", "Talk to it")}</label>
         <input
           id="twin-say"
           ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={hint || "打字也行，Enter 发送"}
+          placeholder={hint || tr("打字也行，Enter 发送", "Type here, Enter to send")}
           autoComplete="off"
         />
-        <button className="ic" type="submit" disabled={busy || !draft.trim()} aria-label="发送">
+        <button className="ic" type="submit" disabled={busy || !draft.trim()} aria-label={tr("发送", "Send")}>
           <Icon name="send" />
         </button>
       </form>
-      <p className="vnote">语音即将接入 · 现在先打字</p>
+      <p className="vnote">{tr("语音即将接入 · 现在先打字", "Voice is coming soon · type for now")}</p>
     </div>
   );
 }
@@ -625,13 +627,13 @@ function Desk({
   return (
     <div className="dockx">
       <div className="tabs">
-        {TABS.map(([id, label]) => (
+        {tabs().map(([id, label]) => (
           <button key={id} className={`tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
         <span className="tabs-gap" />
-        <button className="wb" aria-label="收起预览台" onClick={onClose}>
+        <button className="wb" aria-label={tr("收起预览台", "Close preview desk")} onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
@@ -656,10 +658,11 @@ function Desk({
   );
 }
 
-const KIND_LABEL: Record<string, string> = {
-  mail: "邮件", chat: "聊天记录", docs: "文档", git: "代码仓库", observed: "观察", conversation: "今天的聊天",
-  web: "网上查的",
-};
+const kindLabel = (k: string): string | undefined =>
+  ({
+    mail: tr("邮件", "Mail"), chat: tr("聊天记录", "Chats"), docs: tr("文档", "Docs"), git: tr("代码仓库", "Code repo"),
+    observed: tr("观察", "Observed"), conversation: tr("今天的聊天", "Today's chat"), web: tr("网上查的", "From the web"),
+  } as Record<string, string>)[k];
 
 /** The excerpt with the words it learned from marked, so the quote is visible on the page. */
 function Highlighted({ text, quotes }: { text: string; quotes: string[] }) {
@@ -704,47 +707,45 @@ function Preview({
       {pending.map((j) => (
         <p key={j.job_id} className={`job ${j.status}`}>
           {j.status === "reading"
-            ? <><i />{j.kind === "research" ? "在网上查" : "后台在看"}「{j.name}」…</>
-            : <>{j.kind === "research" ? "没查成" : "没读成"}「{j.name}」：{j.error}</>}
+            ? <><i />{j.kind === "research" ? tr("在网上查", "Searching the web for") : tr("后台在看", "Reading")} “{j.name}”…</>
+            : <>{j.kind === "research" ? tr("没查成", "Couldn't look up") : tr("没读成", "Couldn't read")} “{j.name}”: {j.error}</>}
         </p>
       ))}
     </div>
   );
-  if (!doc && strip) return <div className="preview-wait">{strip}<p className="gnote">看完了会打开在这里。</p></div>;
+  if (!doc && strip) return <div className="preview-wait">{strip}<p className="gnote">{tr("看完了会打开在这里。", "It opens here when done.")}</p></div>;
   if (!doc)
     return (
       <div className="empty preview-empty">
-        <p>它还什么都没看过。</p>
+        <p>{tr("它还什么都没看过。", "It hasn't read anything yet.")}</p>
         <p className="gnote">
-          在下面的输入框里贴一个路径给它：代码仓库目录、导出的邮件（.eml / .mbox）、
-          Telegram 导出的 result.json、微信导出的 .txt，或者一份 .md 笔记。它会打开在这里，
-          边看边学。
+          {tr("在下面的输入框里贴一个路径给它：代码仓库目录、导出的邮件（.eml / .mbox）、Telegram 导出的 result.json、微信导出的 .txt，或者一份 .md 笔记。它会打开在这里，边看边学。", "Paste a path in the box below: a code repo folder, exported mail (.eml / .mbox), a Telegram result.json, a WeChat .txt export, or a .md note. It opens here and learns as it reads.")}
         </p>
         <span className="pbtns">
-          <button className="primary" onClick={onAddMaterial}>给它看点东西</button>
-          <button className="primary" onClick={onResearch}>让它去网上查</button>
+          <button className="primary" onClick={onAddMaterial}>{tr("给它看点东西", "Show it something")}</button>
+          <button className="primary" onClick={onResearch}>{tr("让它去网上查", "Have it search the web")}</button>
         </span>
       </div>
     );
   return (
     <div className="preview">
-      <div className="plist" role="navigation" aria-label="它看过的">
-        <p>它看过的</p>
+      <div className="plist" role="navigation" aria-label={tr("它看过的", "What it has read")}>
+        <p>{tr("它看过的", "What it has read")}</p>
         {sources.map((s) => (
           <button key={s.context_id} className={s.context_id === doc.context_id ? "on" : ""}
                   onClick={() => setPicked(s.context_id)}>
-            <span className={`pk k-${s.kind}`}>{KIND_LABEL[s.kind] ?? s.kind} · {clock(s.at)}</span>
+            <span className={`pk k-${s.kind}`}>{kindLabel(s.kind) ?? s.kind} · {clock(s.at)}</span>
             <span className="pt">{s.title}</span>
           </button>
         ))}
-        <button className="padd" onClick={onAddMaterial}>+ 给它看点东西</button>
-        <button className="padd" onClick={onResearch}>+ 让它去网上查</button>
+        <button className="padd" onClick={onAddMaterial}>{tr("+ 给它看点东西", "+ Show it something")}</button>
+        <button className="padd" onClick={onResearch}>{tr("+ 让它去网上查", "+ Have it search the web")}</button>
       </div>
       <article className="pdoc">
         {strip}
         <div className="pmeta">
-          <span className="ro">只读</span>
-          <span>{KIND_LABEL[doc.kind] ?? doc.kind}{doc.meta ? ` · ${doc.meta}` : ""}</span>
+          <span className="ro">{tr("只读", "Read-only")}</span>
+          <span>{kindLabel(doc.kind) ?? doc.kind}{doc.meta ? ` · ${doc.meta}` : ""}</span>
         </div>
         <h2>{doc.title}</h2>
         <div className="ptext">
@@ -752,30 +753,30 @@ function Preview({
         </div>
         {!!doc.links?.length && (
           <div className="plinks">
-            <p>它读了这些网页</p>
+            <p>{tr("它读了这些网页", "Pages it read")}</p>
             {doc.links.map((l) => (
               <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener">{l.title}</a>
             ))}
           </div>
         )}
         <section className="plearn">
-          <h3>它从这里学到</h3>
+          <h3>{tr("它从这里学到", "What it learned here")}</h3>
           {doc.learned.length ? (
             doc.learned.map((l, i) => (
               <div key={i} className={`lrow${l.verdict === "wrong" ? " wrong" : ""}`}>
                 <p>{l.text}</p>
                 {l.verdict ? (
-                  <span className="lv">{l.verdict === "right" ? "你说对" : "你说不对，不会再用"}</span>
+                  <span className="lv">{l.verdict === "right" ? tr("你说对", "You said right") : tr("你说不对，不会再用", "You said wrong; it won't use this")}</span>
                 ) : (
                   <span className="lbtns">
-                    <button onClick={() => onMark(doc.context_id, i, "right")}>对</button>
-                    <button onClick={() => onMark(doc.context_id, i, "wrong")}>不对</button>
+                    <button onClick={() => onMark(doc.context_id, i, "right")}>{tr("对", "Right")}</button>
+                    <button onClick={() => onMark(doc.context_id, i, "wrong")}>{tr("不对", "Wrong")}</button>
                   </span>
                 )}
               </div>
             ))
           ) : (
-            <p className="gnote">这份里没看出什么关于你的新东西。</p>
+            <p className="gnote">{tr("这份里没看出什么关于你的新东西。", "Nothing new about you in this one.")}</p>
           )}
         </section>
       </article>
@@ -803,7 +804,7 @@ function History({
   useEffect(() => {
     bottom.current?.scrollIntoView();
   }, [thread?.messages.length]);
-  if (!thread || !thread.messages.length) return <div className="empty">还没说过话。</div>;
+  if (!thread || !thread.messages.length) return <div className="empty">{tr("还没说过话。", "Nothing said yet.")}</div>;
   return (
     <div className="chat history">
       {thread.messages.map((m, i) => {
@@ -858,12 +859,12 @@ function GrantsPage({
   onGrant: (scope: string, granted: boolean) => void;
   onOpenSource: (contextId: string | null) => void;
 }) {
-  if (!grants) return <div className="empty">正在读权限…</div>;
+  if (!grants) return <div className="empty">{tr("正在读权限…", "Loading permissions…")}</div>;
   return (
     <div className="grants">
       <div>
-        <h2 className="ph">它能看什么</h2>
-        <p className="gnote">你打开哪个，它才看哪个。都是只读，随时能关。把文件贴给它，也会自动打开对应的这一项。</p>
+        <h2 className="ph">{tr("它能看什么", "What it can see")}</h2>
+        <p className="gnote">{tr("你打开哪个，它才看哪个。都是只读，随时能关。把文件贴给它，也会自动打开对应的这一项。", "It only reads what you turn on. Everything is read-only and can be turned off any time. Pasting a file turns on the matching source.")}</p>
       </div>
       {grants.may_request.map((s) => {
         const latest = sources.find((x) => x.kind === s.id);
@@ -875,12 +876,12 @@ function GrantsPage({
                 {s.via && <span>{s.via}</span>}
                 <small className={s.granted ? "ok" : ""}>
                   {s.granted
-                    ? s.observer ? `已授权${latest ? ` · 最近看了「${latest.title}」` : ""}` : "已授权 · 读取还没接上，暂时看不到"
-                    : "没授权 · 它看不到"}
+                    ? s.observer ? tr(`已授权${latest ? ` · 最近看了「${latest.title}」` : ""}`, `Allowed${latest ? ` · last read "${latest.title}"` : ""}`) : tr("已授权 · 读取还没接上，暂时看不到", "Allowed · reader not connected yet, nothing read")
+                    : tr("没授权 · 它看不到", "Not allowed · it can't see this")}
                 </small>
               </div>
               {s.granted && latest && (
-                <button className="sopen" onClick={() => onOpenSource(latest.context_id)}>在预览台打开</button>
+                <button className="sopen" onClick={() => onOpenSource(latest.context_id)}>{tr("在预览台打开", "Open in preview")}</button>
               )}
               <button
                 role="switch"
@@ -895,17 +896,17 @@ function GrantsPage({
             </div>
             {(s.will || s.wont) && (
               <div className="swill">
-                <p><em className="yes">会看</em>{s.will}</p>
-                <p><em className="no">不看</em>{s.wont}</p>
+                <p><em className="yes">{tr("会看", "Reads")}</em>{s.will}</p>
+                <p><em className="no">{tr("不看", "Never reads")}</em>{s.wont}</p>
               </div>
             )}
           </article>
         );
       })}
       <article className="scope never-box">
-        <b>它永远不会做</b>
+        <b>{tr("它永远不会做", "It will never")}</b>
         <p>{grants.never.map((n) => n.label).join(" · ")}</p>
-        <p className="gnote">这几条没有开关，服务端直接拒绝。它只看、只学、只跟你说。</p>
+        <p className="gnote">{tr("这几条没有开关，服务端直接拒绝。它只看、只学、只跟你说。", "These have no switch; the server refuses them outright. It only reads, learns, and talks to you.")}</p>
       </article>
     </div>
   );
@@ -923,12 +924,12 @@ function DigestPage({
   onOpenSource: (contextId: string | null) => void;
   onRefresh: () => void;
 }) {
-  if (!digest) return <div className="empty">正在整理今天学到的…</div>;
+  if (!digest) return <div className="empty">{tr("正在整理今天学到的…", "Gathering what it learned today…")}</div>;
   const line = (it: DigestItem, key: number) => (
     <div className="drow" key={key}>
       <p>{it.text}</p>
       <button onClick={() => onOpenSource(it.source.context_id)}>
-        {KIND_LABEL[it.source.kind] ?? it.source.title} ›
+        {kindLabel(it.source.kind) ?? it.source.title} ›
       </button>
     </div>
   );
@@ -936,7 +937,7 @@ function DigestPage({
     <div className="digest">
       <div className="dhead2">
         <div>
-          <p className="gnote">{digest.day} · 每晚 10 点整理一次，打开这页时也会更新</p>
+          <p className="gnote">{digest.day} · {tr("每晚 10 点整理一次，打开这页时也会更新", "Compiled nightly at 10pm, and refreshed when you open this page")}</p>
           <h2 className="ph">{digest.headline}</h2>
         </div>
         <p className="gnote right">
@@ -952,18 +953,18 @@ function DigestPage({
       ))}
       {digest.unsure && (
         <article className="dunsure">
-          <p className="dg">这条我拿不准，你帮我对一下</p>
+          <p className="dg">{tr("这条我拿不准，你帮我对一下", "Not sure about this one. Can you check it?")}</p>
           <p>{digest.unsure.text}</p>
           <div className="quick">
-            <button onClick={() => onMark(digest.unsure!.source.context_id, digest.unsure!.index, "right")}>对</button>
-            <button onClick={() => onMark(digest.unsure!.source.context_id, digest.unsure!.index, "wrong")}>不对</button>
+            <button onClick={() => onMark(digest.unsure!.source.context_id, digest.unsure!.index, "right")}>{tr("对", "Right")}</button>
+            <button onClick={() => onMark(digest.unsure!.source.context_id, digest.unsure!.index, "wrong")}>{tr("不对", "Wrong")}</button>
           </div>
         </article>
       )}
       {!digest.total && (
-        <p className="gnote">给它看点东西，或者跟它多聊几句，晚上这里就会有内容。</p>
+        <p className="gnote">{tr("给它看点东西，或者跟它多聊几句，晚上这里就会有内容。", "Show it something or chat a bit more, and there'll be something here tonight.")}</p>
       )}
-      <button className="ghost refresh" onClick={onRefresh}>现在重新整理</button>
+      <button className="ghost refresh" onClick={onRefresh}>{tr("现在重新整理", "Recompile now")}</button>
     </div>
   );
 }
@@ -973,21 +974,21 @@ function RecordPage({ record, roles, thread }: { record: TwinRecord | null; role
   return (
     <div className="grants">
       {!record ? (
-        <div className="empty">正在读账本…</div>
+        <div className="empty">{tr("正在读账本…", "Loading the ledger…")}</div>
       ) : !record.domains.length ? (
-        <div className="empty">还没有判断。它说出口、能事后查证的话，都会记在这儿。</div>
+        <div className="empty">{tr("还没有判断。它说出口、能事后查证的话，都会记在这儿。", "No judgments yet. Anything it says that can be checked later is logged here.")}</div>
       ) : (
         [...record.domains].sort((a, b) => b.judged - a.judged).map((d) => (
           <article className="dom" key={d.domain}>
             <b>{d.domain}</b>
             <div className="g4">
-              <div>已判断<i>{d.judged}</i></div>
-              <div>已对账<i>{d.settled}</i></div>
-              <div>说对<i>{d.hit_rate === null ? "—" : `${Math.round(d.hit_rate * 100)}%`}</i></div>
-              <div>忍住说对<i className="gold">{d.held_back.right_anyway}</i></div>
+              <div>{tr("已判断", "Judged")}<i>{d.judged}</i></div>
+              <div>{tr("已对账", "Settled")}<i>{d.settled}</i></div>
+              <div>{tr("说对", "Right")}<i>{d.hit_rate === null ? "—" : `${Math.round(d.hit_rate * 100)}%`}</i></div>
+              <div>{tr("忍住说对", "Held back, right")}<i className="gold">{d.held_back.right_anyway}</i></div>
             </div>
             <p className="bar-to">
-              离校准还差 {Math.max(0, d.threshold.min_settled - d.settled)} 条
+              {tr(`离校准还差 ${Math.max(0, d.threshold.min_settled - d.settled)} 条`, `${Math.max(0, d.threshold.min_settled - d.settled)} more to calibrate`)}
               <span className="track">
                 <i style={{ width: `${Math.min(100, (d.settled / d.threshold.min_settled) * 100)}%` }} />
               </span>
@@ -995,7 +996,7 @@ function RecordPage({ record, roles, thread }: { record: TwinRecord | null; role
           </article>
         ))
       )}
-      <h2 className="ph">你心里那几个声音</h2>
+      <h2 className="ph">{tr("你心里那几个声音", "The voices in your head")}</h2>
       <Voices roles={roles} wonId={wonRole(thread, roles)} />
     </div>
   );
@@ -1122,7 +1123,7 @@ function Register({
 
   function submit() {
     onDone({
-      display_name: d.name.trim() || "我",
+      display_name: d.name.trim() || tr("我", "Me"),
       about: d.about.trim(),
       years_in_field: d.years,
       age_band: d.age,
@@ -1136,10 +1137,10 @@ function Register({
 
   return (
     <>
-      <Status title="先认识一下" sub="两句话就够，剩下的聊着聊着它就知道了" stage={null} />
+      <Status title={tr("先认识一下", "Let's meet")} sub={tr("两句话就够，剩下的聊着聊着它就知道了", "A couple of lines is enough; it picks up the rest as you talk")} stage={null} />
 
       <div className="form">
-        <label>你是做什么的</label>
+        <label>{tr("你是做什么的", "What do you do?")}</label>
         <div className="chips">
           {form.field_suggestions.map((s) => (
             <button key={s} type="button" className="chip"
@@ -1150,39 +1151,39 @@ function Register({
         </div>
         <textarea className="field" rows={2} value={d.about}
                   onChange={(e) => set("about", e.target.value)}
-                  placeholder="做审计的，自己也炒币，最近仓位跌得厉害" />
+                  placeholder={tr("做审计的，自己也炒币，最近仓位跌得厉害", "Auditor, trade crypto on the side, my positions are down a lot lately")} />
         <div className="row">
           <div>
-            <label>怎么称呼你</label>
+            <label>{tr("怎么称呼你", "What should it call you?")}</label>
             <input value={d.name} onChange={(e) => set("name", e.target.value)} maxLength={24}
-                   placeholder="阿哲" />
+                   placeholder={tr("阿哲", "Alex")} />
           </div>
         </div>
-        <label>最近手头在忙什么（可以不填）</label>
+        <label>{tr("最近手头在忙什么（可以不填）", "What are you busy with lately? (optional)")}</label>
         <textarea className="field" rows={2} value={d.current}
                   onChange={(e) => set("current", e.target.value)}
-                  placeholder="仓位又跌了 5 个点，在犹豫要不要补仓" />
+                  placeholder={tr("仓位又跌了 5 个点，在犹豫要不要补仓", "Down another 5 points, deciding whether to add to the position")} />
 
         <details className="more-about">
-          <summary>多说一点（都可以不填）</summary>
+          <summary>{tr("多说一点（都可以不填）", "Tell it more (all optional)")}</summary>
           <div className="row">
             <div>
-              <label>干了多久</label>
+              <label>{tr("干了多久", "Years in the field")}</label>
               <select value={d.years} onChange={(e) => set("years", e.target.value)}>
                 {form.years_bands.map((b) => <option key={b}>{b}</option>)}
               </select>
             </div>
             <div>
-              <label>年龄段</label>
+              <label>{tr("年龄段", "Age range")}</label>
               <select value={d.age} onChange={(e) => set("age", e.target.value)}>
                 {form.age_bands.map((b) => <option key={b}>{b}</option>)}
               </select>
             </div>
           </div>
-          <label>还有什么它该知道的</label>
+          <label>{tr("还有什么它该知道的", "Anything else it should know")}</label>
           <textarea className="field" rows={2} value={d.background}
                     onChange={(e) => set("background", e.target.value)}
-                    placeholder="大所出来的，习惯先查账再下结论" />
+                    placeholder={tr("大所出来的，习惯先查账再下结论", "Big-firm background; I check the books before concluding")} />
           <label>{form.copy.dilemmas}</label>
           {form.dilemmas.map((q: Dilemma) => (
             <article key={q.id} className="dilemma">
@@ -1209,7 +1210,7 @@ function Register({
 
       <div className="actions">
         <button className="primary" disabled={busy || !d.about.trim()} onClick={submit}>
-          {busy ? "正在读你写的东西…" : "开始聊"}
+          {busy ? tr("正在读你写的东西…", "Reading what you wrote…") : tr("开始聊", "Start talking")}
         </button>
       </div>
     </>
@@ -1229,11 +1230,11 @@ function Retelling({
 }) {
   return (
     <>
-      <Status title="我听成这样" sub="读错了就直接跟它说" stage={made.stage} />
+      <Status title={tr("我听成这样", "Here's what I heard")} sub={tr("读错了就直接跟它说", "If it's wrong, just tell it")} stage={made.stage} />
       <div className="retelling">
         <p className="heard">{made.retelling.heard}</p>
 
-        <p className="sub">我听出你心里有这几个声音</p>
+        <p className="sub">{tr("我听出你心里有这几个声音", "I hear these voices in you")}</p>
         <ul className="roles">
           {made.retelling.roles.map((r, i) => (
             <li key={r.id}>
@@ -1247,11 +1248,11 @@ function Retelling({
         </ul>
 
         <article className="note">
-          <h3>什么时候不打扰你</h3>
+          <h3>{tr("什么时候不打扰你", "When not to disturb you")}</h3>
           {made.quiet_understood}
         </article>
         <details className="note">
-          <summary>它的身份（技术信息）</summary>
+          <summary>{tr("它的身份（技术信息）", "Its identity (technical)")}</summary>
           <p className="addr">{made.identity.npub}</p>
           <p className="addr">{made.identity.eth_address}</p>
         </details>
@@ -1259,7 +1260,7 @@ function Retelling({
       </div>
       <div className="actions">
         <button className="primary" disabled={busy} onClick={onEnter}>
-          {busy ? "它正在想…" : "开始聊"}
+          {busy ? tr("它正在想…", "Thinking…") : tr("开始聊", "Start talking")}
         </button>
       </div>
     </>
@@ -1269,12 +1270,11 @@ function Retelling({
 // ─────────────────────────────── the desk: 声音 ───────────────────────────────
 
 function Voices({ roles, wonId }: { roles: Role[]; wonId: string | null }) {
-  if (!roles.length) return <div className="empty">还没读出你的声音。</div>;
+  if (!roles.length) return <div className="empty">{tr("还没读出你的声音。", "No voices read yet.")}</div>;
   return (
     <div className="grants">
       <p className="gnote">
-        这是我从你填的那几道两难题里读出来的，不是我编的。每次开口前它们会吵一架，
-        赢的那个就是它说出口的话。读错了就直接跟它说。
+        {tr("这是我从你填的那几道两难题里读出来的，不是我编的。每次开口前它们会吵一架，赢的那个就是它说出口的话。读错了就直接跟它说。", "I read these from the dilemmas you answered; I didn't make them up. Before it speaks they argue, and the winner is what it says. If it's wrong, just tell it.")}
       </p>
       {roles.map((r, i) => (
         <article className={`scope${r.id === wonId ? " on" : ""}`} key={r.id}>
@@ -1282,10 +1282,10 @@ function Voices({ roles, wonId }: { roles: Role[]; wonId: string | null }) {
             <b>
               <span className="face" style={{ background: faceColour(i) }} /> {r.label}
             </b>
-            {r.id === wonId && <span className="sw on">刚才是它赢了</span>}
+            {r.id === wonId && <span className="sw on">{tr("刚才是它赢了", "Won just now")}</span>}
           </div>
           <p className="swhy">「{r.stance}」</p>
-          {r.loud_when && <p className="snone">什么时候最大声：{r.loud_when}</p>}
+          {r.loud_when && <p className="snone">{tr("什么时候最大声：", "Loudest when: ")}{r.loud_when}</p>}
         </article>
       ))}
     </div>
