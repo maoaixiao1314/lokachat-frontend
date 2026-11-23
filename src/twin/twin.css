@@ -2257,3 +2257,37 @@
 .twin-root .cfile input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .twin-root .connect .primary { align-self: flex-start; }
 .twin-root .connect .ghost { align-self: flex-start; font-size: 12px; color: var(--muted); }
+
+/* ── signing in to a twin by name, above the sign-up form ──────────────────── */
+.twin-root .login {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: rgba(130, 165, 215, 0.05);
+}
+.twin-root .login-head { font-size: 13px; color: var(--fg); }
+.twin-root .login-row { display: flex; gap: 8px; }
+.twin-root .login-row input {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line2);
+  background: rgba(130, 165, 215, 0.06);
+  color: var(--fg);
+  font-size: 13px;
+}
+.twin-root .login-row input:focus { outline: none; border-color: var(--glow); }
+.twin-root .login-row .primary { padding: 0 18px; }
+.twin-root .login-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.twin-root .login-pick button {
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--line2);
+  color: var(--fg);
+}
+.twin-root .login-or { font-size: 12px; color: var(--muted); }

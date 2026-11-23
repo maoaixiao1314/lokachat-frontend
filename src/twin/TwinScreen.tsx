@@ -178,6 +178,27 @@ export default function TwinScreen() {
       setPhase("retelling");
     });
 
+  // Logging in by name: the twin with that name is opened on this browser. There is no
+  // password yet -- the service knows twins, not people -- so this is a way back in for a
+  // demo, not access control.
+  const [matches, setMatches] = useState<{ twin_id: string; display_name: string }[]>([]);
+  const open = async (id: string) => {
+    localStorage.setItem(SAVED_TWIN, id);
+    setTwinId(id);
+    setMatches([]);
+    await load(id);
+  };
+  const login = (name: string) =>
+    run(async () => {
+      const wanted = name.trim();
+      if (!wanted) return;
+      const { twins } = await client.listTwins();
+      const found = twins.filter((t) => t.display_name === wanted);
+      if (!found.length) throw new Error(tr(`没有叫「${wanted}」的分身。`, `No twin called "${wanted}".`));
+      if (found.length === 1) return open(found[0].twin_id);
+      setMatches(found);
+    });
+
   const enter = () =>
     run(async () => {
       if (!twinId) return;
@@ -361,7 +382,7 @@ export default function TwinScreen() {
                 >
                   <Icon name="record" />
                 </button>
-                <button className="wb" title={tr("重来", "Start over")} aria-label={tr("重来", "Start over")} onClick={startOver}>
+                <button className="wb" title={tr("退出 / 换一个分身", "Sign out / switch twin")} aria-label={tr("退出 / 换一个分身", "Sign out / switch twin")} onClick={startOver}>
                   <Icon name="reset" />
                 </button>
               </>
@@ -387,7 +408,10 @@ export default function TwinScreen() {
             )}
 
             {phase === "register" && form && (
-              <Register form={form} busy={busy} error={error} onDone={register} />
+              <>
+                <Login busy={busy} matches={matches} onLogin={login} onPick={(id) => run(() => open(id))} />
+                <Register form={form} busy={busy} error={error} onDone={register} />
+              </>
             )}
 
             {phase === "retelling" && created && (
@@ -1305,6 +1329,45 @@ function Register({
 }
 
 // ───────────────────────────── what it heard back ─────────────────────────────
+
+function Login({
+  busy,
+  matches,
+  onLogin,
+  onPick,
+}: {
+  busy: boolean;
+  matches: { twin_id: string; display_name: string }[];
+  onLogin: (name: string) => void;
+  onPick: (id: string) => void;
+}) {
+  const [name, setName] = useState("");
+  return (
+    <div className="login">
+      <span className="login-head">{tr("已经有分身了？", "Already have a twin?")}</span>
+      <form
+        className="login-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onLogin(name);
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24}
+               placeholder={tr("输入分身的名字，比如 lin", "Its name, e.g. lin")} />
+        <button className="primary" disabled={busy || !name.trim()}>{tr("登录", "Sign in")}</button>
+      </form>
+      {matches.length > 1 && (
+        <div className="login-pick">
+          <span className="gnote">{tr("有好几个同名的，选一个：", "Several share that name; pick one:")}</span>
+          {matches.map((m) => (
+            <button key={m.twin_id} onClick={() => onPick(m.twin_id)}>{m.display_name} · {m.twin_id}</button>
+          ))}
+        </div>
+      )}
+      <span className="login-or">{tr("或者新建一个", "Or create a new one")}</span>
+    </div>
+  );
+}
 
 function Retelling({
   made,

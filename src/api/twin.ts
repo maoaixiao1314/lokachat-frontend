@@ -582,6 +582,9 @@ export function twinClient({
         { scope, granted },
         signal,
       ),
+    /** Every twin on this service, by id and name: what the name login looks up. */
+    listTwins: () =>
+      request<{ twins: { twin_id: string; display_name: string }[] }>("/v1/twins"),
     /** Connect a source so the twin fetches from it itself; checked at once, fetched after. */
     connect: (id: string, body: ConnectBody) =>
       request<Grants & { job?: Job }>(`/v1/twins/${encodeURIComponent(id)}/connect`, "POST", body),
