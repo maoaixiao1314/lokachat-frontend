@@ -17,6 +17,10 @@ server {
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
 
+    # A notes folder picked on the grant screen is sent as one request (up to 40 files the
+    # browser read). nginx's default of 1 MB turns that into a 413.
+    client_max_body_size 20m;
+
     # The trailing slash on proxy_pass is what strips /api/twin from the path.
     location /api/twin/ {
         proxy_pass http://host.docker.internal:8100/;
