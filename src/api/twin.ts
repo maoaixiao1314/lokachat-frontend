@@ -181,6 +181,18 @@ export type Scope = {
   /** What actually reads this scope today, or null. Null means granting it changes nothing,
    *  and the screen says so rather than letting a switch imply a reader that is not there. */
   observer: string | null;
+  /** A live connection the twin fetches from itself, or null. Never carries the credential. */
+  connection?: { account: string; synced_at: string | null; items: number; method?: string } | null;
+};
+/** What the connect screen sends. Which fields matter depends on the scope. */
+export type ConnectBody = {
+  scope: string;
+  token?: string;
+  provider?: string;
+  host?: string;
+  user?: string;
+  password?: string;
+  url?: string;
 };
 export type Grants = {
   twin_id: string;
@@ -415,7 +427,18 @@ export function twinClient({
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      // A 400/409/422 carries a sentence meant for the person (a wrong token, IMAP not on).
+      let detail = "";
+      if ([400, 409, 422].includes(response.status)) {
+        try {
+          const j = await response.json();
+          if (typeof j?.detail === "string") detail = j.detail;
+        } catch {
+          /* not JSON: fall back to the generic line */
+        }
+      }
+      if (detail) throw new TwinRequestError(detail, response.status);
       throw new TwinRequestError(
         response.status === 501
           ? "Service offline"
@@ -424,6 +447,7 @@ export function twinClient({
             : "Unable to finish. Keep your draft and try again.",
         response.status,
       );
+    }
     const type = response.headers.get("content-type") || "";
     if (!type.includes("application/json"))
       throw new TwinRequestError("Unexpected response from the service", 502);
@@ -558,6 +582,19 @@ export function twinClient({
         { scope, granted },
         signal,
       ),
+    /** Connect a source so the twin fetches from it itself; checked at once, fetched after. */
+    connect: (id: string, body: ConnectBody) =>
+      request<Grants & { job?: Job }>(`/v1/twins/${encodeURIComponent(id)}/connect`, "POST", body),
+    syncSource: (id: string, scope: string) =>
+      request<Grants & { job?: Job }>(
+        `/v1/twins/${encodeURIComponent(id)}/connect/${encodeURIComponent(scope)}/sync`, "POST"),
+    disconnect: (id: string, scope: string) =>
+      request<Grants>(`/v1/twins/${encodeURIComponent(id)}/connect/${encodeURIComponent(scope)}`,
+        "DELETE"),
+    /** Files the browser read from a folder or file the person picked. */
+    upload: (id: string, scope: string, name: string, files: { name: string; text: string }[]) =>
+      request<Grants & { job?: Job }>(`/v1/twins/${encodeURIComponent(id)}/upload`, "POST",
+        { scope, name, files }),
     /** The sea: every node with its layer, region and how much evidence is behind it. */
     sea: (id: string, archived = false, signal?: AbortSignal) =>
       request<Sea>(

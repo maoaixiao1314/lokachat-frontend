@@ -25,11 +25,13 @@ import {
   type TwinRecord,
   type Role,
   type Grants as GrantsBody,
+  type ConnectBody,
   type Job,
   type Source,
 } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
+import { ConnectPanel } from "./Connect";
 import { LangSwitch, dateLocale, tr } from "../i18n";
 import "./twin.css";
 
@@ -113,6 +115,7 @@ export default function TwinScreen() {
         // thread, so the thread is reloaded with the desk -- the stage shows it at once
         // instead of sitting on "I'll go and look" until somebody refreshes.
         await load(twinId).catch(() => undefined);
+        client.grants(twinId).then(setGrants).catch(() => undefined);
         const done = next.jobs.find((j) => j.status === "done" && j.context_id);
         if (done?.context_id) setPicked(done.context_id);
       }
@@ -268,6 +271,44 @@ export default function TwinScreen() {
       setGrants(await client.setGrant(twinId, scope, granted));
     });
 
+  // Connecting a source: the service checks the credential at once and starts fetching; the
+  // fetch is a background job, so the job list is reloaded and the desk follows it.
+  const afterConnect = async (res: GrantsBody & { job?: Job }) => {
+    setGrants(res);
+    if (res.job && twinId) {
+      const next = await client.jobs(twinId).catch(() => null);
+      if (next) setJobs(next.jobs);
+    }
+  };
+  const connect = async (body: ConnectBody) => {
+    if (!twinId) return;
+    setBusy(true);
+    try {
+      await afterConnect(await client.connect(twinId, body));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = async (scope: string, name: string, files: { name: string; text: string }[]) => {
+    if (!twinId) return;
+    setBusy(true);
+    try {
+      await afterConnect(await client.upload(twinId, scope, name, files));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const syncSource = (scope: string) =>
+    run(async () => {
+      if (!twinId) return;
+      await afterConnect(await client.syncSource(twinId, scope));
+    });
+  const disconnect = (scope: string) =>
+    run(async () => {
+      if (!twinId) return;
+      setGrants(await client.disconnect(twinId, scope));
+    });
+
   const mark = async (contextId: string | null, index: number, verdict: "right" | "wrong") => {
     if (!twinId || !contextId) return;
     try {
@@ -394,6 +435,10 @@ export default function TwinScreen() {
               busy={busy}
               onAnswer={answer}
               onGrant={setGrant}
+              onConnect={connect}
+              onUpload={upload}
+              onSync={syncSource}
+              onDisconnect={disconnect}
               onMark={mark}
               onAddMaterial={askForMaterial}
               onOpenSource={openSource}
@@ -596,6 +641,10 @@ function Desk({
   busy,
   onAnswer,
   onGrant,
+  onConnect,
+  onUpload,
+  onSync,
+  onDisconnect,
   onMark,
   onAddMaterial,
   onOpenSource,
@@ -618,6 +667,10 @@ function Desk({
   busy: boolean;
   onAnswer: (askId: string, option: string) => void;
   onGrant: (scope: string, granted: boolean) => void;
+  onConnect: (body: ConnectBody) => Promise<void>;
+  onUpload: (scope: string, name: string, files: { name: string; text: string }[]) => Promise<void>;
+  onSync: (scope: string) => void;
+  onDisconnect: (scope: string) => void;
   onMark: (contextId: string | null, index: number, verdict: "right" | "wrong") => void;
   onAddMaterial: () => void;
   onOpenSource: (contextId: string | null) => void;
@@ -646,7 +699,8 @@ function Desk({
         {tab === "history" && <History thread={thread} busy={busy} onAnswer={onAnswer} />}
         {tab === "grants" && (
           <GrantsPage grants={grants} sources={sources} busy={busy} onGrant={onGrant}
-                      onOpenSource={onOpenSource} />
+                      onConnect={onConnect} onUpload={onUpload} onSync={onSync}
+                      onDisconnect={onDisconnect} onOpenSource={onOpenSource} />
         )}
         {tab === "digest" && (
           <DigestPage digest={digest} onMark={onMark} onOpenSource={onOpenSource}
@@ -662,6 +716,7 @@ const kindLabel = (k: string): string | undefined =>
   ({
     mail: tr("邮件", "Mail"), chat: tr("聊天记录", "Chats"), docs: tr("文档", "Docs"), git: tr("代码仓库", "Code repo"),
     observed: tr("观察", "Observed"), conversation: tr("今天的聊天", "Today's chat"), web: tr("网上查的", "From the web"),
+    calendar: tr("日历", "Calendar"),
   } as Record<string, string>)[k];
 
 /** The excerpt with the words it learned from marked, so the quote is visible on the page. */
@@ -851,23 +906,37 @@ function GrantsPage({
   sources,
   busy,
   onGrant,
+  onConnect,
+  onUpload,
+  onSync,
+  onDisconnect,
   onOpenSource,
 }: {
   grants: GrantsBody | null;
   sources: Source[];
   busy: boolean;
   onGrant: (scope: string, granted: boolean) => void;
+  onConnect: (body: ConnectBody) => Promise<void>;
+  onUpload: (scope: string, name: string, files: { name: string; text: string }[]) => Promise<void>;
+  onSync: (scope: string) => void;
+  onDisconnect: (scope: string) => void;
   onOpenSource: (contextId: string | null) => void;
 }) {
+  const [open, setOpen] = useState<string | null>(null);
   if (!grants) return <div className="empty">{tr("正在读权限…", "Loading permissions…")}</div>;
+  // Sources it fetches from by itself once connected; the rest are handed over as files.
+  const live = new Set(["git", "mail", "calendar"]);
   return (
     <div className="grants">
       <div>
-        <h2 className="ph">{tr("它能看什么", "What it can see")}</h2>
-        <p className="gnote">{tr("你打开哪个，它才看哪个。都是只读，随时能关。把文件贴给它，也会自动打开对应的这一项。", "It only reads what you turn on. Everything is read-only and can be turned off any time. Pasting a file turns on the matching source.")}</p>
+        <h2 className="ph">{tr("授权它去哪里看", "Where it may look")}</h2>
+        <p className="gnote">{tr("点「连接」，按步骤开好权限、把拿到的东西填回来，它就会自己去那里读，读到的会出现在预览台和识海里。每一项单独连接、随时断开，全部只读。", "Click Connect, follow the steps, and paste back what you get; it then reads from there by itself, and what it reads shows up on the preview desk and in memory. Each source is connected separately, can be disconnected any time, and is read-only.")}</p>
       </div>
       {grants.may_request.map((s) => {
-        const latest = sources.find((x) => x.kind === s.id);
+        const latest = sources.find((x) => x.kind === s.id || (s.id === "work_dir" && x.kind === "docs"));
+        const conn = s.connection;
+        const canConnect = !!s.observer;
+        const lost = live.has(s.id) && s.granted && !conn;
         return (
           <article className={`scope${s.granted ? " on" : ""}`} key={s.id}>
             <div className="srow">
@@ -875,26 +944,44 @@ function GrantsPage({
                 <b>{s.label}</b>
                 {s.via && <span>{s.via}</span>}
                 <small className={s.granted ? "ok" : ""}>
-                  {s.granted
-                    ? s.observer ? tr(`已授权${latest ? ` · 最近看了「${latest.title}」` : ""}`, `Allowed${latest ? ` · last read "${latest.title}"` : ""}`) : tr("已授权 · 读取还没接上，暂时看不到", "Allowed · reader not connected yet, nothing read")
-                    : tr("没授权 · 它看不到", "Not allowed · it can't see this")}
+                  {conn
+                    ? tr(`已连接 · ${conn.account}${conn.synced_at ? ` · 读到 ${conn.items} 项 · ${clock(conn.synced_at)}` : " · 正在读…"}`,
+                         `Connected · ${conn.account}${conn.synced_at ? ` · ${conn.items} items · ${clock(conn.synced_at)}` : " · reading…"}`)
+                    : lost
+                      ? tr("授权还在，但服务重启过，需要重新连接", "Still allowed, but the service restarted; connect again")
+                      : s.granted
+                        ? tr(`已授权${latest ? ` · 最近看了「${latest.title}」` : ""}`, `Allowed${latest ? ` · last read "${latest.title}"` : ""}`)
+                        : canConnect ? tr("未连接", "Not connected") : tr("还不能连接", "Not available yet")}
                 </small>
               </div>
-              {s.granted && latest && (
-                <button className="sopen" onClick={() => onOpenSource(latest.context_id)}>{tr("在预览台打开", "Open in preview")}</button>
-              )}
-              <button
-                role="switch"
-                aria-checked={s.granted}
-                aria-label={s.label}
-                className={`toggle${s.granted ? " on" : ""}`}
-                disabled={busy}
-                onClick={() => onGrant(s.id, !s.granted)}
-              >
-                <i />
-              </button>
+              <span className="sbtns">
+                {latest && s.granted && (
+                  <button className="sopen" onClick={() => onOpenSource(latest.context_id)}>{tr("在预览台打开", "Open in preview")}</button>
+                )}
+                {conn && <button className="sopen" disabled={busy} onClick={() => onSync(s.id)}>{tr("立即同步", "Sync now")}</button>}
+                {canConnect && !conn && open !== s.id && (
+                  <button className="sconnect" disabled={busy} onClick={() => setOpen(s.id)}>
+                    {s.granted && !lost ? tr("再选一次", "Choose again") : tr("连接", "Connect")}
+                  </button>
+                )}
+                {(conn || s.granted) && (
+                  <button className="sopen danger" disabled={busy}
+                          onClick={() => (conn ? onDisconnect(s.id) : onGrant(s.id, false))}>
+                    {conn ? tr("断开", "Disconnect") : tr("关闭", "Turn off")}
+                  </button>
+                )}
+              </span>
             </div>
-            {(s.will || s.wont) && (
+            {open === s.id && (
+              <ConnectPanel
+                scope={s}
+                busy={busy}
+                onConnect={async (b) => { await onConnect(b); setOpen(null); }}
+                onUpload={async (sc, n, f) => { await onUpload(sc, n, f); setOpen(null); }}
+                onCancel={() => setOpen(null)}
+              />
+            )}
+            {(s.will || s.wont) && open !== s.id && (
               <div className="swill">
                 <p><em className="yes">{tr("会看", "Reads")}</em>{s.will}</p>
                 <p><em className="no">{tr("不看", "Never reads")}</em>{s.wont}</p>
