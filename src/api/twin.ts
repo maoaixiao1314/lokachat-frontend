@@ -431,7 +431,13 @@ export function twinClient({
     if (!token) throw new TwinRequestError(tr("登录后继续", "Sign in to continue"), 401);
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetcher(`${base}${path}`, { ...init, headers });
+    let response: Response;
+    try {
+      response = await fetcher(`${base}${path}`, { ...init, headers });
+    } catch (error) {
+      if (init.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+      throw new TwinRequestError(tr("无法连接分身服务，请检查网络后重试。", "Could not reach the twin service. Check your connection and try again."), 503);
+    }
     if (!response.ok) {
       // A 400/409/422 carries a sentence meant for the person (a wrong token, IMAP not on).
       let detail = "";
@@ -444,7 +450,7 @@ export function twinClient({
         }
       }
       if (detail) {
-        const localized = lang() === "zh" && /^[\x00-\x7F]+$/.test(detail)
+        const localized = lang() === "zh" && !/\p{Script=Han}/u.test(detail)
           ? tr("服务无法处理这次请求，请检查输入后重试。", detail)
           : detail;
         throw new TwinRequestError(localized, response.status);

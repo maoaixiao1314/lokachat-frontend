@@ -2482,3 +2482,21 @@
   .twin-root .sea-expanded .tabs { flex-wrap: wrap; }
   .twin-root .sea-expanded .tabs .tab { padding-inline: 6px; }
 }
+
+.twin-root .sea-decisions-page { max-width: 760px; margin-inline: auto; }
+.twin-root .sea-entry[aria-pressed="true"] { background: rgba(156, 192, 255, 0.16); }
+.twin-root .vcomposer .mic {
+  display: inline-flex;
+  gap: 6px;
+  width: auto;
+  padding-inline: 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+  align-items: center;
+  font-size: 12px;
+}
+.twin-root .vcomposer .mic:enabled { color: var(--speak); }
+@media (max-width: 500px) {
+  .twin-root .bar-left .stage-badge { display: none; }
+  .twin-root .sea-entry { padding-inline: 5px; }
+}

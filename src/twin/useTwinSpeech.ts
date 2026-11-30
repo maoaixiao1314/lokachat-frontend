@@ -35,7 +35,8 @@ function release(op?: Operation) {
 }
 
 export function useTwinSpeech(client: Client, twinId: string, onTranscript: (text: string) => void) {
-  const [capabilities, setCapabilities] = useState({ transcribe: false, speak: false });
+  const [capabilities, setCapabilities] = useState<Awaited<ReturnType<Client["speech"]>> | null>(null);
+  const [capabilityError, setCapabilityError] = useState(false);
   const [stage, setStage] = useState<Stage>("idle");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [asrMs, setAsrMs] = useState<number | null>(null);
@@ -46,7 +47,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     const controller = new AbortController();
     void client.speech(twinId, controller.signal).then((value) => {
       if (!controller.signal.aborted) setCapabilities(value);
-    }).catch(() => {});
+    }).catch(() => { if (!controller.signal.aborted) setCapabilityError(true); });
     return () => {
       controller.abort();
       release(operation.current);
@@ -153,6 +154,6 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     }
   };
 
-  return { capabilities, stage, notice: notice ? noticeText[notice] : "", asrMs, ttsMs,
+  return { capabilities, capabilityError, stage, notice: notice ? noticeText[notice] : "", asrMs, ttsMs,
            record, play, cancel };
 }

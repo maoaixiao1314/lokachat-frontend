@@ -32,7 +32,8 @@ import {
 import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
 import { ConnectPanel } from "./Connect";
-import { LangSwitch, dateLocale, tr } from "../i18n";
+import { LangSwitch, dateLocale, tr, useLang } from "../i18n";
+import { bandLabel, dilemmaOption, dilemmaQuestion, fieldLabel, registrationCopy, stageCopy } from "./twinCopy";
 import { useTwinSpeech } from "./useTwinSpeech";
 import "./twin.css";
 
@@ -47,10 +48,11 @@ const client = twinClient({ getToken: async () => "via-proxy" });
 type Phase = "loading" | "register" | "retelling" | "thread" | "broken";
 
 /** The preview desk's pages. */
-type Tab = "preview" | "sea" | "history" | "grants" | "digest" | "record";
+type Tab = "preview" | "sea" | "decisions" | "history" | "grants" | "digest" | "record";
 const tabs = (): [Tab, string][] => [
   ["preview", tr("预览", "Preview")],
   ["sea", tr("识海", "Memory")],
+  ["decisions", tr("待我确认", "To confirm")],
   ["history", tr("对话记录", "History")],
   ["grants", tr("授权", "Permissions")],
   ["digest", tr("今日学到", "Learned today")],
@@ -63,10 +65,24 @@ const materialHint = () => tr("贴一个路径：代码仓库目录、.eml / .mb
 /** What the composer asks for when it is asking what to read up on. */
 const researchHint = () => tr("想让它查什么？比如：去查一下 Pearl 的 PoUW 是怎么做的", "What should it look up? e.g. how Pearl's PoUW works");
 
+type ComposerHint = "material" | "research" | "tell" | null;
+const composerHintText = (hint: ComposerHint) => {
+  if (hint === "material") return materialHint();
+  if (hint === "research") return researchHint();
+  if (hint === "tell") return tr("说说你最近在忙什么…", "Tell it what you've been busy with…");
+  return tr("打字也行，Enter 发送", "Type here, Enter to send");
+};
+
 /** What it is saying right now, before the thread is reloaded from the ledger. */
 type Live = { said: string; reply: string; typing: boolean } | null;
 
 export default function TwinScreen() {
+  const language = useLang();
+  useEffect(() => {
+    const previous = document.title;
+    document.title = tr("Loka · 我的分身", "Loka · My twin");
+    return () => { document.title = previous; };
+  }, [language]);
   const [phase, setPhase] = useState<Phase>("loading");
   const [form, setForm] = useState<RegistrationForm | null>(null);
   const [created, setCreated] = useState<TwinCreated | null>(null);
@@ -87,7 +103,7 @@ export default function TwinScreen() {
   const [level, setLevel] = useState<number | undefined>(undefined);
   const [replyMs, setReplyMs] = useState<number | null>(null);
   const [live, setLive] = useState<Live>(null);
-  const [hint, setHint] = useState("");
+  const [hint, setHint] = useState<ComposerHint>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const reading = jobs.some((j) => j.status === "reading");
 
@@ -219,10 +235,10 @@ export default function TwinScreen() {
   const say = async (typed: string) => {
     if (!twinId || busy) return;
     // Asked what to look up, they may type just the topic; make it the request it is.
-    const text = hint === researchHint() && !/查|搜|学|研究|了解/.test(typed) ? `去查一下 ${typed}` : typed;
+    const text = hint === "research" && !/查|搜|学|研究|了解/.test(typed) ? `去查一下 ${typed}` : typed;
     setBusy(true);
     setError("");
-    setHint("");
+    setHint(null);
     setLive({ said: text, reply: "", typing: true });
     setMode("think");
     setReplyMs(null);
@@ -273,7 +289,7 @@ export default function TwinScreen() {
       await load(twinId);
     });
 
-  const askForMaterial = () => setHint(materialHint());
+  const askForMaterial = () => setHint("material");
 
   const openTab = (which: Tab) => {
     setTab(which);
@@ -354,7 +370,8 @@ export default function TwinScreen() {
   };
 
   const bare = phase !== "thread";
-  const seaExpanded = !bare && deskOpen && tab === "sea";
+  const seaExpanded = !bare && deskOpen && (tab === "sea" || tab === "decisions");
+  const memoryOpen = seaExpanded && tab === "sea";
   const stage = thread?.stage ?? created?.stage ?? null;
 
   return (
@@ -367,8 +384,8 @@ export default function TwinScreen() {
             </div>
             <span className="bar-name">{phase === "thread" ? tr("我的分身", "My twin") : tr("正在认识你", "Getting to know you")}</span>
             {phase === "thread" && stage && (
-              <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stage.says}>
-                {stage.name}
+              <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stageCopy(stage).description}>
+                {stageCopy(stage).name}
               </span>
             )}
           </div>
@@ -376,9 +393,14 @@ export default function TwinScreen() {
             <LangSwitch className="wb" />
             {phase === "thread" && (
               <>
-                <button className="sea-entry" aria-label={seaExpanded ? tr("返回对话", "Back to chat") : tr("打开识海", "Open memory")}
-                  onClick={() => seaExpanded ? setDeskOpen(false) : openTab("sea")}>
-                  {seaExpanded ? tr("返回对话", "Back to chat") : tr("识海", "Memory")}
+                <button className="sea-entry" aria-label={memoryOpen ? tr("返回对话", "Back to chat") : tr("打开识海", "Open memory")}
+                  onClick={() => memoryOpen ? setDeskOpen(false) : openTab("sea")}>
+                  {memoryOpen ? tr("返回对话", "Back to chat") : tr("识海", "Memory")}
+                </button>
+                <button className="sea-entry" aria-label={tr("打开待我确认", "Open items to confirm")}
+                  aria-pressed={seaExpanded && tab === "decisions"}
+                  onClick={() => seaExpanded && tab === "decisions" ? setDeskOpen(false) : openTab("decisions")}>
+                  {tr("待我确认", "To confirm")}
                 </button>
                 <button className="learned-pill" onClick={() => openTab("digest")}>
                   <i />
@@ -457,7 +479,7 @@ export default function TwinScreen() {
           <section className="dock" aria-label={tr("预览台", "Preview desk")}>
             <Desk
               twinId={twinId}
-              onResearch={() => setHint(researchHint())}
+              onResearch={() => setHint("research")}
               jobs={jobs}
               tab={tab}
               setTab={openTab}
@@ -542,8 +564,8 @@ function VoiceStage({
   level: number | undefined;
   live: Live;
   error: string;
-  hint: string;
-  setHint: (h: string) => void;
+  hint: ComposerHint;
+  setHint: (h: ComposerHint) => void;
   opened: Source | null;
   onSay: (text: string) => void;
   onAnswer: (askId: string, option: string) => void;
@@ -562,6 +584,20 @@ function VoiceStage({
   const playbackBusy = speech.stage === "playing" || speech.stage === "synthesizing";
   const micLabel = recording ? tr("结束录音并识别", "Finish recording and transcribe")
     : tr("开始录音", "Start recording");
+  const inputUnavailable = !window.isSecureContext
+    ? tr("当前是 HTTP 地址，浏览器会拦住麦克风。请用 HTTPS 或本机转发链接。", "This HTTP address blocks microphone access. Open HTTPS or use a localhost forward.")
+    : !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== "function"
+      ? tr("当前浏览器不支持录音。", "This browser does not support recording.")
+      : speech.capabilityError
+        ? tr("无法读取语音服务状态。", "Could not check the speech service.")
+        : !speech.capabilities
+          ? tr("正在检查语音服务…", "Checking the speech service…")
+          : !speech.capabilities.transcribe
+            ? tr("服务器还没启用语音识别。", "Speech recognition is disabled on the server.")
+            : "";
+  const playbackUnavailable = speech.capabilities && !speech.capabilities.speak
+    ? tr("服务器还没启用回复播报。", "Reply playback is disabled on the server.")
+    : "";
   const voiceStatus = speech.stage === "permission" ? tr("正在打开麦克风…", "Opening microphone…")
     : recording ? tr("正在录音…", "Recording…")
     : speech.stage === "transcribing" ? tr("正在识别…", "Transcribing…")
@@ -591,7 +627,7 @@ function VoiceStage({
   const choose = (m: AskMsg, i: number) => {
     const action = actionOf(m, i);
     if (action === "point_repo") return onAddMaterial();
-    if (action === "tell_me") return setHint(tr("说说你最近在忙什么…", "Tell it what you've been busy with…"));
+    if (action === "tell_me") return setHint("tell");
     onAnswer(m.ask_id, m.options[i]);
   };
 
@@ -657,10 +693,11 @@ function VoiceStage({
           send();
         }}
       >
-        <button type="button" className="mic" title={micLabel} aria-label={micLabel}
-          aria-pressed={recording} disabled={!speech.capabilities.transcribe || busy || (recordingBusy && !recording)}
+        <button type="button" className="mic" title={inputUnavailable || micLabel} aria-label={micLabel} aria-describedby="twin-voice-status"
+          aria-pressed={recording} disabled={Boolean(inputUnavailable) || busy || (recordingBusy && !recording)}
           onClick={() => { void speech.record(); }}>
           <Icon name="mic" />
+          <span>{recording ? tr("结束录音", "Stop") : tr("语音输入", "Voice input")}</span>
         </button>
         <label htmlFor="twin-say" className="sr">{tr("跟它说", "Talk to it")}</label>
         <input
@@ -668,7 +705,7 @@ function VoiceStage({
           ref={input}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={hint || tr("打字也行，Enter 发送", "Type here, Enter to send")}
+          placeholder={composerHintText(hint)}
           autoComplete="off"
         />
         <button className="ic" type="submit" disabled={busy || recordingBusy || !draft.trim()} aria-label={tr("发送", "Send")}>
@@ -677,17 +714,18 @@ function VoiceStage({
       </form>
       <div className="vvoice-controls">
         {recordingBusy && <button type="button" onClick={speech.cancel}>{tr("取消语音", "Cancel voice input")}</button>}
-        {speech.capabilities.speak && !recordingBusy && (speaking || playbackBusy) && (
-          <button type="button" disabled={busy && !playbackBusy}
+        {!recordingBusy && (
+          <button type="button" disabled={!speech.capabilities?.speak || (!speaking && !playbackBusy) || (busy && !playbackBusy)}
+            title={playbackUnavailable || undefined}
             onClick={() => { if (playbackBusy) speech.cancel(); else void speech.play(speaking); }}>
             {playbackBusy ? tr("停止播报", "Stop playback") : tr("播报回复", "Read reply aloud")}
           </button>
         )}
-        <p className="vnote" role="status">{voiceStatus || (!speech.capabilities.transcribe
-          ? tr("当前服务未启用语音识别，可以继续打字。", "Speech recognition is unavailable here. You can still type.")
-          : "")}</p>
+        <p className="vnote" id="twin-voice-status" role="status">
+          {voiceStatus || [inputUnavailable, playbackUnavailable].filter(Boolean).join(" ")}
+        </p>
       </div>
-      {speech.capabilities.transcribe && (speech.asrMs !== null || replyMs !== null || speech.ttsMs !== null) && (
+      {speech.capabilities?.transcribe && (speech.asrMs !== null || replyMs !== null || speech.ttsMs !== null) && (
         <p className="vnote vvoice-timing">
           {[
             speech.asrMs !== null && tr(`识别 ${speech.asrMs} 毫秒`, `Recognition ${speech.asrMs} ms`),
@@ -768,12 +806,15 @@ function Desk({
           <Icon name="close" />
         </button>
       </div>
-      <div className={tab === "sea" ? "dbody sea-desk-body" : "dbody"}>
+      <div className={tab === "sea" || tab === "decisions" ? "dbody sea-desk-body" : "dbody"}>
         {tab === "preview" && (
           <Preview onResearch={onResearch} jobs={jobs} sources={sources} picked={picked} setPicked={setPicked} onMark={onMark}
                    onAddMaterial={onAddMaterial} />
         )}
-        {tab === "sea" && twinId && <SeaPage twinId={twinId} />}
+        {(tab === "sea" || tab === "decisions") && twinId && (
+          <SeaPage key={twinId} twinId={twinId} mode={tab === "decisions" ? "decisions" : "memory"}
+            onOpenDecisions={() => setTab("decisions")} />
+        )}
         {tab === "history" && <History thread={thread} busy={busy} onAnswer={onAnswer} />}
         {tab === "grants" && (
           <GrantsPage grants={grants} sources={sources} busy={busy} onGrant={onGrant}
@@ -838,11 +879,14 @@ function Preview({
   const strip = pending.length > 0 && (
     <div className="jobs">
       {pending.map((j) => (
-        <p key={j.job_id} className={`job ${j.status}`}>
+        <div key={j.job_id} className={`job ${j.status}`}>
           {j.status === "reading"
             ? <><i />{j.kind === "research" ? tr("在网上查", "Searching the web for") : tr("后台在看", "Reading")} “{j.name}”…</>
-            : <>{j.kind === "research" ? tr("没查成", "Couldn't look up") : tr("没读成", "Couldn't read")} “{j.name}”: {j.error}</>}
-        </p>
+            : <>
+              {j.kind === "research" ? tr("没查成", "Couldn't look up") : tr("没读成", "Couldn't read")} “{j.name}”
+              {j.error && <details><summary>{tr("技术详情", "Technical details")}</summary>{j.error}</details>}
+            </>}
+        </div>
       ))}
     </div>
   );
@@ -867,7 +911,7 @@ function Preview({
         {sources.map((s) => (
           <button key={s.context_id} className={s.context_id === doc.context_id ? "on" : ""}
                   onClick={() => setPicked(s.context_id)}>
-            <span className={`pk k-${s.kind}`}>{kindLabel(s.kind) ?? s.kind} · {clock(s.at)}</span>
+            <span className={`pk k-${s.kind}`}>{kindLabel(s.kind) ?? tr("资料", "Material")} · {clock(s.at)}</span>
             <span className="pt">{s.title}</span>
           </button>
         ))}
@@ -878,7 +922,7 @@ function Preview({
         {strip}
         <div className="pmeta">
           <span className="ro">{tr("只读", "Read-only")}</span>
-          <span>{kindLabel(doc.kind) ?? doc.kind}{doc.meta ? ` · ${doc.meta}` : ""}</span>
+          <span>{kindLabel(doc.kind) ?? tr("资料", "Material")}{doc.meta ? ` · ${doc.meta}` : ""}</span>
         </div>
         <h2>{doc.title}</h2>
         <div className="ptext">
@@ -1220,8 +1264,8 @@ function Status({
       <h1>{title}</h1>
       <p>{sub}</p>
       {stage && (
-        <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stage.says}>
-          {stage.name}
+        <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stageCopy(stage).description}>
+          {stageCopy(stage).name}
         </span>
       )}
     </div>
@@ -1309,8 +1353,11 @@ function Register({
         <div className="chips">
           {form.field_suggestions.map((s) => (
             <button key={s} type="button" className="chip"
-                    onClick={() => set("about", d.about ? `${d.about}，${s}` : s)}>
-              {s}
+                    onClick={() => {
+                      const label = fieldLabel(s);
+                      set("about", d.about ? d.about + tr("，", ", ") + label : label);
+                    }}>
+              {fieldLabel(s)}
             </button>
           ))}
         </div>
@@ -1334,14 +1381,14 @@ function Register({
           <div className="row">
             <div>
               <label>{tr("干了多久", "Years in the field")}</label>
-              <select value={d.years} onChange={(e) => set("years", e.target.value)}>
-                {form.years_bands.map((b) => <option key={b}>{b}</option>)}
+              <select aria-label={tr("干了多久", "Years in the field")} value={d.years} onChange={(e) => set("years", e.target.value)}>
+                {form.years_bands.map((b) => <option key={b} value={b}>{bandLabel(b)}</option>)}
               </select>
             </div>
             <div>
               <label>{tr("年龄段", "Age range")}</label>
-              <select value={d.age} onChange={(e) => set("age", e.target.value)}>
-                {form.age_bands.map((b) => <option key={b}>{b}</option>)}
+              <select aria-label={tr("年龄段", "Age range")} value={d.age} onChange={(e) => set("age", e.target.value)}>
+                {form.age_bands.map((b) => <option key={b} value={b}>{bandLabel(b, true)}</option>)}
               </select>
             </div>
           </div>
@@ -1349,25 +1396,25 @@ function Register({
           <textarea className="field" rows={2} value={d.background}
                     onChange={(e) => set("background", e.target.value)}
                     placeholder={tr("大所出来的，习惯先查账再下结论", "Big-firm background; I check the books before concluding")} />
-          <label>{form.copy.dilemmas}</label>
+          <label>{registrationCopy(form, "dilemmas")}</label>
           {form.dilemmas.map((q: Dilemma) => (
             <article key={q.id} className="dilemma">
-              <p>{q.text}</p>
+              <p>{dilemmaQuestion(q)}</p>
               <div className="pair">
                 {q.options.map((o) => (
                   <button key={o.id} type="button"
                           className={d.picks[q.id] === o.id ? "pick on" : "pick"}
                           onClick={() => set("picks", { ...d.picks, [q.id]: o.id })}>
-                    {o.label}
+                    {dilemmaOption(o)}
                   </button>
                 ))}
               </div>
             </article>
           ))}
-          <label>{form.copy.quiet}</label>
+          <label>{registrationCopy(form, "quiet")}</label>
           <textarea className="field" rows={2} value={d.quiet}
                     onChange={(e) => set("quiet", e.target.value)}
-                    placeholder={form.copy.quiet_placeholder} />
+                    placeholder={registrationCopy(form, "quiet_placeholder")} />
         </details>
       </div>
 

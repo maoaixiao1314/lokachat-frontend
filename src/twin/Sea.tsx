@@ -160,7 +160,11 @@ function layout(sea: Sea): { placed: Placed[]; regions: { name: string; x: numbe
   return { placed, regions };
 }
 
-export default function SeaPage({ twinId }: { twinId: string }) {
+export default function SeaPage({ twinId, mode, onOpenDecisions }: {
+  twinId: string;
+  mode: "memory" | "decisions";
+  onOpenDecisions: () => void;
+}) {
   const [sea, setSea] = useState<Sea | null>(null);
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [traces, setTraces] = useState<SeaTrace[]>([]);
@@ -325,6 +329,36 @@ export default function SeaPage({ twinId }: { twinId: string }) {
     }
   };
 
+  const decisionPanel = rehearsals && (
+    <DecisionFeedbackPanel rehearsals={rehearsals}
+      onPreview={async (situation) => {
+        await client.previewRehearsal(twinId, situation);
+        await load();
+      }}
+      onSave={async (rehearsalId, draft) => {
+        await client.confirmDecisionFeedback(twinId, rehearsalId, draft);
+        await load();
+      }}
+      onWithdraw={async (feedbackId) => {
+        await client.withdrawDecisionFeedback(twinId, feedbackId);
+        await load();
+      }}
+      onSettle={async (id, correct) => {
+        await client.settleRehearsal(twinId, id, correct);
+        await load();
+      }} />
+  );
+
+  if (mode === "decisions") return (
+    <div className="sea sea-decisions-page">
+      <div className="sea-browser-head"><h2>{tr("待我确认", "To confirm")}</h2></div>
+      {decisionPanel ?? <p className="sea-dim" role={error ? "alert" : "status"}>
+        {error || tr("正在读取待确认事项…", "Loading items to confirm…")}
+      </p>}
+      {error && <button onClick={() => void load()}>{tr("重试", "Retry")}</button>}
+    </div>
+  );
+
   if (!sea) return <div className="sea"><div className="sea-dim" role={error ? "alert" : "status"}>
     {error || tr("正在读识海…", "Loading memory…")}
     {error && <button onClick={() => void load()}>{tr("重试", "Retry")}</button>}
@@ -467,7 +501,7 @@ export default function SeaPage({ twinId }: { twinId: string }) {
               {tr("在星海里看这条记忆", "Show this memory in the local map")}
             </button>}
           </> : selectedFeedback ? (
-            <FeedbackDetail feedback={selectedFeedback} />
+            <FeedbackDetail feedback={selectedFeedback} onOpenDecisions={onOpenDecisions} />
           ) : detailError ? <p className="sea-error" role="alert">{detailError}</p>
             : selection?.type === "node" ? <p className="sea-dim" role="status">{tr("正在读来源…", "Loading sources…")}</p>
             : <p className="sea-dim">{tr("选一条记忆或星点，在这里查看原文与关联。", "Select a memory or a point to see its sources and links.")}</p>}
@@ -535,25 +569,6 @@ export default function SeaPage({ twinId }: { twinId: string }) {
 
       {rehearsals && (
         <>
-          <div id="sea-decision-feedback">
-            <DecisionFeedbackPanel rehearsals={rehearsals}
-              onPreview={async (situation) => {
-                await client.previewRehearsal(twinId, situation);
-                await load();
-              }}
-              onSave={async (rehearsalId, draft) => {
-                await client.confirmDecisionFeedback(twinId, rehearsalId, draft);
-                await load();
-              }}
-              onWithdraw={async (feedbackId) => {
-                await client.withdrawDecisionFeedback(twinId, feedbackId);
-                await load();
-              }}
-              onSettle={async (id, correct) => {
-                await client.settleRehearsal(twinId, id, correct);
-                await load();
-              }} />
-          </div>
           <RehearsalPanel r={rehearsals} />
         </>
       )}
@@ -662,7 +677,7 @@ function Library({ nodes, feedback, selection, kindName, onNode, onFeedback }: {
   );
 }
 
-function FeedbackDetail({ feedback }: { feedback: DecisionFeedback }) {
+function FeedbackDetail({ feedback, onOpenDecisions }: { feedback: DecisionFeedback; onOpenDecisions: () => void }) {
   return (
     <div className="sea-card">
       <span className="chip">{tr("本人确认", "Confirmed by you")}</span>
@@ -671,7 +686,7 @@ function FeedbackDetail({ feedback }: { feedback: DecisionFeedback }) {
       <h5>{tr("分身当时的判断", "The twin’s prediction")}</h5>
       <p>{feedback.prediction}</p>
       {feedback.reason && <><h5>{tr("你的原话", "Your original words")}</h5><blockquote>{feedback.reason}</blockquote></>}
-      <a href="#sea-decision-feedback">{tr("查看或撤回这条选择", "Review or withdraw this choice")}</a>
+      <button className="link" onClick={onOpenDecisions}>{tr("查看或撤回这条选择", "Review or withdraw this choice")}</button>
     </div>
   );
 }

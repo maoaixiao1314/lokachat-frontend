@@ -45,7 +45,7 @@ export default function DecisionFeedbackPanel({
 }: Props) {
   const [situation, setSituation] = useState("");
   const [requesting, setRequesting] = useState(false);
-  const [problem, setProblem] = useState<"limit" | "request" | null>(null);
+  const [problem, setProblem] = useState<"limit" | "unavailable" | "request" | null>(null);
   const saved = rehearsals.feedback ?? [];
   const savedIds = new Set(saved.map((entry) => entry.rehearsal_id));
 
@@ -58,7 +58,8 @@ export default function DecisionFeedbackPanel({
       await onPreview(situation.trim());
       setSituation("");
     } catch (error) {
-      setProblem(error instanceof TwinRequestError && error.status === 429 ? "limit" : "request");
+      setProblem(error instanceof TwinRequestError && error.status === 429 ? "limit"
+        : error instanceof TwinRequestError && error.status === 503 ? "unavailable" : "request");
     } finally {
       setRequesting(false);
     }
@@ -83,7 +84,9 @@ export default function DecisionFeedbackPanel({
         {problem && <p className="sea-error" role="alert">
           {problem === "limit" ? tr("今天已经准备了两次新判断。可以继续回答已有卡片。",
             "You’ve prepared two new predictions today. You can still answer existing cards.")
-            : tr("这次没能准备判断，你输入的情境还在。", "The prediction failed. Your scenario is still here.")}
+            : problem === "unavailable"
+              ? tr("暂时无法生成判断，请检查模型服务。你的情境已保留。", "A prediction is unavailable. Check the model service. Your scenario is still here.")
+              : tr("这次没能准备判断，你输入的情境还在。", "The prediction failed. Your scenario is still here.")}
         </p>}
       </form>
 
