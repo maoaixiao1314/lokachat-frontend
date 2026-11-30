@@ -1,3 +1,5 @@
+import { lang, tr } from "../i18n";
+
 /** Twin Backend v0.1. All calls use an authenticated same-origin gateway. */
 export type Dilemma = {
   id: string;
@@ -282,6 +284,7 @@ export type SeaNode = {
   evidence_count: number;
   attrs: Record<string, unknown>;
   created_at: string;
+  updated_at?: string;
   last_mentioned_at: string | null;
 };
 export type SeaEdge = { src: string; dst: string; rel: string; weight: number; co_activations: number };
@@ -309,7 +312,7 @@ export type SeaNodeDetail = SeaNode & {
     level: string;
     quote: string;
     source_url: string | null;
-    record: { speaker: string; channel: string; said_at: string } | null;
+    record: { speaker: string; channel: string; said_at: string; excerpt?: string | null; purged?: boolean } | null;
   }[];
   links: { rel: string; direction: "in" | "out"; node_id: string; label: string; kind: string; weight: number }[];
   history: { node_id: string; label: string; version: number }[];
@@ -364,8 +367,21 @@ export type Rehearsal = {
   settled_by: "owner" | "conversation" | null;
   created_at: string;
 };
+export type DecisionFeedback = {
+  feedback_id: string;
+  rehearsal_id: string;
+  situation: string;
+  prediction: string;
+  choice: string;
+  reason: string;
+  created_at: string;
+  source: "owner";
+};
+export type DecisionDraft = Pick<DecisionFeedback, "feedback_id" | "choice" | "reason">;
+
 export type Rehearsals = {
   open: Rehearsal[];
+  feedback?: DecisionFeedback[];
   settled: Rehearsal[];
   expired: number;
   stats: { settled: number; correct: number; accuracy: number | null; brier: number | null };
@@ -410,23 +426,12 @@ export function twinClient({
 }) {
   if (!base.startsWith("/") || base.startsWith("//"))
     throw new Error("Twin gateway must be same-origin");
-  async function request<T>(
-    path: string,
-    method = "GET",
-    body?: unknown,
-    signal?: AbortSignal,
-  ): Promise<T> {
+  async function requestResponse(path: string, init: RequestInit): Promise<Response> {
     const token = await getToken();
-    if (!token) throw new TwinRequestError("Sign in to continue", 401);
-    const response = await fetcher(`${base}${path}`, {
-      method,
-      signal,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    if (!token) throw new TwinRequestError(tr("登录后继续", "Sign in to continue"), 401);
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetcher(`${base}${path}`, { ...init, headers });
     if (!response.ok) {
       // A 400/409/422 carries a sentence meant for the person (a wrong token, IMAP not on).
       let detail = "";
@@ -438,22 +443,62 @@ export function twinClient({
           /* not JSON: fall back to the generic line */
         }
       }
-      if (detail) throw new TwinRequestError(detail, response.status);
+      if (detail) {
+        const localized = lang() === "zh" && /^[\x00-\x7F]+$/.test(detail)
+          ? tr("服务无法处理这次请求，请检查输入后重试。", detail)
+          : detail;
+        throw new TwinRequestError(localized, response.status);
+      }
       throw new TwinRequestError(
         response.status === 501
-          ? "Service offline"
+          ? tr("服务暂时离线", "Service offline")
           : response.status === 401
-            ? "Session expired. Sign in again."
-            : "Unable to finish. Keep your draft and try again.",
+            ? tr("登录已过期，请重新登录。", "Session expired. Sign in again.")
+            : tr("操作未完成，请保留草稿后重试。", "Unable to finish. Keep your draft and try again."),
         response.status,
       );
     }
+    return response;
+  }
+
+  async function request<T>(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const response = await requestResponse(path, {
+      method,
+      signal,
+      ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+    });
     const type = response.headers.get("content-type") || "";
     if (!type.includes("application/json"))
-      throw new TwinRequestError("Unexpected response from the service", 502);
+      throw new TwinRequestError(tr("服务返回了无法读取的结果", "Unexpected response from the service"), 502);
     return response.json() as Promise<T>;
   }
   return {
+    speech: (id: string, signal?: AbortSignal) =>
+      request<{ transcribe: boolean; speak: boolean }>(
+        `/v1/twins/${encodeURIComponent(id)}/speech`, "GET", undefined, signal,
+      ),
+    transcribe: async (id: string, audio: Blob, signal?: AbortSignal) => {
+      const response = await requestResponse(
+        `/v1/twins/${encodeURIComponent(id)}/speech/transcribe?language=${lang()}`,
+        { method: "POST", headers: { "Content-Type": audio.type }, body: audio, signal },
+      );
+      return response.json() as Promise<{ text: string; asr_ms: number }>;
+    },
+    speak: async (id: string, text: string, signal?: AbortSignal) => {
+      const response = await requestResponse(`/v1/twins/${encodeURIComponent(id)}/speech/speak`, {
+        method: "POST", signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, language: lang() }),
+      });
+      if (response.headers.get("content-type")?.split(";")[0] !== "audio/wav")
+        throw new TwinRequestError(tr("语音服务未返回音频", "The speech service did not return audio"), 502);
+      const timing = response.headers.get("server-timing")?.match(/tts;dur=([0-9.]+)/);
+      return { audio: await response.blob(), ttsMs: timing ? Number(timing[1]) : null };
+    },
     registrationForm: (signal?: AbortSignal) =>
       request<RegistrationForm>(
         "/v1/registration/form",
@@ -491,7 +536,7 @@ export function twinClient({
         heard: string;
         ontology_version: number;
         rewrote_ontology: boolean;
-      }>(`/v1/twins/${encodeURIComponent(id)}/tell`, "POST", { text }, signal),
+      }>(`/v1/twins/${encodeURIComponent(id)}/tell`, "POST", { text, language: lang() }, signal),
     /** The voices, for the rail. The only place the ontology is visible on screen. */
     ontology: (id: string, signal?: AbortSignal) =>
       request<Ontology>(
@@ -655,6 +700,22 @@ export function twinClient({
         undefined,
         signal,
       ),
+    previewRehearsal: (id: string, situation: string) =>
+      request<{ rehearsal_id: string }>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/rehearsals/preview`,
+        "POST", { situation, language: lang() },
+      ),
+    confirmDecisionFeedback: (id: string, rehearsalId: string, draft: DecisionDraft) =>
+      request<DecisionFeedback>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/rehearsals/${encodeURIComponent(rehearsalId)}/feedback`,
+        "POST", { ...draft, confirmed: true },
+      ),
+    withdrawDecisionFeedback: async (id: string, feedbackId: string) => {
+      await requestResponse(
+        `/v1/twins/${encodeURIComponent(id)}/sea/decision-feedback/${encodeURIComponent(feedbackId)}`,
+        { method: "DELETE" },
+      );
+    },
     /** The owner says how it actually went. This is the only thing that makes it learn. */
     settleRehearsal: (id: string, rehearsalId: string, correct: boolean, outcome = "") =>
       request<{ twin_id: string; rehearsal_id: string; state: string }>(

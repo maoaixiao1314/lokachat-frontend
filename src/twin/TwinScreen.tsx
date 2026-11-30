@@ -33,6 +33,7 @@ import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
 import { ConnectPanel } from "./Connect";
 import { LangSwitch, dateLocale, tr } from "../i18n";
+import { useTwinSpeech } from "./useTwinSpeech";
 import "./twin.css";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -84,6 +85,7 @@ export default function TwinScreen() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<OrbMode>("listen");
   const [level, setLevel] = useState<number | undefined>(undefined);
+  const [replyMs, setReplyMs] = useState<number | null>(null);
   const [live, setLive] = useState<Live>(null);
   const [hint, setHint] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -223,8 +225,11 @@ export default function TwinScreen() {
     setHint("");
     setLive({ said: text, reply: "", typing: true });
     setMode("think");
+    setReplyMs(null);
+    const started = performance.now();
     try {
       const res = await client.tell(twinId, text);
+      setReplyMs(Math.round(performance.now() - started));
       const full = (res.bubbles?.length ? res.bubbles : [res.reply]).filter(Boolean).join("\n");
       if (res.job) {
         const next = await client.jobs(twinId).catch(() => null);
@@ -349,11 +354,12 @@ export default function TwinScreen() {
   };
 
   const bare = phase !== "thread";
+  const seaExpanded = !bare && deskOpen && tab === "sea";
   const stage = thread?.stage ?? created?.stage ?? null;
 
   return (
     <div className="twin-root">
-      <div className={`win${bare ? " bare" : " talking"}${!bare && deskOpen ? " dock-open" : ""}`}>
+      <div className={`win${bare ? " bare" : " talking"}${!bare && deskOpen ? " dock-open" : ""}${seaExpanded ? " sea-expanded" : ""}`}>
         <header className="bar">
           <div className="bar-left">
             <div className="logo" title="Loka">
@@ -370,6 +376,10 @@ export default function TwinScreen() {
             <LangSwitch className="wb" />
             {phase === "thread" && (
               <>
+                <button className="sea-entry" aria-label={seaExpanded ? tr("返回对话", "Back to chat") : tr("打开识海", "Open memory")}
+                  onClick={() => seaExpanded ? setDeskOpen(false) : openTab("sea")}>
+                  {seaExpanded ? tr("返回对话", "Back to chat") : tr("识海", "Memory")}
+                </button>
                 <button className="learned-pill" onClick={() => openTab("digest")}>
                   <i />
                   {tr("今天学到了什么", "What I learned today")}
@@ -390,7 +400,7 @@ export default function TwinScreen() {
           </div>
         </header>
 
-        <main className="stage">
+        <main className="stage" aria-hidden={seaExpanded || undefined}>
           {phase !== "thread" && <Orb className="orb" mode={mode} />}
 
           <div className="col">
@@ -418,8 +428,11 @@ export default function TwinScreen() {
               <Retelling made={created} busy={busy} onEnter={enter} />
             )}
 
-            {phase === "thread" && thread && (
+            {phase === "thread" && thread && twinId && (
               <VoiceStage
+                key={twinId}
+                twinId={twinId}
+                replyMs={replyMs}
                 thread={thread}
                 busy={busy}
                 mode={mode}
@@ -502,6 +515,8 @@ const actionOf = (m: AskMsg, i: number) => {
  * pulsing with each character while it speaks.
  */
 function VoiceStage({
+  twinId,
+  replyMs,
   thread,
   busy,
   mode,
@@ -518,6 +533,8 @@ function VoiceStage({
   onOpen,
   onOpenSource,
 }: {
+  twinId: string;
+  replyMs: number | null;
   reading: Job[];
   thread: Thread;
   busy: boolean;
@@ -536,6 +553,20 @@ function VoiceStage({
 }) {
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const speech = useTwinSpeech(client, twinId, (transcript) => {
+    setDraft((previous) => previous.trim() ? `${previous.trimEnd()} ${transcript}` : transcript);
+    input.current?.focus();
+  });
+  const recording = speech.stage === "recording";
+  const recordingBusy = recording || speech.stage === "permission" || speech.stage === "transcribing";
+  const playbackBusy = speech.stage === "playing" || speech.stage === "synthesizing";
+  const micLabel = recording ? tr("结束录音并识别", "Finish recording and transcribe")
+    : tr("开始录音", "Start recording");
+  const voiceStatus = speech.stage === "permission" ? tr("正在打开麦克风…", "Opening microphone…")
+    : recording ? tr("正在录音…", "Recording…")
+    : speech.stage === "transcribing" ? tr("正在识别…", "Transcribing…")
+    : speech.stage === "synthesizing" ? tr("正在合成语音…", "Preparing audio…")
+    : speech.stage === "playing" ? tr("正在播报", "Playing") : speech.notice;
   const msgs = thread.messages;
 
   useEffect(() => {
@@ -552,7 +583,8 @@ function VoiceStage({
 
   const send = () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || recordingBusy) return;
+    if (playbackBusy) speech.cancel();
     setDraft("");
     onSay(text);
   };
@@ -625,7 +657,9 @@ function VoiceStage({
           send();
         }}
       >
-        <button type="button" className="mic" title={tr("语音即将接入", "Voice coming soon")} aria-label={tr("按住说话（语音即将接入）", "Hold to talk (voice coming soon)")} disabled>
+        <button type="button" className="mic" title={micLabel} aria-label={micLabel}
+          aria-pressed={recording} disabled={!speech.capabilities.transcribe || busy || (recordingBusy && !recording)}
+          onClick={() => { void speech.record(); }}>
           <Icon name="mic" />
         </button>
         <label htmlFor="twin-say" className="sr">{tr("跟它说", "Talk to it")}</label>
@@ -637,11 +671,31 @@ function VoiceStage({
           placeholder={hint || tr("打字也行，Enter 发送", "Type here, Enter to send")}
           autoComplete="off"
         />
-        <button className="ic" type="submit" disabled={busy || !draft.trim()} aria-label={tr("发送", "Send")}>
+        <button className="ic" type="submit" disabled={busy || recordingBusy || !draft.trim()} aria-label={tr("发送", "Send")}>
           <Icon name="send" />
         </button>
       </form>
-      <p className="vnote">{tr("语音即将接入 · 现在先打字", "Voice is coming soon · type for now")}</p>
+      <div className="vvoice-controls">
+        {recordingBusy && <button type="button" onClick={speech.cancel}>{tr("取消语音", "Cancel voice input")}</button>}
+        {speech.capabilities.speak && !recordingBusy && (speaking || playbackBusy) && (
+          <button type="button" disabled={busy && !playbackBusy}
+            onClick={() => { if (playbackBusy) speech.cancel(); else void speech.play(speaking); }}>
+            {playbackBusy ? tr("停止播报", "Stop playback") : tr("播报回复", "Read reply aloud")}
+          </button>
+        )}
+        <p className="vnote" role="status">{voiceStatus || (!speech.capabilities.transcribe
+          ? tr("当前服务未启用语音识别，可以继续打字。", "Speech recognition is unavailable here. You can still type.")
+          : "")}</p>
+      </div>
+      {speech.capabilities.transcribe && (speech.asrMs !== null || replyMs !== null || speech.ttsMs !== null) && (
+        <p className="vnote vvoice-timing">
+          {[
+            speech.asrMs !== null && tr(`识别 ${speech.asrMs} 毫秒`, `Recognition ${speech.asrMs} ms`),
+            replyMs !== null && tr(`回复 ${replyMs} 毫秒`, `Reply ${replyMs} ms`),
+            speech.ttsMs !== null && tr(`合成 ${speech.ttsMs} 毫秒`, `Synthesis ${speech.ttsMs} ms`),
+          ].filter(Boolean).join(" · ")}
+        </p>
+      )}
     </div>
   );
 }
@@ -714,7 +768,7 @@ function Desk({
           <Icon name="close" />
         </button>
       </div>
-      <div className="dbody">
+      <div className={tab === "sea" ? "dbody sea-desk-body" : "dbody"}>
         {tab === "preview" && (
           <Preview onResearch={onResearch} jobs={jobs} sources={sources} picked={picked} setPicked={setPicked} onMark={onMark}
                    onAddMaterial={onAddMaterial} />

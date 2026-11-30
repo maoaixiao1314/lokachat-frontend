@@ -17,9 +17,10 @@ const FOCAL = 900;
 const HEIGHT = 460;
 /** Height of each layer in world units. Up the screen is negative. */
 const LAYER_Y: Record<string, number> = { frontier: -230, "1": -120, "2": 0, "3": 115, "4": 215 };
-const LAYER_NAME: Record<string, string> = bi({
-  frontier: ["缺口", "Gaps"], "1": ["事件层", "Events"], "2": ["实体与事实层", "Entities & facts"],
-  "3": ["规律层", "Patterns"], "4": ["价值观层", "Values"],
+export const SEA_BAND_NAME = bi({
+  frontier: ["待补信息", "Open questions"], "1": ["经历与约定", "Experiences and promises"],
+  "2": ["实体与事实", "Entities and facts"], "3": ["习惯与倾向", "Habits and tendencies"],
+  "4": ["核心准则", "Core principles"],
 });
 const ORIGIN_VAR: Record<string, string> = {
   owner_said: "--listen", owner_material: "--speak", research: "--busy", inferred: "--think",
@@ -73,23 +74,28 @@ function place(sea: Sea): P3[] {
   });
 }
 
-export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
+export default function Sea3D({ sea, lit, chosen, picked, onPick, showFrontier, focusNodes, labelNode }: {
   sea: Sea;
   lit: Set<string>;
   chosen: Set<string>;
   picked: string | null;
   onPick: (nodeId: string) => void;
+  showFrontier: boolean;
+  focusNodes?: ReadonlySet<string>;
+  labelNode: (node: SeaNode) => string;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   // Everything the animation reads lives in refs, so a new sea does not restart the camera.
   const points = useRef<P3[]>([]);
-  const state = useRef({ lit, chosen, picked, edges: sea.edges });
+  const state = useRef({ lit, chosen, picked, edges: sea.edges, showFrontier, focusNodes, labelNode });
   const cam = useRef({ yaw: 0.6, pitch: 0.32, dist: 1150, dragging: false, hover: false, moved: 0, lx: 0, ly: 0 });
   const screen = useRef(new Map<string, { x: number; y: number; r: number }>());
   const pickRef = useRef(onPick);
 
-  points.current = place(sea);
-  state.current = { lit, chosen, picked, edges: sea.edges };
+  useEffect(() => {
+    points.current = place(sea);
+  }, [sea]);
+  state.current = { lit, chosen, picked, edges: sea.edges, showFrontier, focusNodes, labelNode };
   pickRef.current = onPick;
 
   useEffect(() => {
@@ -123,7 +129,7 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
       const y1 = y * cp - z1 * sp;
       const z2 = y * sp + z1 * cp;
       const depth = c.dist + z2;
-      const f = FOCAL / Math.max(120, depth);
+      const f = FOCAL * Math.min(1, width / 555) / Math.max(120, depth);
       return { x: width / 2 + x1 * f, y: HEIGHT / 2 + 10 + y1 * f, f, depth };
     };
 
@@ -133,12 +139,13 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
       // should not slide out from under the cursor.
       if (!c.dragging && !c.hover && !still) c.yaw += 0.0012;
       ctx.clearRect(0, 0, width, HEIGHT);
-      const { lit: litNow, chosen: chosenNow, picked: pickedNow, edges } = state.current;
+      const { lit: litNow, chosen: chosenNow, picked: pickedNow, edges, showFrontier, focusNodes, labelNode } = state.current;
       const drift = still ? 0 : 1;
 
       // The layers as faint rings, so depth reads even where a layer is still empty.
       ctx.lineWidth = 1;
       for (const [layer, y] of Object.entries(LAYER_Y)) {
+        if (layer === "frontier" && !showFrontier) continue;
         const r = layer === "4" ? 130 : 270;
         ctx.beginPath();
         let leftmost = { x: Infinity, y: 0 };
@@ -149,15 +156,18 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
           else ctx.lineTo(p.x, p.y);
           if (p.x < leftmost.x) leftmost = p;
         }
-        ctx.strokeStyle = layer === "frontier" ? "rgba(242,201,76,0.16)" : "rgba(130,165,215,0.12)";
+        ctx.setLineDash(layer === "frontier" ? [5, 4] : []);
+        ctx.strokeStyle = layer === "frontier" ? "rgba(242,201,137,0.45)" : "rgba(155,188,231,0.21)";
         ctx.stroke();
-        ctx.fillStyle = "rgba(129,144,164,0.75)";
+        ctx.setLineDash([]);
+        ctx.fillStyle = layer === "frontier" ? "#efd7a8" : "#bed0e8";
         ctx.font = "10.5px 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif";
-        ctx.fillText(LAYER_NAME[layer], Math.max(6, leftmost.x - 70), leftmost.y + 4);
+        ctx.fillText(SEA_BAND_NAME[layer as keyof typeof SEA_BAND_NAME], Math.max(6, leftmost.x - 70), leftmost.y + 4);
       }
 
       const pos = new Map<string, { x: number; y: number; f: number; depth: number }>();
       for (const p of points.current) {
+        if (p.layer === "frontier" && !showFrontier) continue;
         pos.set(p.node_id, project(
           p.wx + Math.sin(t / 3200 + p.phase) * 5 * drift,
           p.wy + Math.cos(t / 4100 + p.phase) * 3 * drift,
@@ -166,6 +176,7 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
       }
 
       for (const e of edges) {
+        if (focusNodes && !(focusNodes.has(e.src) && focusNodes.has(e.dst))) continue;
         const a = pos.get(e.src), b = pos.get(e.dst);
         if (!a || !b) continue;
         const hot = litNow.has(e.src) && litNow.has(e.dst);
@@ -196,9 +207,10 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
         if (!s) continue;
         const r = Math.max(1.5, p.size * s.f);
         screen.current.set(p.node_id, { x: s.x, y: s.y, r });
+        const withinFocus = !focusNodes || focusNodes.has(p.node_id) || p.node_id === pickedNow;
         const faded = p.state === "dormant" || p.state === "waiting";
         const gone = p.state === "archived" || p.state === "closed";
-        ctx.globalAlpha = (gone ? 0.2 : faded ? 0.4 : 0.95) * Math.min(1, 0.45 + s.f * 0.6);
+        ctx.globalAlpha = (gone || !withinFocus ? 0.2 : faded ? 0.4 : 0.95) * Math.min(1, 0.45 + s.f * 0.6);
         const fill = color(ORIGIN_VAR[p.origin] ?? "--muted");
         const glow = chosenNow.has(p.node_id) || pickedNow === p.node_id;
         if (glow || litNow.has(p.node_id)) {
@@ -223,8 +235,8 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
           ctx.stroke();
         }
         ctx.shadowBlur = 0;
-        if (glow || p.kind === "value" || labelled.has(p.node_id)) {
-          labels.push({ id: p.node_id, text: p.label, x: s.x, y: s.y, r,
+        if (glow || (withinFocus && (p.kind === "value" || labelled.has(p.node_id) || focusNodes?.has(p.node_id)))) {
+          labels.push({ id: p.node_id, text: labelNode(p), x: s.x, y: s.y, r,
                         a: Math.min(1, 0.4 + s.f * 0.7), depth: s.depth, must: glow });
         }
       }
@@ -303,6 +315,8 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
+    const cancel = () => { cam.current.dragging = false; };
+    canvas.addEventListener("pointercancel", cancel);
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => {
       cancelAnimationFrame(raf);
@@ -312,6 +326,7 @@ export default function Sea3D({ sea, lit, chosen, picked, onPick }: {
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("wheel", wheel);
     };
   }, []);

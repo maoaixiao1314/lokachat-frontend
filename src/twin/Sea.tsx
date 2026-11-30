@@ -7,9 +7,10 @@
  * the deep is how this person tends to choose, the seabed is what they hold as their own. The
  * frontier above the water is what it knows it does not know yet.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   twinClient,
+  type DecisionFeedback,
   type Gap,
   type Sea,
   type SeaAction,
@@ -21,29 +22,21 @@ import {
   type SeaTypes,
   type Rehearsals,
 } from "../api/twin";
-import Sea3D from "./Sea3D";
-import { bi, tr } from "../i18n";
-
-const VIEW_KEY = "loka.sea.view";
-type View = "plane" | "3d";
-function savedView(): View {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "3d" ? "3d" : "plane";
-  } catch {
-    return "plane";
-  }
-}
+import Sea3D, { SEA_BAND_NAME } from "./Sea3D";
+import DecisionFeedbackPanel from "./DecisionFeedback";
+import { bi, lang, tr } from "../i18n";
 
 const client = twinClient({ getToken: async () => "via-proxy" });
 
-const W = 800;
-const BAND_NAME = bi({
-  frontier: ["缺口 · 还不懂的", "Gaps · not yet known"],
-  "1": ["事件层", "Events"],
-  "2": ["实体与事实层", "Entities & facts"],
-  "3": ["规律层", "Patterns"],
-  "4": ["价值观层", "Values"],
+type View = "library" | "3d" | "local" | "plane";
+const VIEW_NAME = bi({
+  library: ["记忆库", "Memory library"],
+  "3d": ["全局 3D 星海", "Global 3D map"],
+  local: ["局部星海", "Local 3D map"],
+  plane: ["剖面", "Cross-section"],
 });
+const W = 800;
+const BAND_NAME = SEA_BAND_NAME;
 const BANDS: { key: keyof typeof BAND_NAME; label: string; top: number; bottom: number }[] = [
   { key: "frontier", get label() { return BAND_NAME.frontier; }, top: 14, bottom: 74 },
   { key: "1", get label() { return BAND_NAME["1"]; }, top: 86, bottom: 176 },
@@ -71,8 +64,23 @@ const ORIGIN: Record<string, { label: string; color: string }> = {
 const KIND: Record<string, string> = bi({
   person: ["人", "Person"], project: ["项目", "Project"], topic: ["话题", "Topic"], fact: ["事实", "Fact"],
   concept: ["知识", "Concept"], source: ["来源", "Source"], event: ["经历", "Event"], judgment: ["判断", "Judgment"],
-  tendency: ["倾向", "Tendency"], value: ["价值观", "Value"], gap: ["缺口", "Gap"], promise: ["约定", "Promise"],
+  mood: ["近期情绪", "Recent mood"], feedback: ["决策反馈", "Decision feedback"], preference: ["偏好", "Preference"],
+  habit: ["习惯", "Habit"], decisiontrait: ["决策特征", "Decision trait"],
+  tendency: ["倾向", "Tendency"], value: ["价值观", "Value"], gap: ["待补信息", "Open question"], promise: ["约定", "Promise"],
 });
+const BEHAVIOR_KINDS = ["mood", "preference", "habit", "decisiontrait"];
+const FACT_ATTRIBUTE: Record<string, string> = {
+  works_on: "负责的工作", occupation: "职业", role: "角色", company: "公司",
+  employer: "任职机构", location: "所在地", project: "项目", restart_method: "重启方式",
+  knows: "认识的人", uses: "使用的工具",
+};
+
+function nodeLabel(n: Pick<SeaNode, "kind" | "label">) {
+  if (lang() !== "zh" || n.kind !== "fact") return n.label;
+  return n.label.replace(/的([a-z][a-z_]*)(?=[：:])/i,
+    (original, key: string) => FACT_ATTRIBUTE[key.toLowerCase()] ? `的${FACT_ATTRIBUTE[key.toLowerCase()]}` : original);
+}
+
 const STATE: Record<string, string> = bi({
   candidate: ["候选（还要再听到一次）", "Candidate (needs one more mention)"], active: ["清楚", "Clear"],
   dormant: ["模糊了", "Fading"], archived: ["归档", "Archived"],
@@ -161,21 +169,22 @@ export default function SeaPage({ twinId }: { twinId: string }) {
   const [types, setTypes] = useState<SeaTypes | null>(null);
   const [rehearsals, setRehearsals] = useState<Rehearsals | null>(null);
   const [detail, setDetail] = useState<SeaNodeDetail | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const detailRequest = useRef<AbortController | null>(null);
+  const preview = useRef<HTMLElement | null>(null);
+  const browser = useRef<HTMLElement | null>(null);
+  const loadVersion = useRef(0);
   const [replay, setReplay] = useState(true);
-  const [view, setViewState] = useState<View>(savedView);
-  const setView = (v: View) => {
-    setViewState(v);
-    try {
-      localStorage.setItem(VIEW_KEY, v);
-    } catch {
-      /* a private window: the choice just does not survive a reload */
-    }
-  };
+  const [view, setView] = useState<View>("library");
+  const [center, setCenter] = useState<string | null>(null);
+  const [showFrontier, setShowFrontier] = useState(true);
   const [archived, setArchived] = useState(false);
   const [topic, setTopic] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    const version = ++loadVersion.current;
     try {
       const [s, f, t, sn, rt, ty, rh] = await Promise.all([
         client.sea(twinId, archived, signal),
@@ -186,6 +195,7 @@ export default function SeaPage({ twinId }: { twinId: string }) {
         client.seaTypes(twinId, signal),
         client.rehearsals(twinId, signal),
       ]);
+      if (signal?.aborted || version !== loadVersion.current) return;
       setTypes(ty);
       setRehearsals(rh);
       setSea(s);
@@ -195,29 +205,73 @@ export default function SeaPage({ twinId }: { twinId: string }) {
       setRuntime(rt);
       setError("");
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      if (!signal?.aborted && version === loadVersion.current) setError((e as Error).message);
     }
   }, [twinId, archived]);
 
   useEffect(() => {
     const ctl = new AbortController();
     load(ctl.signal);
-    const timer = setInterval(() => load(), 15000);
+    const timer = setInterval(() => load(ctl.signal), 15000);
     return () => {
       ctl.abort();
       clearInterval(timer);
     };
   }, [load]);
 
-  const open = (nodeId: string) =>
-    client.seaNode(twinId, nodeId).then(setDetail).catch((e) => setError((e as Error).message));
+  useEffect(() => () => {
+    detailRequest.current?.abort();
+    loadVersion.current++;
+  }, []);
+
+  const revealPreview = () => {
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      preview.current?.scrollIntoView({ block: "start" });
+      preview.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const open = async (nodeId: string) => {
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
+    setSelection({ type: "node", id: nodeId });
+    setDetail(null);
+    setDetailError("");
+    try {
+      const next = await client.seaNode(twinId, nodeId, request.signal);
+      if (!request.signal.aborted) setDetail(next);
+    } catch (e) {
+      if (!request.signal.aborted) setDetailError((e as Error).message);
+    }
+  };
+
+  const selectNode = (nodeId: string) => {
+    void open(nodeId);
+    revealPreview();
+  };
+
+  const selectFeedback = (id: string) => {
+    detailRequest.current?.abort();
+    detailRequest.current = null;
+    setSelection({ type: "feedback", id });
+    setDetail(null);
+    setDetailError("");
+    revealPreview();
+  };
 
   const act = async (nodeId: string, action: SeaAction) => {
     if (action === "delete" && !window.confirm(tr("真的删掉这条记忆？删掉就找不回来了。", "Delete this memory? It can't be recovered."))) return;
+    const selectedRequest = detailRequest.current;
     try {
       const out = await client.correctNode(twinId, nodeId, action);
-      if (out.deleted) setDetail(null);
-      else await open(nodeId);
+      if (detailRequest.current === selectedRequest && selection?.type === "node" && selection.id === nodeId) {
+        if (out.deleted) {
+          detailRequest.current?.abort();
+          setSelection(null);
+          setDetail(null);
+        } else await open(nodeId);
+      }
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -237,22 +291,189 @@ export default function SeaPage({ twinId }: { twinId: string }) {
     KIND[k] ?? types?.types.find((t) => t.name.toLowerCase() === k)?.label ?? k;
 
   const { placed, regions } = useMemo(
-    () => (sea ? layout(sea) : { placed: [], regions: [] }), [sea]);
+    () => (sea && view === "plane" ? layout(sea) : { placed: [], regions: [] }), [sea, view]);
   const byId = useMemo(() => new Map(placed.map((p) => [p.node_id, p])), [placed]);
+  const visibleIds = useMemo(() => new Set(sea?.nodes
+    .filter((n) => showFrontier || n.layer !== "frontier").map((n) => n.node_id)), [sea, showFrontier]);
+  const visibleEdges = useMemo(() => sea?.edges.filter(
+    (e) => visibleIds.has(e.src) && visibleIds.has(e.dst)) ?? [], [sea, visibleIds]);
+  const picked = selection?.type === "node" ? selection.id : null;
+  const localCenter = center && visibleIds.has(center) ? center : null;
+  const neighbors = useMemo(() => {
+    const ids = new Set<string>();
+    if (!localCenter) return ids;
+    ids.add(localCenter);
+    for (const edge of visibleEdges) {
+      if (edge.src === localCenter) ids.add(edge.dst);
+      if (edge.dst === localCenter) ids.add(edge.src);
+    }
+    return ids;
+  }, [localCenter, visibleEdges]);
   const last = traces[0];
   const lit = new Set(replay && last ? last.lit.map((l) => l.node_id) : []);
   const chosen = new Set(replay && last ? last.chosen : []);
+  const feedback = rehearsals?.feedback ?? [];
+  const selectedFeedback = selection?.type === "feedback"
+    ? feedback.find((item) => item.feedback_id === selection.id) : undefined;
 
-  if (!sea) return <div className="sea"><p className="sea-dim">{error || tr("正在读识海…", "Loading memory…")}</p></div>;
+  const focus = (id: string) => {
+    setCenter(id);
+    setView("local");
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      browser.current?.scrollIntoView({ block: "start" });
+      browser.current?.focus({ preventScroll: true });
+    }
+  };
+
+  if (!sea) return <div className="sea"><div className="sea-dim" role={error ? "alert" : "status"}>
+    {error || tr("正在读识海…", "Loading memory…")}
+    {error && <button onClick={() => void load()}>{tr("重试", "Retry")}</button>}
+  </div></div>;
 
   const stats = sea.stats;
-  const empty = stats.nodes === 0 && gaps.length === 0;
   const mastered = Object.entries(stats.mastery).reduce(
     (sum, [lvl, n]) => sum + Number(lvl) * n, 0);
   const concepts = Object.values(stats.mastery).reduce((a, b) => a + b, 0);
+  const centerLabel = sea.nodes.find((n) => n.node_id === localCenter);
+  const graphChoices = sea.nodes.filter((n) => visibleIds.has(n.node_id)
+    && (view !== "local" || neighbors.has(n.node_id) || n.node_id === picked));
 
   return (
     <div className="sea">
+      <div className="sea-workspace">
+        <section className="sea-browser" aria-label={tr("识海", "Memory")} tabIndex={-1} ref={browser}>
+          <div className="sea-browser-head">
+            <div>
+              <p className="sea-kicker">{tr("识海", "Memory")}</p>
+              <h2>{VIEW_NAME[view]}</h2>
+              {view === "local" && centerLabel && <p className="sea-dim">
+                {tr("直接关联 · ", "Direct links · ")}{nodeLabel(centerLabel)}
+              </p>}
+            </div>
+            <div className="sea-view-switch" role="group" aria-label={tr("识海视图", "Memory views")}>
+              {(["library", "3d", "local", "plane"] as const).map((v) => (
+                <button key={v} type="button" aria-pressed={view === v}
+                  disabled={v === "local" && !localCenter && (!picked || !visibleIds.has(picked))}
+                  onClick={() => v === "local" && !localCenter && picked ? focus(picked) : setView(v)}>
+                  {VIEW_NAME[v]}
+                </button>
+              ))}
+            </div>
+          </div>
+          {view === "library" ? (
+            <Library nodes={sea.nodes} feedback={feedback} selection={selection} kindName={kindName}
+              onNode={selectNode} onFeedback={selectFeedback} />
+          ) : (
+            <>
+              <div className="sea-layer-tools">
+                <ol className="sea-layer-key" aria-label={tr("四层记忆", "Four memory layers")}>
+                  {(["1", "2", "3", "4"] as const).map((layer) => <li key={layer}>{BAND_NAME[layer]}</li>)}
+                </ol>
+                <label><input type="checkbox" checked={showFrontier} onChange={(event) => {
+                  const show = event.target.checked;
+                  setShowFrontier(show);
+                  if (!show && sea.nodes.some((n) => n.node_id === picked && n.layer === "frontier")) {
+                    detailRequest.current?.abort();
+                    detailRequest.current = null;
+                    setSelection(null);
+                    setDetail(null);
+                    setDetailError("");
+                  }
+                  if (!show && sea.nodes.some((n) => n.node_id === center && n.layer === "frontier")) {
+                    setCenter(null);
+                    if (view === "local") setView("3d");
+                  }
+                }} />{tr("显示待补信息", "Show open questions")}</label>
+              </div>
+              {view === "local" && !localCenter ? (
+                <p className="sea-empty">{tr("这条记忆已不在当前图中。可以回到全局星海。", "This memory is no longer in the current map. Return to the global map.")}</p>
+              ) : visibleIds.size === 0 ? (
+                <p className="sea-empty">{tr("当前没有可显示的记忆。", "There are no memories to show.")}</p>
+              ) : view === "plane" ? (
+                <svg className="sea-map" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tr("识海剖面图", "Memory cross-section")}>
+                  {BANDS.filter((b) => showFrontier || b.key !== "frontier").map((b) => (
+                    <g key={b.key}>
+                      <rect x={0} y={b.top} width={W} height={b.bottom - b.top}
+                            className={`sea-band sea-band-${b.key}`} />
+                      <text x={10} y={b.top + 18} className="sea-band-label">{b.label}</text>
+                    </g>
+                  ))}
+                  {regions.map((r) => (
+                    <text key={r.name} x={r.x} y={BANDS[2].top + 14} className="sea-region"
+                          textAnchor="middle">{r.name}</text>
+                  ))}
+                  {visibleEdges.map((e) => {
+                    const a = byId.get(e.src), b = byId.get(e.dst);
+                    if (!a || !b) return null;
+                    const hot = lit.has(e.src) && lit.has(e.dst);
+                    return <line key={`${e.src}-${e.dst}-${e.rel}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                                 className={`sea-edge${hot ? " hot" : ""}`}
+                                 strokeOpacity={hot ? 0.9 : 0.12 + 0.4 * e.weight} />;
+                  })}
+                  {placed.filter((n) => visibleIds.has(n.node_id)).map((n) => {
+                    const color = ORIGIN[n.origin]?.color ?? "var(--muted)";
+                    const faded = n.state === "dormant" || n.state === "waiting";
+                    const cls = ["sea-node", n.state, lit.has(n.node_id) ? "lit" : "",
+                                 chosen.has(n.node_id) ? "chosen" : "",
+                                 picked === n.node_id ? "picked" : ""].join(" ");
+                    return (
+                      <g key={n.node_id} className={cls} onClick={() => selectNode(n.node_id)}
+                         opacity={n.state === "archived" || n.state === "closed" ? 0.2 : faded ? 0.4 : 1}>
+                        <circle cx={n.x} cy={n.y} r={n.r}
+                                fill={n.state === "candidate" ? "none" : color} stroke={color}
+                                strokeDasharray={n.state === "candidate" ? "2 2" : undefined} />
+                        {(n.r > 7 || chosen.has(n.node_id) || n.kind === "value") && (
+                          <text x={n.x + n.r + 3} y={n.y + 4} className="sea-label">{nodeLabel(n)}</text>
+                        )}
+                        <title>{`${kindName(n.kind)}｜${nodeLabel(n)}｜${STATE[n.state] ?? n.state}`}</title>
+                      </g>
+                    );
+                  })}
+                </svg>
+              ) : (
+                <Sea3D sea={sea} lit={view === "local" ? neighbors : lit}
+                  chosen={view === "local" && localCenter ? new Set([localCenter]) : chosen}
+                  picked={picked} onPick={selectNode} showFrontier={showFrontier}
+                  focusNodes={view === "local" ? neighbors : undefined} labelNode={nodeLabel} />
+              )}
+              <div className="sea-legend">
+                {Object.entries(ORIGIN).map(([k, o]) => (
+                  <span key={k}><i style={{ background: o.color }} />{o.label}</span>
+                ))}
+                <span><i className="hollow" />{tr("候选", "Candidate")}</span>
+                {view !== "plane" && <span className="sea-dim">{tr("拖动旋转 · 滚轮缩放 · 点节点看原文", "Drag to rotate · scroll to zoom · select a node to see its source")}</span>}
+              </div>
+              <div className="sea-map-actions">
+                {graphChoices.length > 0 && <label>{tr("选择节点", "Select a node")}
+                  <select value={picked && graphChoices.some((n) => n.node_id === picked) ? picked : ""}
+                    onChange={(e) => e.target.value && selectNode(e.target.value)}>
+                    <option value="" disabled>{tr("选一条记忆", "Choose a memory")}</option>
+                    {graphChoices.map((n) => <option key={n.node_id} value={n.node_id}>{nodeLabel(n)}</option>)}
+                  </select>
+                </label>}
+                {view === "local" && <button onClick={() => setView("3d")}>{tr("返回全局", "Return to global map")}</button>}
+              </div>
+            </>
+          )}
+          <label className="sea-archived"><input type="checkbox" checked={archived}
+            onChange={(e) => setArchived(e.target.checked)} />{tr("显示归档", "Show archived")}</label>
+        </section>
+
+        <aside className="sea-detail sea-preview" aria-label={tr("记忆预览", "Memory preview")} tabIndex={-1} ref={preview}>
+          <h4>{tr("预览台", "Preview desk")}</h4>
+          {detail ? <>
+            <Detail d={detail} onAct={act} onOpen={selectNode} kindName={kindName} />
+            {visibleIds.has(detail.node_id) && <button onClick={() => focus(detail.node_id)}>
+              {tr("在星海里看这条记忆", "Show this memory in the local map")}
+            </button>}
+          </> : selectedFeedback ? (
+            <FeedbackDetail feedback={selectedFeedback} />
+          ) : detailError ? <p className="sea-error" role="alert">{detailError}</p>
+            : selection?.type === "node" ? <p className="sea-dim" role="status">{tr("正在读来源…", "Loading sources…")}</p>
+            : <p className="sea-dim">{tr("选一条记忆或星点，在这里查看原文与关联。", "Select a memory or a point to see its sources and links.")}</p>}
+        </aside>
+      </div>
+
       <div className="sea-head">
         <Doing runtime={runtime} />
         <div className="sea-nums">
@@ -270,66 +491,6 @@ export default function SeaPage({ twinId }: { twinId: string }) {
         await load();
       }} />}
 
-      {empty ? (
-        <p className="sea-empty">{tr("识海还是空的。跟它多聊聊你在做的事，或者让它去查点什么，这里就会一点点长出来。", "Memory is empty. Talk about what you're working on, or have it look something up, and it will start to grow here.")}</p>
-      ) : view === "3d" ? (
-        <Sea3D sea={sea} lit={lit} chosen={chosen} picked={detail?.node_id ?? null} onPick={open} />
-      ) : (
-        <svg className="sea-map" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tr("识海剖面图", "Memory cross-section")}>
-          {BANDS.map((b) => (
-            <g key={b.key}>
-              <rect x={0} y={b.top} width={W} height={b.bottom - b.top}
-                    className={`sea-band sea-band-${b.key}`} />
-              <text x={10} y={b.top + 18} className="sea-band-label">{b.label}</text>
-            </g>
-          ))}
-          {regions.map((r) => (
-            <text key={r.name} x={r.x} y={BANDS[2].top + 14} className="sea-region"
-                  textAnchor="middle">{r.name}</text>
-          ))}
-          {sea.edges.map((e) => {
-            const a = byId.get(e.src), b = byId.get(e.dst);
-            if (!a || !b) return null;
-            const hot = lit.has(e.src) && lit.has(e.dst);
-            return <line key={`${e.src}-${e.dst}-${e.rel}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                         className={`sea-edge${hot ? " hot" : ""}`}
-                         strokeOpacity={hot ? 0.9 : 0.12 + 0.4 * e.weight} />;
-          })}
-          {placed.map((n) => {
-            const color = ORIGIN[n.origin]?.color ?? "var(--muted)";
-            const faded = n.state === "dormant" || n.state === "waiting";
-            const cls = ["sea-node", n.state, lit.has(n.node_id) ? "lit" : "",
-                         chosen.has(n.node_id) ? "chosen" : "",
-                         detail?.node_id === n.node_id ? "picked" : ""].join(" ");
-            return (
-              <g key={n.node_id} className={cls} onClick={() => open(n.node_id)}
-                 opacity={n.state === "archived" || n.state === "closed" ? 0.2 : faded ? 0.4 : 1}>
-                <circle cx={n.x} cy={n.y} r={n.r}
-                        fill={n.state === "candidate" ? "none" : color} stroke={color}
-                        strokeDasharray={n.state === "candidate" ? "2 2" : undefined} />
-                {(n.r > 7 || chosen.has(n.node_id) || n.kind === "value") && (
-                  <text x={n.x + n.r + 3} y={n.y + 4} className="sea-label">{n.label}</text>
-                )}
-                <title>{`${kindName(n.kind)}｜${n.label}｜${STATE[n.state] ?? n.state}`}</title>
-              </g>
-            );
-          })}
-        </svg>
-      )}
-
-      <div className="sea-legend">
-        <span className="sea-views" role="group" aria-label={tr("视图", "View")}>
-          <button className={view === "plane" ? "on" : ""} onClick={() => setView("plane")}>{tr("剖面", "Layers")}</button>
-          <button className={view === "3d" ? "on" : ""} onClick={() => setView("3d")}>3D</button>
-        </span>
-        {Object.entries(ORIGIN).map(([k, o]) => (
-          <span key={k}><i style={{ background: o.color }} />{o.label}</span>
-        ))}
-        <span><i className="hollow" />{tr("候选", "Candidate")}</span>
-        <span className="sea-dim">{tr("点越大越牢固 · 越淡越模糊", "Bigger = more stable · fainter = fading")}</span>
-        <label><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />{tr("显示归档", "Show archived")}</label>
-      </div>
-
       {last && (
         <div className="sea-trace">
           <label>
@@ -345,53 +506,184 @@ export default function SeaPage({ twinId }: { twinId: string }) {
         </div>
       )}
 
-      <div className="sea-cols">
-        <section className="sea-frontier">
-          <h4>{tr("缺口 · 它知道自己还不懂的", "Gaps · what it knows it doesn't know")}</h4>
-          <div className="sea-learn">
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={tr("让它去学…", "Have it learn…")}
-                   onKeyDown={(e) => e.key === "Enter" && learn()} maxLength={60} />
-            <button onClick={learn} disabled={!topic.trim()}>{tr("去学", "Learn")}</button>
-          </div>
-          {gaps.length === 0 && <p className="sea-dim">{tr("没有缺口：它暂时没发现自己不懂什么。", "No gaps: it hasn't found anything it doesn't know yet.")}</p>}
-          {gaps.map((g) => (
-            <div key={g.node_id} className={`sea-gap ${g.state}`}>
-              <div className="sea-gap-top">
-                <button className="link" onClick={() => open(g.node_id)}>{g.label}</button>
-                <span className="sea-dim">{STATE[g.state]}</span>
-              </div>
-              <div className="sea-bar"><i style={{ width: `${Math.min(100, g.priority * 100)}%` }} /></div>
-              <div className="sea-gap-foot">
-                <span className="sea-dim">{REASON[g.reason] ?? g.reason}
-                  {g.attempts ? tr(` · 试过 ${g.attempts} 次`, ` · tried ${g.attempts}×`) : ""}{g.ask_owner ? tr(" · 想问你", " · wants to ask you") : ""}</span>
-                <span>
-                  <button className="mini" onClick={() => act(g.node_id, "prioritize")}>{tr("提前", "Prioritise")}</button>
-                  <button className="mini" onClick={() => act(g.node_id, "drop")}>{tr("别学这个", "Skip this")}</button>
-                </span>
-              </div>
+      <section className="sea-frontier">
+        <h4>{tr("待补信息", "Open questions")}</h4>
+        <div className="sea-learn">
+          <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={tr("让它去学…", "Have it learn…")}
+                 onKeyDown={(e) => e.key === "Enter" && learn()} maxLength={60} />
+          <button onClick={learn} disabled={!topic.trim()}>{tr("去学", "Learn")}</button>
+        </div>
+        {gaps.length === 0 && <p className="sea-dim">{tr("暂时没有待补信息。", "No open questions yet.")}</p>}
+        {gaps.map((g) => (
+          <div key={g.node_id} className={`sea-gap ${g.state}`}>
+            <div className="sea-gap-top">
+              <button className="link" onClick={() => selectNode(g.node_id)}>{g.label}</button>
+              <span className="sea-dim">{STATE[g.state]}</span>
             </div>
-          ))}
-        </section>
+            <div className="sea-bar"><i style={{ width: `${Math.min(100, g.priority * 100)}%` }} /></div>
+            <div className="sea-gap-foot">
+              <span className="sea-dim">{REASON[g.reason] ?? g.reason}
+                {g.attempts ? tr(` · 试过 ${g.attempts} 次`, ` · tried ${g.attempts}×`) : ""}{g.ask_owner ? tr(" · 想问你", " · wants to ask you") : ""}</span>
+              <span>
+                <button className="mini" onClick={() => act(g.node_id, "prioritize")}>{tr("提前", "Prioritise")}</button>
+                <button className="mini" onClick={() => act(g.node_id, "drop")}>{tr("别学这个", "Skip this")}</button>
+              </span>
+            </div>
+          </div>
+        ))}
+      </section>
 
-        <section className="sea-detail">
-          {detail ? <Detail d={detail} onAct={act} onOpen={open} kindName={kindName} /> : (
-            <p className="sea-dim">{tr("点识海里任意一个点，看它是从哪句话来的。", "Click any dot to see which sentence it came from.")}</p>
-          )}
-        </section>
-      </div>
+      {rehearsals && (
+        <>
+          <div id="sea-decision-feedback">
+            <DecisionFeedbackPanel rehearsals={rehearsals}
+              onPreview={async (situation) => {
+                await client.previewRehearsal(twinId, situation);
+                await load();
+              }}
+              onSave={async (rehearsalId, draft) => {
+                await client.confirmDecisionFeedback(twinId, rehearsalId, draft);
+                await load();
+              }}
+              onWithdraw={async (feedbackId) => {
+                await client.withdrawDecisionFeedback(twinId, feedbackId);
+                await load();
+              }}
+              onSettle={async (id, correct) => {
+                await client.settleRehearsal(twinId, id, correct);
+                await load();
+              }} />
+          </div>
+          <RehearsalPanel r={rehearsals} />
+        </>
+      )}
 
-      {rehearsals && <RehearsalPanel r={rehearsals} onSettle={async (id, correct) => {
-        await client.settleRehearsal(twinId, id, correct).catch((e) => setError((e as Error).message));
-        await load();
-      }} />}
-
+      <section className="sea-behavior" aria-label={tr("个人行为特征", "Personal behavior")}>
+        <h4>{tr("个人行为特征", "Personal behavior")}</h4>
+        <div className="sea-behavior-groups">
+          {BEHAVIOR_KINDS.map((kind) => {
+            const entries = sea.nodes.filter((n) => n.kind === kind);
+            return (
+              <div key={kind}>
+                <h5>{kindName(kind)}</h5>
+                {entries.length ? (
+                  <ul>{entries.map((n) => (
+                    <li key={n.node_id}>
+                      <button type="button" onClick={() => selectNode(n.node_id)}>{nodeLabel(n)}</button>
+                      {n.sealed && <small>{tr("已封印", "Sealed")}</small>}
+                    </li>
+                  ))}</ul>
+                ) : <p className="sea-dim">{tr("暂无记录", "No entries yet")}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </section>
       <Growth snaps={snaps} runtime={runtime} onRelearn={async () => {
         await client.relearn(twinId).catch((e) => setError((e as Error).message));
         await load();
       }} />
-      {error && <p className="sea-error">{error}</p>}
+      {error && <p className="sea-error" role="alert">{error}</p>}
     </div>
   );
+}
+
+type Selection = { type: "node" | "feedback"; id: string };
+
+function Library({ nodes, feedback, selection, kindName, onNode, onFeedback }: {
+  nodes: SeaNode[];
+  feedback: DecisionFeedback[];
+  selection: Selection | null;
+  kindName: (kind: string) => string;
+  onNode: (id: string) => void;
+  onFeedback: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("");
+  const [state, setState] = useState("");
+  const rows = useMemo(() => [
+    ...nodes.map((node) => ({
+      id: node.node_id, type: "node" as const, kind: node.kind, state: node.state,
+      label: nodeLabel(node), summary: node.summary, region: node.region,
+      updated: node.updated_at ?? node.last_mentioned_at ?? node.created_at,
+    })),
+    ...feedback.map((item) => ({
+      id: item.feedback_id, type: "feedback" as const, kind: "feedback", state: "confirmed",
+      label: item.choice, summary: item.reason, region: item.situation, updated: item.created_at,
+    })),
+  ].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated)), [nodes, feedback]);
+  const kinds = [...new Set(rows.map((row) => row.kind))];
+  const states = [...new Set(rows.map((row) => row.state))];
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const shown = rows.filter((row) => (!kind || kind === row.kind) && (!state || state === row.state)
+    && words.every((word) => [row.label, row.summary, row.region].filter(Boolean).join(" ").toLocaleLowerCase().includes(word)));
+  const stateName = (key: string) => key === "confirmed" ? tr("本人确认", "Confirmed by you") : STATE[key] ?? key;
+  const formatDate = new Intl.DateTimeFormat(lang() === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric" });
+
+  return (
+    <>
+      <div className="sea-library-filters">
+        <input type="search" aria-label={tr("搜索记忆", "Search memory")}
+          placeholder={tr("搜索人物、事件或记忆摘要…", "Search people, events or memory summaries…")}
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label={tr("记忆类型", "Memory type")} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">{tr("所有类型", "All types")}</option>
+          {kinds.map((key) => <option key={key} value={key}>{kindName(key)}</option>)}
+        </select>
+        <select aria-label={tr("记忆状态", "Memory state")} value={state} onChange={(e) => setState(e.target.value)}>
+          <option value="">{tr("所有状态", "All states")}</option>
+          {states.map((key) => <option key={key} value={key}>{stateName(key)}</option>)}
+        </select>
+      </div>
+      {shown.length ? (
+        <div className="sea-library">
+          <table>
+            <thead><tr><th scope="col">{tr("记忆", "Memory")}</th><th scope="col">{tr("类型", "Type")}</th>
+              <th scope="col">{tr("状态", "State")}</th><th scope="col">{tr("更新时间", "Updated")}</th></tr></thead>
+            <tbody>{shown.map((row) => {
+              const selected = selection?.type === row.type && selection.id === row.id;
+              const updated = new Date(row.updated);
+              return (
+                <tr key={row.type + row.id} className={selected ? "selected" : undefined}>
+                  <td><button type="button" className="link" aria-pressed={selected}
+                    onClick={() => row.type === "node" ? onNode(row.id) : onFeedback(row.id)}>{row.label}</button>
+                    {row.region && <small>{row.region}</small>}</td>
+                  <td>{kindName(row.kind)}</td><td><span className="chip">{stateName(row.state)}</span></td>
+                  <td>{Number.isNaN(updated.getTime()) ? "—" : <time dateTime={row.updated}>{formatDate.format(updated)}</time>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      ) : <p className="sea-empty">{rows.length
+        ? tr("没有匹配的记忆。", "No matching memories.")
+        : tr("识海还是空的。可以先和分身聊聊，或给它一些资料。", "Memory is empty. Talk to your twin or share some material.")}</p>}
+    </>
+  );
+}
+
+function FeedbackDetail({ feedback }: { feedback: DecisionFeedback }) {
+  return (
+    <div className="sea-card">
+      <span className="chip">{tr("本人确认", "Confirmed by you")}</span>
+      <h3>{feedback.choice}</h3>
+      <p>{feedback.situation}</p>
+      <h5>{tr("分身当时的判断", "The twin’s prediction")}</h5>
+      <p>{feedback.prediction}</p>
+      {feedback.reason && <><h5>{tr("你的原话", "Your original words")}</h5><blockquote>{feedback.reason}</blockquote></>}
+      <a href="#sea-decision-feedback">{tr("查看或撤回这条选择", "Review or withdraw this choice")}</a>
+    </div>
+  );
+}
+
+function evidenceUrl(value: string | null) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const DIAGNOSIS: Record<string, string> = bi({
@@ -442,10 +734,11 @@ function Detail({ d, onAct, onOpen, kindName }: {
         <span className="chip">{kindName(d.kind)}</span>
         <span className="chip">{layer}</span>
         <span className="chip" style={{ color: ORIGIN[d.origin]?.color }}>{ORIGIN[d.origin]?.label ?? d.origin}</span>
-        <span className="chip">{STATE[d.state] ?? d.state}</span>
+        <span className="chip">{d.state === "candidate" && BEHAVIOR_KINDS.includes(d.kind)
+          ? tr("待你确认", "Awaiting your confirmation") : STATE[d.state] ?? d.state}</span>
         {d.sealed && <span className="chip warn">{tr("已封印", "Sealed")}</span>}
       </div>
-      <h3>{d.label}</h3>
+      <h3>{nodeLabel(d)}</h3>
       {d.summary && d.summary !== d.label && <p>{d.summary}</p>}
       {typeof d.attrs.previous_kind === "string" && (
         <p className="sea-dim">{tr(`原来记作「${kindName(d.attrs.previous_kind)}」，你加了新类型后归到这里`, `Was filed as “${kindName(d.attrs.previous_kind)}”; moved here when you added a new type`)}</p>
@@ -457,19 +750,43 @@ function Detail({ d, onAct, onOpen, kindName }: {
         {d.kind === "promise" && d.attrs.expired ? tr(" · 已过期", " · expired") : ""}
       </p>
 
-      <h5>{tr("证据", "Evidence")}</h5>
-      {d.evidence.length === 0 && <p className="sea-dim">{tr("没有证据。", "No evidence.")}</p>}
+      {BEHAVIOR_KINDS.includes(d.kind) && (
+        <dl className="sea-behavior-fields">
+          {([
+            [tr("适用场景", "Scope"), d.attrs.scope],
+            [tr("触发条件", "Trigger"), d.attrs.trigger],
+            [tr("通常做法", "Response"), d.attrs.response],
+            [tr("例外", "Exception"), d.attrs.exception],
+            [tr("有效至", "Expires"), typeof d.attrs.expires_at === "string"
+              ? new Date(d.attrs.expires_at).toLocaleString(lang() === "zh" ? "zh-CN" : "en-US") : ""],
+          ] as const).map(([key, value]) => typeof value === "string" && value
+            ? <div key={key}><dt>{key}</dt><dd>{value}</dd></div> : null)}
+        </dl>
+      )}
+
+      <h5>{tr("原文与证据", "Sources and evidence")}</h5>
+      {!d.evidence.length && <p className="sea-dim">{tr("这条记录还没有原文或证据。", "No source or evidence is available for this entry.")}</p>}
       <ul className="sea-evidence">
-        {d.evidence.map((e, i) => (
-          <li key={i}>
-            <span className="chip">{LEVEL[e.level] ?? e.level}</span>
-            <q>{e.quote}</q>
-            <span className="sea-dim">
-              {e.record ? ` ${CHANNEL[e.record.channel] ?? e.record.channel} · ${e.record.said_at.slice(0, 10)}` : ""}
-              {e.source_url && <> · <a href={e.source_url} target="_blank" rel="noreferrer">{tr("原网页", "Source page")}</a></>}
-            </span>
-          </li>
-        ))}
+        {d.evidence.map((e, i) => {
+          const href = evidenceUrl(e.source_url);
+          return (
+            <li key={i}>
+              <span className="chip">{LEVEL[e.level] ?? e.level}</span>
+              {e.quote && (e.level === "quote" ? <q>{e.quote}</q> : <p>{e.quote}</p>)}
+              <span className="sea-dim">
+                {e.record ? ` ${CHANNEL[e.record.channel] ?? e.record.channel} · ${e.record.said_at.slice(0, 10)}` : ""}
+                {href && <> · <a href={href} target="_blank" rel="noreferrer">{tr("原网页", "Open original page")}</a></>}
+              </span>
+              {e.record?.excerpt && (e.record.excerpt !== e.quote || e.level !== "quote") && (
+                <details className="sea-original">
+                  <summary>{tr("查看原文片段", "View original excerpt")}</summary>
+                  <blockquote>{e.record.excerpt}</blockquote>
+                </details>
+              )}
+              {e.record?.purged && <p className="sea-dim">{tr("原文已按保留期限清除。", "The original was cleared under the retention setting.")}</p>}
+            </li>
+          );
+        })}
       </ul>
 
       {d.links.length > 0 && (
@@ -519,7 +836,7 @@ const REL: Record<string, string> = bi({
 function mergeLinks(links: SeaNodeDetail["links"]) {
   const by = new Map<string, { node_id: string; label: string; rels: string[]; weight: number }>();
   for (const l of links) {
-    const row = by.get(l.node_id) ?? { node_id: l.node_id, label: l.label, rels: [], weight: 0 };
+    const row = by.get(l.node_id) ?? { node_id: l.node_id, label: nodeLabel(l), rels: [], weight: 0 };
     const name = REL[l.rel] ?? l.rel;
     if (!row.rels.includes(name)) row.rels.push(name);
     row.weight = Math.max(row.weight, l.weight);
@@ -532,33 +849,18 @@ function mergeLinks(links: SeaNodeDetail["links"]) {
 
 /** Predictions of what the owner will do. Graded by the owner or by what they later say; a
  *  grade is the only thing that changes anything. */
-function RehearsalPanel({ r, onSettle }: {
-  r: Rehearsals;
-  onSettle: (id: string, correct: boolean) => void;
-}) {
-  if (!r.open.length && !r.settled.length) return null;
+function RehearsalPanel({ r }: { r: Rehearsals }) {
+  if (!r.settled.length) return null;
   const s = r.stats;
   return (
     <section className="sea-rehearsal">
       <h4>
-        {tr("预演 · 它猜你会怎么做", "Rehearsal · what it predicts you'll do")}
+        {tr("已结算的预演", "Settled predictions")}
         <span className="sea-dim">
-          {s.settled ? tr(` 猜对 ${s.correct}/${s.settled}（${Math.round((s.accuracy ?? 0) * 100)}%）`, ` ${s.correct}/${s.settled} right (${Math.round((s.accuracy ?? 0) * 100)}%)`) : tr(" 还没有结算过", " none settled yet")}
+          {s.settled ? tr(` 猜对 ${s.correct}/${s.settled}（${Math.round((s.accuracy ?? 0) * 100)}%）`, ` ${s.correct}/${s.settled} right (${Math.round((s.accuracy ?? 0) * 100)}%)`) : ""}
           {r.expired ? tr(` · ${r.expired} 条过期没结果`, ` · ${r.expired} expired without an outcome`) : ""}
         </span>
       </h4>
-      <p className="sea-dim">{tr("预演不是记忆：它只是猜，猜的内容不会被当成你说过的话。只有你说了结果，它才会据此调整对你的判断。", "Rehearsals aren't memories: they are guesses, never treated as things you said. Only the outcome you report adjusts what it believes about you.")}</p>
-      {r.open.map((x) => (
-        <div key={x.rehearsal_id} className="sea-rh">
-          <div className="sea-dim">{x.about_label ?? x.situation}</div>
-          <div>{tr("它猜：", "Prediction: ")}{x.prediction}<span className="sea-dim">{tr(`（把握 ${Math.round(x.confidence * 100)}%）`, ` (confidence ${Math.round(x.confidence * 100)}%)`)}</span></div>
-          {x.options.length > 0 && <div className="sea-dim">{tr("也可能：", "Or: ")}{x.options.join(tr("；", "; "))}</div>}
-          <div className="sea-actions">
-            <button onClick={() => onSettle(x.rehearsal_id, true)}>{tr("猜对了", "Right")}</button>
-            <button onClick={() => onSettle(x.rehearsal_id, false)}>{tr("不对", "Wrong")}</button>
-          </div>
-        </div>
-      ))}
       {r.settled.slice(0, 5).map((x) => (
         <div key={x.rehearsal_id} className={`sea-rh done ${x.correct ? "hit" : "miss"}`}>
           <span>{x.correct ? "✓" : "✗"} {x.prediction}</span>
