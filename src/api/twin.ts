@@ -716,6 +716,11 @@ export function twinClient({
         `/v1/twins/${encodeURIComponent(id)}/sea/rehearsals/${encodeURIComponent(rehearsalId)}/feedback`,
         "POST", { ...draft, confirmed: true },
       ),
+    savePriceReplay: (id: string, feedbackId: string, point: 0 | 1 | 2, reason: string) =>
+      request<DecisionFeedback>(
+        `/v1/twins/${encodeURIComponent(id)}/sea/decision-feedback/price-replay`,
+        "POST", { feedback_id: feedbackId, point, reason, language: lang(), confirmed: true },
+      ),
     withdrawDecisionFeedback: async (id: string, feedbackId: string) => {
       await requestResponse(
         `/v1/twins/${encodeURIComponent(id)}/sea/decision-feedback/${encodeURIComponent(feedbackId)}`,

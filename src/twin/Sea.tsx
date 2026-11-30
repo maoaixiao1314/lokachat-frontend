@@ -331,6 +331,10 @@ export default function SeaPage({ twinId, mode, onOpenDecisions }: {
 
   const decisionPanel = rehearsals && (
     <DecisionFeedbackPanel rehearsals={rehearsals}
+      onSaveReplay={async (feedbackId, point, reason) => {
+        await client.savePriceReplay(twinId, feedbackId, point, reason);
+        await load();
+      }}
       onPreview={async (situation) => {
         await client.previewRehearsal(twinId, situation);
         await load();

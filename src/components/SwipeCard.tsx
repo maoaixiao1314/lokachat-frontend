@@ -4,10 +4,16 @@ export default function SwipeCard({
   children,
   onLeft,
   onRight,
+  className = "insight",
+  leftCue = "Not quite",
+  rightCue = "Keep exploring",
 }: {
   children: React.ReactNode;
   onLeft: () => void;
   onRight: () => void;
+  className?: string;
+  leftCue?: string;
+  rightCue?: string;
 }) {
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const [offset, setOffset] = useState(0);
@@ -24,7 +30,7 @@ export default function SwipeCard({
   };
   return (
     <article
-      className="insight swipe-card"
+      className={className + " swipe-card"}
       style={{
         transform: `translateX(${offset * 0.55}px) rotate(${offset / 35}deg)`,
       }}
@@ -59,7 +65,7 @@ export default function SwipeCard({
           className={`swipe-cue ${offset > 0 ? "right" : "left"}`}
           aria-hidden="true"
         >
-          {offset > 0 ? "Keep exploring" : "Not quite"}
+          {offset > 0 ? rightCue : leftCue}
         </span>
       )}
       {children}

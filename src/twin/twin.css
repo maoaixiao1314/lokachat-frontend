@@ -2500,3 +2500,15 @@
   .twin-root .bar-left .stage-badge { display: none; }
   .twin-root .sea-entry { padding-inline: 5px; }
 }
+
+.twin-root .sea-price-replay { gap: 8px; }
+.twin-root .sea-replay-chart { display: block; width: min(100%, 520px); height: auto; }
+.twin-root .sea-replay-chart path { fill: none; stroke: var(--speak); stroke-width: 2; }
+.twin-root .sea-replay-chart .my-point { fill: var(--listen); }
+.twin-root .sea-replay-chart .twin-point { fill: var(--think); }
+.twin-root .sea-replay-chart .unused-point { fill: transparent; }
+.twin-root .sea .sea-replay-range { display: grid; gap: 5px; max-width: 520px; }
+.twin-root .sea .sea-replay-range input { appearance: auto; padding: 0; height: auto; accent-color: var(--speak); }
+.twin-root .sea-decision-swipe { position: relative; touch-action: pan-y; cursor: grab; padding: 4px 0; }
+.twin-root .sea-decision-swipe:active { cursor: grabbing; }
+.twin-root .sea-decision-swipe .swipe-cue { pointer-events: none; }

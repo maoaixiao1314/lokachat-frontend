@@ -6,11 +6,14 @@ import {
   type Rehearsals,
   TwinRequestError,
 } from "../api/twin";
+import SwipeCard from "../components/SwipeCard";
+import PriceReplay from "./PriceReplay";
 import { dateLocale, tr } from "../i18n";
 
 type Props = {
   rehearsals: Rehearsals;
   onPreview: (situation: string) => Promise<void>;
+  onSaveReplay: (feedbackId: string, point: 0 | 1 | 2, reason: string) => Promise<void>;
   onSave: (rehearsalId: string, draft: DecisionDraft) => Promise<void>;
   onWithdraw: (feedbackId: string) => Promise<void>;
   onSettle: (rehearsalId: string, correct: boolean) => Promise<void>;
@@ -41,7 +44,7 @@ function Summary({ entries }: { entries: string[][] }) {
 }
 
 export default function DecisionFeedbackPanel({
-  rehearsals, onPreview, onSave, onWithdraw, onSettle,
+  rehearsals, onPreview, onSaveReplay, onSave, onWithdraw, onSettle,
 }: Props) {
   const [situation, setSituation] = useState("");
   const [requesting, setRequesting] = useState(false);
@@ -68,6 +71,7 @@ export default function DecisionFeedbackPanel({
   return (
     <section className="sea-rehearsal sea-decision" aria-label={tr("主动交互", "Decision practice")}>
       <h4>{tr("主动交互", "Decision practice")}</h4>
+      <PriceReplay onSave={onSaveReplay} />
       <form className="sea-decision-form" onSubmit={preview}>
         <label>
           {tr("想让分身判断什么？", "What should your twin predict?")}
@@ -111,6 +115,7 @@ function DecisionCard({ rehearsal, saved, onSave, onSettle }: {
   onSettle: Props["onSettle"];
 }) {
   const [choice, setChoice] = useState("");
+  const choiceInput = React.useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState("");
   const [draft, setDraft] = useState<DecisionDraft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,12 +153,23 @@ function DecisionCard({ rehearsal, saved, onSave, onSettle }: {
 
   return (
     <article className="sea-rh sea-decision-card">
-      <div className="sea-dim">{rehearsal.situation}</div>
-      <div>
-        <strong>{tr("分身判断", "Twin prediction")}</strong> · {rehearsal.prediction}
-        <span className="sea-dim"> · {tr(`把握 ${Math.round(rehearsal.confidence * 100)}%`,
-          `${Math.round(rehearsal.confidence * 100)}% confident`)}</span>
-      </div>
+      <SwipeCard className="sea-decision-swipe"
+        leftCue={tr("纠正判断", "Correct prediction")} rightCue={tr("采用判断", "Use prediction")}
+        onLeft={() => {
+          if (saved || draft || busy) return;
+          choiceInput.current?.focus();
+        }}
+        onRight={() => {
+          if (saved || draft || busy) return;
+          setChoice(rehearsal.prediction);
+        }}>
+        <div className="sea-dim">{rehearsal.situation}</div>
+        <div>
+          <strong>{tr("分身判断", "Twin prediction")}</strong> · {rehearsal.prediction}
+          <span className="sea-dim"> · {tr("把握 ", "Confidence ")}{Math.round(rehearsal.confidence * 100)}%</span>
+        </div>
+        {!saved && !draft && <p className="sea-dim">{tr("向右滑采用判断，向左滑进入纠正。", "Swipe right to use this prediction or left to correct it.")}</p>}
+      </SwipeCard>
       {saved ? <p className="sea-dim">{tr("已存入识海，可在下面查看。",
         "Saved to memory. Review it below.")}</p> : draft ? (
         <div className="sea-decision-review">
@@ -183,7 +199,7 @@ function DecisionCard({ rehearsal, saved, onSave, onSettle }: {
           </div>
           <label>
             {tr("我的选择", "My choice")}
-            <input value={choice} onChange={(event) => setChoice(event.target.value)} maxLength={160} />
+            <input ref={choiceInput} value={choice} onChange={(event) => setChoice(event.target.value)} maxLength={160} />
           </label>
           <label>
             {tr("为什么？（选填）", "Why? (optional)")}
