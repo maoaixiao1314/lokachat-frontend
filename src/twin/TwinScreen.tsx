@@ -16,7 +16,6 @@ import {
   type RegistrationDraft,
   type Digest,
   type DigestItem,
-  type Dilemma,
   type RegistrationForm,
   type Stage,
   type Thread,
@@ -43,7 +42,7 @@ import { useTwinSession } from "./TwinSession";
 import FaceView, { readAvatar, type Avatar } from "./TwinAvatar";
 import { ConnectPanel } from "./Connect";
 import { LangSwitch, dateLocale, tr, useLang } from "../i18n";
-import { bandLabel, dilemmaOption, dilemmaQuestion, fieldLabel, registrationCopy, stageCopy } from "./twinCopy";
+import { bandLabel, fieldLabel, registrationCopy, stageCopy } from "./twinCopy";
 import { useTwinSpeech } from "./useTwinSpeech";
 import "./twin.css";
 import "./twin-v2.css";
@@ -1552,7 +1551,7 @@ function Register({
       years_in_field: d.years,
       age_band: d.age,
       background: d.background.trim(),
-      dilemmas: d.picks,
+      dilemmas: {},
       current_thing: d.current.trim(),
       quiet_text: d.quiet.trim(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1611,21 +1610,6 @@ function Register({
           <textarea className="field" rows={2} value={d.background}
                     onChange={(e) => set("background", e.target.value)}
                     placeholder={tr("大所出来的，习惯先查账再下结论", "Big-firm background; I check the books before concluding")} />
-          <label>{registrationCopy(form, "dilemmas")}</label>
-          {form.dilemmas.map((q: Dilemma) => (
-            <article key={q.id} className="dilemma">
-              <p>{dilemmaQuestion(q)}</p>
-              <div className="pair">
-                {q.options.map((o) => (
-                  <button key={o.id} type="button"
-                          className={d.picks[q.id] === o.id ? "pick on" : "pick"}
-                          onClick={() => set("picks", { ...d.picks, [q.id]: o.id })}>
-                    {dilemmaOption(o)}
-                  </button>
-                ))}
-              </div>
-            </article>
-          ))}
           <label>{registrationCopy(form, "quiet")}</label>
           <textarea className="field" rows={2} value={d.quiet}
                     onChange={(e) => set("quiet", e.target.value)}
@@ -1740,7 +1724,7 @@ function Voices({ roles, wonId }: { roles: Role[]; wonId: string | null }) {
   return (
     <div className="grants">
       <p className="gnote">
-        {tr("这是我从你填的那几道两难题里读出来的，不是我编的。每次开口前它们会吵一架，赢的那个就是它说出口的话。读错了就直接跟它说。", "I read these from the dilemmas you answered; I didn't make them up. Before it speaks they argue, and the winner is what it says. If it's wrong, just tell it.")}
+        {tr("这是我从你的介绍和日常对话里读出来的，不是我编的。每次开口前它们会吵一架，赢的那个就是它说出口的话。读错了就直接跟它说。", "I read these from your introduction and conversations; I didn't make them up. Before it speaks they argue, and the winner is what it says. If it's wrong, just tell it.")}
       </p>
       {roles.map((r, i) => (
         <article className={`scope${r.id === wonId ? " on" : ""}`} key={r.id}>
