@@ -415,6 +415,22 @@ export class TwinRequestError extends Error {
     super(message);
   }
 }
+export type TwinProfileData = {
+  twin_id: string;
+  display_name: string;
+  identity: TwinIdentity;
+  stage: Stage;
+  profile: {
+    about?: string | null;
+    years_in_field?: string | null;
+    age_band?: string | null;
+    background?: string | null;
+    current_thing?: string | null;
+  };
+  ontology_review: { due: boolean; at: string };
+  daily_speak_cap: number;
+};
+
 export function twinClient({
   getToken,
   base = "/api/twin",
@@ -515,18 +531,12 @@ export function twinClient({
     create: (draft: RegistrationDraft, signal?: AbortSignal) =>
       request<TwinCreated>("/v1/twins", "POST", draft, signal),
     get: (id: string, signal?: AbortSignal) =>
-      request<{
-        twin_id: string;
-        identity: TwinIdentity;
-        stage: Stage;
-        ontology_review: { due: boolean; at: string };
-        daily_speak_cap: number;
-      }>(`/v1/twins/${encodeURIComponent(id)}`, "GET", undefined, signal),
+      request<TwinProfileData>(`/v1/twins/${encodeURIComponent(id)}`, "GET", undefined, signal),
     tick: (id: string, signal?: AbortSignal) =>
       request<TickResult>(
         `/v1/twins/${encodeURIComponent(id)}/tick`,
         "POST",
-        {},
+        { language: lang() },
         signal,
       ),
     tell: (id: string, text: string, signal?: AbortSignal) =>
@@ -586,7 +596,7 @@ export function twinClient({
       request<{ twin_id: string; queued: boolean; job: Job; reply: string }>(
         `/v1/twins/${encodeURIComponent(id)}/research`,
         "POST",
-        { topic: topic ?? null },
+        { topic: topic ?? null, language: lang() },
       ),
     jobs: (id: string, signal?: AbortSignal) =>
       request<{ twin_id: string; jobs: Job[] }>(
@@ -614,7 +624,7 @@ export function twinClient({
       request<{ read: string; reply: string; facts: Record<string, unknown> }>(
         `/v1/twins/${encodeURIComponent(id)}/material`,
         "POST",
-        { source },
+        { source, language: lang() },
         signal,
       ),
     /** What it may ask for, what it has, and what it will never do. */
@@ -633,7 +643,7 @@ export function twinClient({
         { scope, granted },
         signal,
       ),
-    /** Every twin on this service, by id and name: what the name login looks up. */
+    /** Twins owned by this account, or local test twins in demo mode. */
     listTwins: () =>
       request<{ twins: { twin_id: string; display_name: string }[] }>("/v1/twins"),
     /** Connect a source so the twin fetches from it itself; checked at once, fetched after. */
@@ -768,5 +778,141 @@ export function twinClient({
       input: { twin_id: string; state_text: string; features?: Record<string, unknown> },
       signal?: AbortSignal,
     ) => request<unknown>("/v1/contexts", "POST", input, signal),
+    /** Persistent Letta-style Core Memory block. */
+    coreMemory: (id: string, refresh = false, signal?: AbortSignal) =>
+      request<CoreMemory>(
+        `/v1/twins/${encodeURIComponent(id)}/profile/core${refresh ? "?refresh=true" : ""}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** Standard 4-layer + 15-dimension Temporal Profile (P_t) projected at `asOf`. */
+    temporalProfile: (id: string, asOf?: string, signal?: AbortSignal) =>
+      request<TemporalProfile>(
+        `/v1/twins/${encodeURIComponent(id)}/profile/temporal${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** Consciousness-driven Inner Thoughts queue & Speaking Drive Gate status. */
+    thoughts: (id: string, signal?: AbortSignal) =>
+      request<ThoughtsSummary>(
+        `/v1/twins/${encodeURIComponent(id)}/thoughts`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    /** Submit owner reaction to an inner/proactive thought. */
+    thoughtFeedback: (id: string, thoughtId: string, reaction: ThoughtReaction) =>
+      request<{ twin_id: string; thought: InnerThought; policy: Record<string, unknown> }>(
+        `/v1/twins/${encodeURIComponent(id)}/thoughts/${encodeURIComponent(thoughtId)}/feedback`,
+        "POST",
+        { reaction },
+      ),
+    /** Visitor-perspective recall preview governed by backend privacy willingness. */
+    visitorRecall: (id: string, query: string, trust = 0.5) =>
+      request<VisitorRecallResult>(
+        `/v1/twins/${encodeURIComponent(id)}/recall?q=${encodeURIComponent(query)}&audience=visitor&trust=${trust}`,
+        "GET",
+      ),
   };
 }
+
+export type CoreMemory = {
+  twin_id: string;
+  revision: number;
+  updated_at: string;
+  mood_expires_at: string | null;
+  identity: string | null;
+  values: string[];
+  projects: string[];
+  tendencies: string[];
+  conditional_rules: string[];
+  mood: string | null;
+  rendered_text: string;
+};
+
+export type TemporalProfileEntry = {
+  key: string;
+  value: unknown;
+  node_id: string;
+  kind: string;
+  evidence_type: string;
+  confidence: "high" | "medium" | "low";
+  valid_from: string | null;
+  valid_to: string | null;
+  evidence: string[];
+};
+
+export type TemporalProfile = {
+  person_id: string;
+  cutoff: { as_of: string; ontology_version: string };
+  dimensions: Record<string, Record<string, unknown>>;
+  layers: {
+    identity_attributes: TemporalProfileEntry[];
+    long_term_dispositions: TemporalProfileEntry[];
+    life_stage_attributes: TemporalProfileEntry[];
+    situational_states: TemporalProfileEntry[];
+  };
+  state_at_cutoff: {
+    emotion: string | null;
+    stress: string | null;
+    fatigue: string | null;
+    urgency: string | null;
+    relationship_state: string | null;
+  };
+  fill_stats: {
+    filled_dimensions: string[];
+    filled_count: number;
+    total_dimensions: number;
+    conditional_rules_count: number;
+  };
+};
+
+export type ThoughtReaction = "engaged" | "helpful" | "ignored" | "dismissed" | "mute_topic";
+
+export type InnerThought = {
+  thought_id: string;
+  stimulus: string;
+  content: string;
+  basis_nodes: string[];
+  urgency: number;
+  value: number;
+  care: number;
+  created_at: string;
+  expires_at: string;
+  state: string;
+  route: "silent" | "gentle_queue" | "proactive_reach";
+  drive_score: number;
+  interruption_cost: number;
+  reason: string;
+};
+
+export type ThoughtsSummary = {
+  twin_id: string;
+  silent: InnerThought[];
+  gentle_queue: InnerThought[];
+  proactive_ready: InnerThought[];
+  surfaced: InnerThought[];
+  gate: {
+    quiet_hours: boolean;
+    in_cooldown: boolean;
+    effective_cooldown_minutes: number;
+    consecutive_ignores: number;
+    user_busy: boolean;
+  };
+  counts: {
+    silent: number;
+    gentle_queue: number;
+    proactive_ready: number;
+    surfaced: number;
+  };
+};
+
+export type VisitorRecallResult = {
+  query: string;
+  audience: string;
+  chosen: { node_id: string; kind: string; label: string; summary: string; hedge: string; q: number }[];
+  withheld: { node_id: string; why: string; willingness: number }[];
+  diagnosis: string | null;
+};

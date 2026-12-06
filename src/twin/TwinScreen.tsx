@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  twinClient,
+  type RegistrationDraft,
   type Digest,
   type DigestItem,
   type Dilemma,
@@ -31,32 +31,34 @@ import {
 } from "../api/twin";
 import Orb, { type OrbMode } from "./Orb";
 import SeaPage from "./Sea";
+import TwinProfile from "./TwinProfile";
+import TwinOverviewDrawer from "./TwinOverviewDrawer";
+import ThoughtsPanel from "./ThoughtsPanel";
+import VisitorPreview from "./VisitorPreview";
+import ChatWorkspace from "./ChatWorkspace";
+import MemoryWorkspace from "./MemoryWorkspace";
+import AppsWorkspace from "./AppsWorkspace";
+import SettingsWorkspace from "./SettingsWorkspace";
+import { useTwinSession } from "./TwinSession";
+import FaceView, { readAvatar, type Avatar } from "./TwinAvatar";
 import { ConnectPanel } from "./Connect";
 import { LangSwitch, dateLocale, tr, useLang } from "../i18n";
 import { bandLabel, dilemmaOption, dilemmaQuestion, fieldLabel, registrationCopy, stageCopy } from "./twinCopy";
 import { useTwinSpeech } from "./useTwinSpeech";
 import "./twin.css";
+import "./twin-v2.css";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Survives a refresh so a demo does not start over, and so does nothing else. */
-const SAVED_TWIN = "loka.twin.id";
-
-/** The proxy attaches the real credential, so nothing secret reaches the browser. */
-const client = twinClient({ getToken: async () => "via-proxy" });
-
 type Phase = "loading" | "register" | "retelling" | "thread" | "broken";
 
-/** The preview desk's pages. */
+/** The streamlined workspace views (aligned with the simplified 3-area product design). */
 type Tab = "preview" | "sea" | "decisions" | "history" | "grants" | "digest" | "record";
 const tabs = (): [Tab, string][] => [
-  ["preview", tr("预览", "Preview")],
-  ["sea", tr("识海", "Memory")],
+  ["sea", tr("3D 识海", "3D Memory")],
   ["decisions", tr("待我确认", "To confirm")],
+  ["grants", tr("数据源与访客", "Sources & Visitor")],
   ["history", tr("对话记录", "History")],
-  ["grants", tr("授权", "Permissions")],
-  ["digest", tr("今日学到", "Learned today")],
-  ["record", tr("战绩", "Track record")],
 ];
 
 /** What the composer asks for when it is asking for something to read. */
@@ -78,6 +80,11 @@ type Live = { said: string; reply: string; typing: boolean } | null;
 
 export default function TwinScreen() {
   const language = useLang();
+  const { client, subject, logout } = useTwinSession();
+  const profilePage = location.pathname === "/twin/profile";
+  const savedTwin = subject ? `loka.twin.id.${subject}` : "loka.twin.id";
+  const draftKey = subject ? `loka.twin.draft.${subject}` : "loka.twin.draft";
+  const [avatar, setAvatar] = useState<Avatar | null>(null);
   useEffect(() => {
     const previous = document.title;
     document.title = tr("Loka · 我的分身", "Loka · My twin");
@@ -94,9 +101,14 @@ export default function TwinScreen() {
   const [sources, setSources] = useState<Source[]>([]);
   const [digest, setDigest] = useState<Digest | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  // Open beside the stage on a wide screen; on a phone it covers the stage, so it waits.
-  const [deskOpen, setDeskOpen] = useState(() => window.innerWidth > 820);
-  const [tab, setTab] = useState<Tab>("preview");
+  const [deskOpen, setDeskOpen] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [section, setSection] = useState<"chat" | "memory" | "apps" | "settings">(() => {
+    const p = new URLSearchParams(location.search).get("section");
+    return p === "memory" || p === "apps" || p === "settings" ? p : "chat";
+  });
+  const [recallFocus, setRecallFocus] = useState<string[] | null>(null);
+  const [tab, setTab] = useState<Tab>("sea");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<OrbMode>("listen");
@@ -118,7 +130,7 @@ export default function TwinScreen() {
     if (onto) setRoles(onto.roles);
     setSources(seen ? seen.sources : []);
     setPhase("thread");
-  }, []);
+  }, [client]);
 
   // While it is reading something in the background, look in on it every few seconds; when a
   // reading finishes, what it learned is on the desk, so the desk is refreshed with it.
@@ -139,35 +151,58 @@ export default function TwinScreen() {
       }
     }, 3000);
     return () => clearInterval(timer);
-  }, [twinId, reading, load]);
+  }, [twinId, reading, client, load]);
 
   useEffect(() => {
-    const saved = localStorage.getItem(SAVED_TWIN);
-    if (saved) {
-      setTwinId(saved);
-      load(saved).catch(() => {
-        // The twin is gone (a wiped database, a different host). Start over rather than
-        // sitting on a screen that cannot load.
-        localStorage.removeItem(SAVED_TWIN);
-        setTwinId(null);
-        client.registrationForm().then((f) => {
-          setForm(f);
-          setPhase("register");
-        });
-      });
-      return;
-    }
-    client
-      .registrationForm()
-      .then((f) => {
-        setForm(f);
+    let active = true;
+    const initialize = async () => {
+      const saved = localStorage.getItem(savedTwin);
+      if (subject) {
+        const { twins } = await client.listTwins();
+        if (!active) return;
+        const selected = twins.find((twin) => twin.twin_id === saved)
+          ?? (twins.length === 1 ? twins[0] : null);
+        if (selected) {
+          localStorage.setItem(savedTwin, selected.twin_id);
+          setTwinId(selected.twin_id);
+          await load(selected.twin_id);
+          return;
+        }
+        localStorage.removeItem(savedTwin);
+        setMatches(twins);
+      } else if (saved) {
+        try {
+          await load(saved);
+          if (active) setTwinId(saved);
+          return;
+        } catch {
+          localStorage.removeItem(savedTwin);
+        }
+      }
+      const next = await client.registrationForm();
+      if (active) {
+        setForm(next);
         setPhase("register");
-      })
-      .catch((e) => {
-        setError(String(e?.message || e));
+      }
+    };
+    initialize().catch((error: Error) => {
+      if (active) {
+        setError(error.message);
         setPhase("broken");
-      });
-  }, [load]);
+      }
+    });
+    return () => { active = false; };
+  }, [client, subject, savedTwin, load]);
+
+  useEffect(() => {
+    if (section === "settings" && twinId && !grants) {
+      client.grants(twinId).then(setGrants).catch(() => undefined);
+    }
+  }, [section, twinId, grants, client]);
+
+  useEffect(() => {
+    setAvatar(twinId ? readAvatar(subject, twinId) : null);
+  }, [subject, twinId]);
 
   async function run(work: () => Promise<void>, working: OrbMode = "think") {
     if (busy) return;
@@ -185,11 +220,11 @@ export default function TwinScreen() {
     }
   }
 
-  const register = (draft: Parameters<typeof client.create>[0]) =>
+  const register = (draft: RegistrationDraft) =>
     run(async () => {
       const made = await client.create(draft);
-      localStorage.setItem(SAVED_TWIN, made.twin_id);
-      sessionStorage.removeItem(DRAFT);
+      localStorage.setItem(savedTwin, made.twin_id);
+      sessionStorage.removeItem(draftKey);
       setTwinId(made.twin_id);
       setCreated(made);
       setRoles(made.retelling.roles);
@@ -201,7 +236,7 @@ export default function TwinScreen() {
   // demo, not access control.
   const [matches, setMatches] = useState<{ twin_id: string; display_name: string }[]>([]);
   const open = async (id: string) => {
-    localStorage.setItem(SAVED_TWIN, id);
+    localStorage.setItem(savedTwin, id);
     setTwinId(id);
     setMatches([]);
     await load(id);
@@ -235,7 +270,9 @@ export default function TwinScreen() {
   const say = async (typed: string) => {
     if (!twinId || busy) return;
     // Asked what to look up, they may type just the topic; make it the request it is.
-    const text = hint === "research" && !/查|搜|学|研究|了解/.test(typed) ? `去查一下 ${typed}` : typed;
+    const isResearchRequest = /查|搜|学|研究|了解|look up|research|search for|find out about/i.test(typed);
+    const text = hint === "research" && !isResearchRequest
+      ? tr(`去查一下 ${typed}`, `Look up ${typed}`) : typed;
     setBusy(true);
     setError("");
     setHint(null);
@@ -289,7 +326,7 @@ export default function TwinScreen() {
       await load(twinId);
     });
 
-  const askForMaterial = () => setHint("material");
+  const askForMaterial = () => subject ? openTab("grants") : setHint("material");
 
   const openTab = (which: Tab) => {
     setTab(which);
@@ -365,64 +402,207 @@ export default function TwinScreen() {
   };
 
   const startOver = () => {
-    localStorage.removeItem(SAVED_TWIN);
-    location.reload();
+    localStorage.removeItem(savedTwin);
+    sessionStorage.removeItem(draftKey);
+    if (!logout) {
+      location.assign("/twin");
+      return;
+    }
+    void run(logout);
   };
 
   const bare = phase !== "thread";
-  const seaExpanded = !bare && deskOpen && (tab === "sea" || tab === "decisions");
-  const memoryOpen = seaExpanded && tab === "sea";
-  const stage = thread?.stage ?? created?.stage ?? null;
+  const seaExpanded = !bare && deskOpen && (tab === "sea" || tab === "decisions" || tab === "grants" || tab === "history");
+  const memoryOpen = seaExpanded && (tab === "sea" || tab === "decisions");
+  const settingsOpen = seaExpanded && tab === "grants";
+
+  // Standalone Route 1 Minimalist Light 3-Page Workspace when inside a Twin session!
+  if (phase === "thread" && thread && twinId && !profilePage) {
+    return (
+      <div className="tv2-root">
+        <nav className="tv2-rail" aria-label={tr("工作台导航", "Workspace")}>
+          <div className="tv2-brand">
+            <span className="tv2-brand-dot" />
+            <span>LokaChat</span>
+          </div>
+          <div className="tv2-nav">
+            <button
+              type="button"
+              className={`tv2-nav-btn${section === "chat" ? " active" : ""}`}
+              aria-current={section === "chat" ? "page" : undefined}
+              onClick={() => setSection("chat")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 4h16v12H9l-5 4z" />
+              </svg>
+              <span>{tr("我的分身", "My Twin")}</span>
+            </button>
+            <button
+              type="button"
+              className={`tv2-nav-btn${section === "memory" ? " active" : ""}`}
+              aria-current={section === "memory" ? "page" : undefined}
+              onClick={() => setSection("memory")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M8 11h.1m4 4h.1m3-6h.1" />
+              </svg>
+              <span>{tr("识海", "Memory")}</span>
+            </button>
+            <button
+              type="button"
+              className={`tv2-nav-btn${section === "apps" ? " active" : ""}`}
+              aria-current={section === "apps" ? "page" : undefined}
+              onClick={() => setSection("apps")}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <path d="M17.5 14v7M14 17.5h7" />
+              </svg>
+              <span>{tr("分身派驻", "Connected Apps")}</span>
+            </button>
+            <button
+              type="button"
+              className={`tv2-nav-btn${section === "settings" ? " active" : ""}`}
+              aria-current={section === "settings" ? "page" : undefined}
+              onClick={() => {
+                setSection("settings");
+                if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h16M4 17h16" />
+                <circle cx="9" cy="7" r="2" fill="var(--tv2-rail)" />
+                <circle cx="15" cy="17" r="2" fill="var(--tv2-rail)" />
+              </svg>
+              <span>{tr("设置", "Settings")}</span>
+            </button>
+          </div>
+          <div className="tv2-rail-foot">
+            <LangSwitch />
+            <button type="button" onClick={startOver}>
+              {logout ? tr("退出", "Sign out") : tr("切换", "Switch")}
+            </button>
+          </div>
+        </nav>
+
+        <main className="tv2-main">
+          {section === "chat" && (
+            <ChatWorkspace
+              twinId={twinId}
+              thread={thread}
+              mode={mode}
+              level={level}
+              busy={busy}
+              live={live}
+              error={error}
+              onSay={say}
+              onOpenSettings={() => {
+                setSection("settings");
+                if (!grants) client.grants(twinId).then(setGrants).catch(() => undefined);
+              }}
+              onInspectRecall={(ids) => {
+                setRecallFocus(ids);
+                setSection("memory");
+              }}
+            />
+          )}
+          {section === "memory" && (
+            <MemoryWorkspace
+              twinId={twinId}
+              onOpenOverview={() => setOverviewOpen(true)}
+              recallFocus={recallFocus}
+              onClearRecallFocus={() => setRecallFocus(null)}
+            />
+          )}
+          {section === "apps" && (
+            <AppsWorkspace
+              onInspectMemoryNodes={(ids) => {
+                setRecallFocus(ids);
+                setSection("memory");
+              }}
+            />
+          )}
+          {section === "settings" && (
+            <SettingsWorkspace
+              twinId={twinId}
+              grants={grants}
+              busy={busy}
+              onConnect={connect}
+              onSync={syncSource}
+              onDisconnect={disconnect}
+              onUpload={upload}
+              onSwitchTwin={startOver}
+            />
+          )}
+        </main>
+
+        <TwinOverviewDrawer
+          twinId={twinId}
+          open={overviewOpen}
+          onClose={() => setOverviewOpen(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="twin-root">
-      <div className={`win${bare ? " bare" : " talking"}${!bare && deskOpen ? " dock-open" : ""}${seaExpanded ? " sea-expanded" : ""}`}>
+      <div className={`win${bare ? " bare" : " talking"}${!bare && deskOpen ? " dock-open" : ""}${seaExpanded ? " sea-expanded" : ""}${profilePage && !bare ? " profile-open" : ""}`}>
         <header className="bar">
           <div className="bar-left">
             <div className="logo" title="Loka">
               <i />
             </div>
-            <span className="bar-name">{phase === "thread" ? tr("我的分身", "My twin") : tr("正在认识你", "Getting to know you")}</span>
-            {phase === "thread" && stage && (
-              <span className={`stage-badge${stage.can_assert ? " grown" : ""}`} title={stageCopy(stage).description}>
-                {stageCopy(stage).name}
-              </span>
-            )}
+            <span className="bar-name">{phase === "thread" ? tr("我的分身", "My Twin") : tr("正在认识你", "Getting to know you")}</span>
           </div>
           <div className="wbtns">
-            <LangSwitch className="wb" />
-            {phase === "thread" && (
-              <>
-                <button className="sea-entry" aria-label={memoryOpen ? tr("返回对话", "Back to chat") : tr("打开识海", "Open memory")}
-                  onClick={() => memoryOpen ? setDeskOpen(false) : openTab("sea")}>
-                  {memoryOpen ? tr("返回对话", "Back to chat") : tr("识海", "Memory")}
-                </button>
-                <button className="sea-entry" aria-label={tr("打开待我确认", "Open items to confirm")}
-                  aria-pressed={seaExpanded && tab === "decisions"}
-                  onClick={() => seaExpanded && tab === "decisions" ? setDeskOpen(false) : openTab("decisions")}>
-                  {tr("待我确认", "To confirm")}
-                </button>
-                <button className="learned-pill" onClick={() => openTab("digest")}>
-                  <i />
-                  {tr("今天学到了什么", "What I learned today")}
+            {phase === "thread" && !profilePage && (
+              <nav className="t-primary-nav" aria-label={tr("主导航", "Workspace")}>
+                <button
+                  type="button"
+                  className={`sea-entry${!deskOpen ? " active" : ""}`}
+                  aria-current={!deskOpen ? "page" : undefined}
+                  onClick={() => setDeskOpen(false)}
+                >
+                  {tr("对话", "My Twin")}
                 </button>
                 <button
-                  className={`wb${deskOpen ? " on" : ""}`}
-                  title={tr("预览台", "Preview desk")}
-                  aria-label={tr("预览台", "Preview desk")}
-                  onClick={() => setDeskOpen(!deskOpen)}
+                  type="button"
+                  className={`sea-entry${memoryOpen ? " active" : ""}`}
+                  aria-current={memoryOpen ? "page" : undefined}
+                  onClick={() => openTab("sea")}
                 >
-                  <Icon name="record" />
+                  {tr("识海", "Memory")}
                 </button>
-                <button className="wb" title={tr("退出 / 换一个分身", "Sign out / switch twin")} aria-label={tr("退出 / 换一个分身", "Sign out / switch twin")} onClick={startOver}>
-                  <Icon name="reset" />
+                <button
+                  type="button"
+                  className={`sea-entry${settingsOpen ? " active" : ""}`}
+                  aria-current={settingsOpen ? "page" : undefined}
+                  onClick={() => openTab("grants")}
+                >
+                  {tr("设置", "Settings")}
                 </button>
-              </>
+              </nav>
             )}
+            <LangSwitch className="wb" />
+            {phase === "thread" && !profilePage && !logout && (
+              <button className="wb" title={tr("换一个分身", "Switch twin")}
+                aria-label={tr("换一个分身", "Switch twin")} onClick={startOver}><Icon name="reset" /></button>
+            )}
+            {logout && <button className="wb" title={tr("退出登录", "Sign out")}
+              aria-label={tr("退出登录", "Sign out")} onClick={startOver}><Icon name="reset" /></button>}
           </div>
         </header>
 
-        <main className="stage" aria-hidden={seaExpanded || undefined}>
+        {phase === "thread" && twinId && (
+          <TwinOverviewDrawer twinId={twinId} open={overviewOpen} onClose={() => setOverviewOpen(false)} />
+        )}
+
+        {profilePage && !bare && twinId && <TwinProfile key={twinId} twinId={twinId} avatar={avatar} onAvatar={setAvatar} />}
+        {(!profilePage || bare) && <main className="stage" aria-hidden={seaExpanded || undefined}>
           {phase !== "thread" && <Orb className="orb" mode={mode} />}
 
           <div className="col">
@@ -441,8 +621,14 @@ export default function TwinScreen() {
 
             {phase === "register" && form && (
               <>
-                <Login busy={busy} matches={matches} onLogin={login} onPick={(id) => run(() => open(id))} />
-                <Register form={form} busy={busy} error={error} onDone={register} />
+                {subject
+                  ? matches.length > 0 && <section className="twin-owned">
+                    <h2>{tr("打开我的分身", "Open my twin")}</h2>
+                    {matches.map((twin) => <button key={twin.twin_id} disabled={busy}
+                      onClick={() => void run(() => open(twin.twin_id))}>{twin.display_name}</button>)}
+                  </section>
+                  : <Login busy={busy} matches={matches} onLogin={login} onPick={(id) => run(() => open(id))} />}
+                <Register form={form} draftKey={draftKey} busy={busy} error={error} onDone={register} />
               </>
             )}
 
@@ -454,6 +640,7 @@ export default function TwinScreen() {
               <VoiceStage
                 key={twinId}
                 twinId={twinId}
+                avatar={avatar}
                 replyMs={replyMs}
                 thread={thread}
                 busy={busy}
@@ -473,9 +660,9 @@ export default function TwinScreen() {
               />
             )}
           </div>
-        </main>
+        </main>}
 
-        {phase === "thread" && (
+        {phase === "thread" && !profilePage && (
           <section className="dock" aria-label={tr("预览台", "Preview desk")}>
             <Desk
               twinId={twinId}
@@ -501,6 +688,7 @@ export default function TwinScreen() {
               onMark={mark}
               onAddMaterial={askForMaterial}
               onOpenSource={openSource}
+              onOpenOverview={() => setOverviewOpen(true)}
               onRefreshDigest={() =>
                 twinId && client.digest(twinId, true).then(setDigest).catch(() => undefined)
               }
@@ -538,6 +726,7 @@ const actionOf = (m: AskMsg, i: number) => {
  */
 function VoiceStage({
   twinId,
+  avatar,
   replyMs,
   thread,
   busy,
@@ -556,6 +745,7 @@ function VoiceStage({
   onOpenSource,
 }: {
   twinId: string;
+  avatar: Avatar | null;
   replyMs: number | null;
   reading: Job[];
   thread: Thread;
@@ -573,6 +763,7 @@ function VoiceStage({
   onOpen: (tab: Tab) => void;
   onOpenSource: (contextId: string | null) => void;
 }) {
+  const { client } = useTwinSession();
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const speech = useTwinSpeech(client, twinId, (transcript) => {
@@ -639,8 +830,18 @@ function VoiceStage({
       </div>
 
       <div className="vorb">
-        <Orb className="orb" mode={mode} level={level} />
+        {avatar?.onStage
+          ? <FaceView avatar={avatar} className={`stage-face mode-${mode}`} />
+          : <Orb className="orb" mode={mode} level={level} />}
       </div>
+
+      <ThoughtsPanel
+        twinId={twinId}
+        onPickPrompt={(txt) => {
+          setDraft(txt);
+          input.current?.focus();
+        }}
+      />
 
       <div className="subs" aria-live="polite">
         {said && <p className="said">{tr("你：", "You: ")}{said}</p>}
@@ -764,6 +965,7 @@ function Desk({
   onMark,
   onAddMaterial,
   onOpenSource,
+  onOpenOverview,
   onRefreshDigest,
   onClose,
 }: {
@@ -790,6 +992,7 @@ function Desk({
   onMark: (contextId: string | null, index: number, verdict: "right" | "wrong") => void;
   onAddMaterial: () => void;
   onOpenSource: (contextId: string | null) => void;
+  onOpenOverview: () => void;
   onRefreshDigest: () => void;
   onClose: () => void;
 }) {
@@ -802,7 +1005,12 @@ function Desk({
           </button>
         ))}
         <span className="tabs-gap" />
-        <button className="wb" aria-label={tr("收起预览台", "Close preview desk")} onClick={onClose}>
+        {(tab === "sea" || tab === "decisions") && (
+          <button type="button" className="t-subtle-btn" onClick={onOpenOverview}>
+            {tr("它眼中的你", "How it knows you")}
+          </button>
+        )}
+        <button className="wb" aria-label={tr("收起", "Close")} onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
@@ -817,9 +1025,12 @@ function Desk({
         )}
         {tab === "history" && <History thread={thread} busy={busy} onAnswer={onAnswer} />}
         {tab === "grants" && (
-          <GrantsPage grants={grants} sources={sources} busy={busy} onGrant={onGrant}
-                      onConnect={onConnect} onUpload={onUpload} onSync={onSync}
-                      onDisconnect={onDisconnect} onOpenSource={onOpenSource} />
+          <div className="t-settings-stack">
+            {twinId && <VisitorPreview twinId={twinId} />}
+            <GrantsPage grants={grants} sources={sources} busy={busy} onGrant={onGrant}
+                        onConnect={onConnect} onUpload={onUpload} onSync={onSync}
+                        onDisconnect={onDisconnect} onOpenSource={onOpenSource} />
+          </div>
         )}
         {tab === "digest" && (
           <DigestPage digest={digest} onMark={onMark} onOpenSource={onOpenSource}
@@ -874,6 +1085,7 @@ function Preview({
   onMark: (contextId: string | null, index: number, verdict: "right" | "wrong") => void;
   onAddMaterial: () => void;
 }) {
+  const { subject } = useTwinSession();
   const doc = sources.find((s) => s.context_id === picked) ?? sources[0];
   const pending = jobs.filter((j) => j.status !== "done").slice(0, 4);
   const strip = pending.length > 0 && (
@@ -896,7 +1108,9 @@ function Preview({
       <div className="empty preview-empty">
         <p>{tr("它还什么都没看过。", "It hasn't read anything yet.")}</p>
         <p className="gnote">
-          {tr("在下面的输入框里贴一个路径给它：代码仓库目录、导出的邮件（.eml / .mbox）、Telegram 导出的 result.json、微信导出的 .txt，或者一份 .md 笔记。它会打开在这里，边看边学。", "Paste a path in the box below: a code repo folder, exported mail (.eml / .mbox), a Telegram result.json, a WeChat .txt export, or a .md note. It opens here and learns as it reads.")}
+          {subject
+            ? tr("从授权页选择文件或文件夹，读完后会显示在这里。", "Choose a file or folder from Permissions. It will appear here after reading.")
+            : tr("在下面的输入框里贴一个路径给它：代码仓库目录、导出的邮件（.eml / .mbox）、Telegram 导出的 result.json、微信导出的 .txt，或者一份 .md 笔记。它会打开在这里，边看边学。", "Paste a path in the box below: a code repo folder, exported mail (.eml / .mbox), a Telegram result.json, a WeChat .txt export, or a .md note. It opens here and learns as it reads.")}
         </p>
         <span className="pbtns">
           <button className="primary" onClick={onAddMaterial}>{tr("给它看点东西", "Show it something")}</button>
@@ -1275,7 +1489,6 @@ function Status({
 // ───────────────────────────────── registration ─────────────────────────────────
 
 /** Kept for the tab's lifetime, so a reload or a hot update does not wipe what was typed. */
-const DRAFT = "loka.twin.draft";
 
 type Draft = {
   about: string;
@@ -1299,6 +1512,7 @@ type Draft = {
  */
 function Register({
   form,
+  draftKey,
   busy,
   error,
   onDone,
@@ -1306,7 +1520,8 @@ function Register({
   form: RegistrationForm;
   busy: boolean;
   error: string;
-  onDone: (draft: Parameters<typeof client.create>[0]) => void;
+  draftKey: string;
+  onDone: (draft: RegistrationDraft) => void;
 }) {
   const [d, setD] = useState<Draft>(() => {
     const blank: Draft = {
@@ -1315,7 +1530,7 @@ function Register({
       age: form.age_bands[1] ?? form.age_bands[0],
     };
     try {
-      return { ...blank, ...JSON.parse(sessionStorage.getItem(DRAFT) || "{}") };
+      return { ...blank, ...JSON.parse(sessionStorage.getItem(draftKey) || "{}") };
     } catch {
       return blank;
     }
@@ -1324,7 +1539,7 @@ function Register({
     const next = { ...d, [k]: v };
     setD(next);
     try {
-      sessionStorage.setItem(DRAFT, JSON.stringify(next));
+      sessionStorage.setItem(draftKey, JSON.stringify(next));
     } catch {
       /* private mode: the draft just is not kept */
     }
@@ -1445,7 +1660,7 @@ function Login({
   const [name, setName] = useState("");
   return (
     <div className="login">
-      <span className="login-head">{tr("已经有分身了？", "Already have a twin?")}</span>
+      <span className="login-head">{tr("打开已有分身（测试入口）", "Open an existing twin (test access)")}</span>
       <form
         className="login-row"
         onSubmit={(e) => {
@@ -1454,8 +1669,8 @@ function Login({
         }}
       >
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24}
-               placeholder={tr("输入分身的名字，比如 lin", "Its name, e.g. lin")} />
-        <button className="primary" disabled={busy || !name.trim()}>{tr("登录", "Sign in")}</button>
+               aria-label={tr("分身名称", "Twin name")} placeholder={tr("输入分身名称", "Enter the twin’s name")} />
+        <button className="primary" disabled={busy || !name.trim()}>{tr("打开分身", "Open twin")}</button>
       </form>
       {matches.length > 1 && (
         <div className="login-pick">

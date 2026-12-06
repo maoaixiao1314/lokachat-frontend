@@ -1,0 +1,94 @@
+.twin-root .twin-gate {
+  max-width: 420px;
+  margin: clamp(32px, 11vh, 120px) auto 0;
+  padding: 28px;
+  display: grid;
+  gap: 20px;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.twin-gate header, .twin-gate-actions { display: flex; justify-content: space-between; gap: 12px; }
+.twin-root .twin-gate h1 { font-size: clamp(26px, 5vw, 34px); font-weight: 640; }
+.twin-root .twin-gate p { color: var(--muted); line-height: 1.6; }
+.twin-root .twin-gate form, .twin-root .twin-gate label { display: grid; gap: 12px; }
+.twin-root .twin-gate input { padding: 10px 12px; border: 1px solid var(--line2); border-radius: 8px; color: var(--fg); }
+.twin-root .twin-gate .primary { padding: 10px 14px; }
+.twin-root .twin-gate-actions button { color: var(--speak); }
+.twin-root .twin-owned { display: grid; gap: 12px; margin-bottom: 20px; }
+.twin-root .twin-owned button { justify-self: start; color: var(--speak); }
+
+.twin-root .twin-profile-link { text-decoration: none; display: inline-flex; align-items: center; white-space: nowrap; }
+.twin-root .win.profile-open { grid-template-columns: minmax(0, 1fr); }
+.twin-root .twin-profile {
+  grid-column: 1 / -1;
+  overflow: auto;
+  padding: clamp(20px, 5vw, 64px);
+}
+.twin-root .twin-profile-head, .twin-profile-layout { max-width: 1080px; margin: 0 auto; }
+.twin-root .twin-profile-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.twin-root .twin-profile-head h1 { font-size: clamp(28px, 5vw, 42px); font-weight: 620; letter-spacing: -0.035em; }
+.twin-profile-head div { display: grid; text-align: right; gap: 4px; }
+.twin-profile-head div span { color: var(--speak); font-size: 12px; }
+.twin-profile-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "avatar facts" "avatar insights";
+  gap: 16px;
+}
+.twin-root .twin-profile-card { display: grid; gap: 14px; padding: clamp(16px, 3vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.twin-root .twin-profile h2 { font-size: 18px; font-weight: 620; }
+.twin-root .twin-profile h3 { font-size: 14px; font-weight: 620; }
+.twin-root .twin-profile p { color: var(--muted); line-height: 1.6; }
+.twin-root .twin-profile p[role=alert], .twin-root .twin-gate p[role=alert] { color: #f4a1a7; }
+.twin-profile-card dl { margin: 0; display: grid; gap: 10px; }
+.twin-profile-card dl div { display: grid; grid-template-columns: minmax(86px, 28%) minmax(0, 1fr); gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.twin-profile-card dt { color: var(--muted); }
+.twin-profile-card dd { margin: 0; overflow-wrap: anywhere; }
+.twin-root .avatar-card { grid-area: avatar; }
+.twin-root .twin-profile-facts { grid-area: facts; }
+.twin-root .twin-profile-insights { grid-area: insights; }
+.twin-profile-dimensions { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 14px; }
+.twin-root .twin-profile-dimensions article { display: grid; align-content: start; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.twin-profile-dimensions details { padding: 8px; min-width: 0; overflow-wrap: anywhere; border-radius: 8px; background: var(--panel2); }
+.twin-profile-dimensions summary { cursor: pointer; }
+.twin-root .twin-profile-dimensions summary small { display: block; margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+.twin-profile-dimensions blockquote { margin: 8px 0 0; padding-left: 8px; border-left: 2px solid var(--speak); font-size: 12px; }
+.twin-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.twin-root .twin-profile-actions button, .twin-root .twin-profile-actions .photo-picker {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.twin-root .twin-profile button.avatar-save { border-color: var(--speak); color: var(--speak); }
+.twin-root .photo-picker { position: relative; overflow: hidden; }
+.twin-root .photo-picker:focus-within { outline: 2px solid var(--speak); }
+.twin-root .photo-picker input { opacity: 0; position: absolute; inset: 0; cursor: pointer; width: 100%; }
+.twin-root .avatar-card video, .twin-root .twin-face { width: min(100%, 320px); margin: 0 auto; }
+.twin-root .avatar-card video { aspect-ratio: 4 / 3; display: block; border-radius: 12px; }
+.twin-root .twin-face canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+.twin-root .twin-face .turnable { cursor: grab; touch-action: pan-y; }
+.twin-root .twin-face .turnable:active { cursor: grabbing; }
+.twin-root .twin-face input[type=range] { appearance: auto; display: block; width: 75%; margin: auto; accent-color: var(--speak); }
+.twin-root .vorb .stage-face { width: min(100%, 320px); filter: drop-shadow(0 0 22px rgba(111, 227, 189, 0.19)); }
+.twin-root .vorb .stage-face.mode-speak { filter: drop-shadow(0 0 26px rgba(156, 192, 255, 0.4)); }
+@media (max-width: 700px) {
+  .twin-profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "avatar" "facts" "insights";
+  }
+  .twin-root .twin-profile { padding: 20px 14px 32px; }
+  .twin-root .bar .twin-profile-link { font-size: 11px; padding: 5px; }
+}

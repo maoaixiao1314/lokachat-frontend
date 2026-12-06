@@ -9,7 +9,6 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  twinClient,
   type DecisionFeedback,
   type Gap,
   type Sea,
@@ -26,7 +25,7 @@ import Sea3D, { SEA_BAND_NAME } from "./Sea3D";
 import DecisionFeedbackPanel from "./DecisionFeedback";
 import { bi, lang, tr } from "../i18n";
 
-const client = twinClient({ getToken: async () => "via-proxy" });
+import { useTwinSession } from "./TwinSession";
 
 type View = "library" | "3d" | "local" | "plane";
 const VIEW_NAME = bi({
@@ -165,6 +164,7 @@ export default function SeaPage({ twinId, mode, onOpenDecisions }: {
   mode: "memory" | "decisions";
   onOpenDecisions: () => void;
 }) {
+  const { client } = useTwinSession();
   const [sea, setSea] = useState<Sea | null>(null);
   const [gaps, setGaps] = useState<Gap[]>([]);
   const [traces, setTraces] = useState<SeaTrace[]>([]);
@@ -180,7 +180,7 @@ export default function SeaPage({ twinId, mode, onOpenDecisions }: {
   const browser = useRef<HTMLElement | null>(null);
   const loadVersion = useRef(0);
   const [replay, setReplay] = useState(true);
-  const [view, setView] = useState<View>("library");
+  const [view, setView] = useState<View>("3d");
   const [center, setCenter] = useState<string | null>(null);
   const [showFrontier, setShowFrontier] = useState(true);
   const [archived, setArchived] = useState(false);
@@ -211,7 +211,7 @@ export default function SeaPage({ twinId, mode, onOpenDecisions }: {
     } catch (e) {
       if (!signal?.aborted && version === loadVersion.current) setError((e as Error).message);
     }
-  }, [twinId, archived]);
+  }, [client, twinId, archived]);
 
   useEffect(() => {
     const ctl = new AbortController();

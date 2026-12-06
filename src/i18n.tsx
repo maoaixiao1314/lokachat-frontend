@@ -1,5 +1,5 @@
 /**
- * Two languages, English by default. Text is written in place as tr("中文", "English") so each
+ * Two languages. The twin follows the browser language on a first visit. Text is written in place as tr("中文", "English") so each
  * string and its translation sit side by side; there is no key table to keep in sync.
  *
  * The choice is kept in localStorage. Switching re-renders from the root (LangRoot), so state
@@ -16,7 +16,7 @@ function initial(): Lang {
     const saved = localStorage.getItem(KEY);
     if (saved === "en" || saved === "zh") return saved;
   } catch {
-    /* private mode or blocked storage: fall back to the default */
+    /* A blocked storage area still defaults cleanly to English. */
   }
   return "en";
 }
