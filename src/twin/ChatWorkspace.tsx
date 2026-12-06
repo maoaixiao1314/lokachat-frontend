@@ -32,10 +32,19 @@ export default function ChatWorkspace({
   const { client } = useTwinSession();
   const [draft, setDraft] = useState("");
   const [recallIds, setRecallIds] = useState<string[]>([]);
+  const [voiceMode, setVoiceMode] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
+  const voiceModeRef = useRef(false);
+  voiceModeRef.current = voiceMode;
+  const lastSpokenMsgIdx = useRef<number>(thread.messages.length - 1);
 
   const speech = useTwinSpeech(client, twinId, (transcript) => {
+    if (voiceModeRef.current && transcript.trim() && !busy) {
+      setDraft("");
+      onSay(transcript.trim());
+      return;
+    }
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript));
     inputRef.current?.focus();
   });
@@ -45,6 +54,22 @@ export default function ChatWorkspace({
   const playingVoice = speech.stage === "playing" || speech.stage === "synthesizing";
   const canRecord = Boolean(speech.capabilities?.transcribe && window.isSecureContext);
   const canSpeak = Boolean(speech.capabilities?.speak);
+
+  // In full Voice Mode, automatically speak each new Twin reply as soon as it arrives.
+  useEffect(() => {
+    if (!voiceMode || live || !canSpeak) {
+      lastSpokenMsgIdx.current = thread.messages.length - 1;
+      return;
+    }
+    const lastIdx = thread.messages.length - 1;
+    if (lastIdx > lastSpokenMsgIdx.current) {
+      lastSpokenMsgIdx.current = lastIdx;
+      const lastMsg = thread.messages[lastIdx];
+      if (lastMsg && lastMsg.kind !== "said_by_user" && lastMsg.text.trim()) {
+        void speech.play(lastMsg.text);
+      }
+    }
+  }, [voiceMode, live, canSpeak, thread.messages, speech]);
 
   const handleMicClick = () => {
     setVoiceHint("");
@@ -131,9 +156,30 @@ export default function ChatWorkspace({
         <div className="tv2-orb-wrap">
           <Orb className="tv2-orb" mode={mode} level={level} />
         </div>
-        <div className="tv2-presence-status" data-mode={mode}>
-          <i />
-          <span>{statusText}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          <div className="tv2-presence-status" data-mode={mode}>
+            <i />
+            <span>{statusText}</span>
+          </div>
+          <button
+            type="button"
+            className={`tv2-filter-pill${voiceMode ? " on" : ""}`}
+            onClick={() => {
+              if (!canRecord && !canSpeak) {
+                handleMicClick();
+                return;
+              }
+              setVoiceMode((v) => {
+                if (v) speech.cancel();
+                return !v;
+              });
+            }}
+            title={tr("开启后：说完自动发送，分身回复自动语音播报", "Auto-send voice input and auto-play Twin replies")}
+          >
+            {voiceMode
+              ? tr("全语音交流 · 已开启", "Voice mode · On")
+              : tr("全语音交流", "Voice mode")}
+          </button>
         </div>
         <ThoughtsPanel
           twinId={twinId}
