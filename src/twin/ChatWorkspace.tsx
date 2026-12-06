@@ -169,15 +169,24 @@ export default function ChatWorkspace({
                 handleMicClick();
                 return;
               }
-              setVoiceMode((v) => {
-                if (v) speech.cancel();
-                return !v;
-              });
+              if (voiceMode) {
+                speech.cancel();
+                setVoiceMode(false);
+                setVoiceHint("");
+                return;
+              }
+              setVoiceMode(true);
+              if (canRecord && !recording && !speechBusy) {
+                setVoiceHint("");
+                void speech.record();
+              } else {
+                setVoiceHint(tr("全语音交流已开启：点击下方麦克风开始说话。", "Voice mode on: click the mic below to speak."));
+              }
             }}
-            title={tr("开启后：说完自动发送，分身回复自动语音播报", "Auto-send voice input and auto-play Twin replies")}
+            title={tr("开启后：立刻开始录音，说完自动发送并自动语音播报回复", "Starts listening immediately; auto-sends and auto-plays replies")}
           >
             {voiceMode
-              ? tr("全语音交流 · 已开启", "Voice mode · On")
+              ? tr("全语音交流 · 通话中（点此退出）", "Voice mode · Active (click to exit)")
               : tr("全语音交流", "Voice mode")}
           </button>
         </div>
