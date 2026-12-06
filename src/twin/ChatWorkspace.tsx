@@ -32,57 +32,62 @@ export default function ChatWorkspace({
   const { client } = useTwinSession();
   const [draft, setDraft] = useState("");
   const [recallIds, setRecallIds] = useState<string[]>([]);
-  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceHint, setVoiceHint] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<HTMLDivElement | null>(null);
-  const voiceModeRef = useRef(false);
-  voiceModeRef.current = voiceMode;
   const lastSpokenMsgIdx = useRef<number>(thread.messages.length - 1);
   const spokenReplyRef = useRef<string>("");
   const playRef = useRef<((text: string) => Promise<void>) | null>(null);
+  const resumeStandbyRef = useRef<(() => void) | null>(null);
   const canSpeakRef = useRef(false);
+  const inCallRef = useRef(false);
 
   const sendWithVoiceSync = (text: string) => {
     onSay(text, {
       onReplyReady: (reply) => {
-        if (voiceModeRef.current && canSpeakRef.current && reply.trim() && playRef.current) {
+        if (inCallRef.current && canSpeakRef.current && reply.trim() && playRef.current) {
           spokenReplyRef.current = reply.trim();
           void playRef.current(reply.trim());
+        } else if (inCallRef.current) {
+          resumeStandbyRef.current?.();
         }
       },
     });
   };
 
   const speech = useTwinSpeech(client, twinId, (transcript) => {
-    if (voiceModeRef.current && transcript.trim() && !busy) {
-      setDraft("");
-      sendWithVoiceSync(transcript.trim());
-      return;
-    }
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript));
     inputRef.current?.focus();
   });
-  const [voiceHint, setVoiceHint] = useState("");
-  const recording = speech.stage === "recording";
-  const speechBusy = speech.stage === "permission" || speech.stage === "transcribing";
-  const playingVoice = speech.stage === "playing" || speech.stage === "synthesizing";
+
+  const inCall = speech.callState !== "off";
+  inCallRef.current = inCall;
+  const recording = speech.stage === "recording" || speech.callState === "hearing";
+  const speechBusy =
+    speech.stage === "permission" ||
+    speech.stage === "transcribing" ||
+    speech.callState === "transcribing";
+  const playingVoice =
+    speech.stage === "playing" ||
+    speech.stage === "synthesizing" ||
+    speech.callState === "speaking";
   const canRecord = Boolean(speech.capabilities?.transcribe && window.isSecureContext);
   const canSpeak = Boolean(speech.capabilities?.speak);
   playRef.current = speech.play;
+  resumeStandbyRef.current = speech.resumeCallStandby;
   canSpeakRef.current = canSpeak;
 
-  // Sync spoken pointer when Voice Mode is turned off so old messages aren't replayed on enable.
+  // Sync spoken pointer when not in a voice call so old messages aren't replayed.
   useEffect(() => {
-    if (!voiceMode) {
+    if (!inCall) {
       lastSpokenMsgIdx.current = thread.messages.length - 1;
     }
-  }, [voiceMode, thread.messages.length]);
+  }, [inCall, thread.messages.length]);
 
-  const prevSpeechStage = useRef(speech.stage);
-
-  // Fallback: if a new Twin reply arrives without going through onReplyReady, still speak it.
+  // Fallback: if a reply completes in a voice call without triggering onReplyReady (e.g. error),
+  // ensure we speak it or cleanly return to standby listening.
   useEffect(() => {
-    if (!voiceMode || live || !canSpeak) return;
+    if (!inCall || live || busy) return;
     const lastIdx = thread.messages.length - 1;
     if (lastIdx > lastSpokenMsgIdx.current) {
       lastSpokenMsgIdx.current = lastIdx;
@@ -92,49 +97,28 @@ export default function ChatWorkspace({
         spokenReplyRef.current = "";
         return;
       }
-      if (lastMsg && lastMsg.kind !== "said_by_user" && msgText) {
+      if (canSpeak && lastMsg && lastMsg.kind !== "said_by_user" && msgText) {
         void speech.play(msgText);
+      } else if (speech.callState === "transcribing") {
+        speech.resumeCallStandby();
       }
+    } else if (speech.callState === "transcribing") {
+      speech.resumeCallStandby();
     }
-  }, [voiceMode, live, canSpeak, thread.messages, speech]);
-
-  const startVoiceListen = () => {
-    void speech.record({
-      autoStopOnSilence: true,
-      silenceMs: 2100,
-      idleTimeoutMs: 8000,
-      onIdleTimeout: () => {
-        setVoiceMode(false);
-        setVoiceHint(tr("暂未检测到说话，已自动关闭语音通话（想聊时再点即可）。", "No speech detected — voice mode paused automatically."));
-      },
-    });
-  };
-
-  // Continuous voice call loop: as soon as Twin finishes speaking (playing -> idle),
-  // automatically re-open the microphone for the next turn (with a short echo guard).
-  useEffect(() => {
-    const prev = prevSpeechStage.current;
-    prevSpeechStage.current = speech.stage;
-    if (!voiceMode || !canRecord || busy || live) return;
-    if (speech.stage === "idle" && (prev === "playing" || prev === "synthesizing")) {
-      const timer = window.setTimeout(() => {
-        if (voiceModeRef.current) {
-          startVoiceListen();
-        }
-      }, 450);
-      return () => window.clearTimeout(timer);
-    }
-  }, [voiceMode, canRecord, busy, live, speech]);
+  }, [inCall, live, busy, canSpeak, thread.messages, speech]);
 
   const handleMicClick = () => {
     setVoiceHint("");
-    if (canRecord) {
-      if (playingVoice) speech.cancel();
-      if (voiceMode) {
-        startVoiceListen();
-      } else {
-        void speech.record();
+    if (inCall) {
+      if (speech.callState === "hearing") {
+        speech.flushCallUtterance();
+      } else if (playingVoice) {
+        speech.cancel();
       }
+      return;
+    }
+    if (canRecord) {
+      void speech.record();
       return;
     }
     if (!window.isSecureContext) {
@@ -146,20 +130,42 @@ export default function ChatWorkspace({
     }
   };
 
+  const toggleVoiceCall = () => {
+    setVoiceHint("");
+    if (!canRecord && !canSpeak) {
+      handleMicClick();
+      return;
+    }
+    if (inCall) {
+      speech.stopCall();
+      return;
+    }
+    void speech.startCall((spoken) => {
+      if (!spoken.trim()) {
+        speech.resumeCallStandby();
+        return;
+      }
+      setDraft("");
+      sendWithVoiceSync(spoken.trim());
+    });
+  };
+
   const speechStatusLine =
     speech.stage === "permission"
       ? tr("正在请求麦克风权限…", "Requesting microphone…")
-      : recording
-        ? voiceMode
-          ? tr("正在听你说话… 说完停顿约 2 秒自动发送（也可点麦克风提前发送）", "Listening… pause ~2s to auto-send (or click mic)")
-          : tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
-        : speech.stage === "transcribing"
-          ? tr("正在识别语音…", "Transcribing voice…")
-          : speech.stage === "synthesizing"
-            ? tr("正在合成语音…", "Synthesizing speech…")
-            : speech.stage === "playing"
-              ? tr("分身正在说话…（点麦克风可打断）", "Twin is speaking… (click mic to interrupt)")
-              : speech.notice || voiceHint;
+      : speech.callState === "standby"
+        ? tr("语音通话已开启 · 随时直接开口说话（不说话时静默待机，不会自动退出）", "Voice call ready · Speak anytime (stays in calm standby when silent)")
+        : speech.callState === "hearing"
+          ? tr("正在听你说… 说完停顿约 2 秒自动发送（点麦克风可立即发）", "Hearing you… pause ~2s to send (or click mic)")
+          : speech.callState === "transcribing" || speech.stage === "transcribing"
+            ? tr("正在识别语音…", "Transcribing voice…")
+            : speech.stage === "synthesizing"
+              ? tr("正在合成语音…", "Synthesizing speech…")
+              : playingVoice
+                ? tr("分身正在说话…（点麦克风可打断）", "Twin is speaking… (click mic to interrupt)")
+                : speech.stage === "recording"
+                  ? tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
+                  : speech.notice || voiceHint;
 
   useEffect(() => {
     const el = streamRef.current;
@@ -225,31 +231,13 @@ export default function ChatWorkspace({
           </div>
           <button
             type="button"
-            className={`tv2-filter-pill${voiceMode ? " on" : ""}`}
-            onClick={() => {
-              if (!canRecord && !canSpeak) {
-                handleMicClick();
-                return;
-              }
-              if (voiceMode) {
-                speech.cancel();
-                setVoiceMode(false);
-                setVoiceHint("");
-                return;
-              }
-              setVoiceMode(true);
-              if (canRecord && !recording && !speechBusy) {
-                setVoiceHint("");
-                startVoiceListen();
-              } else {
-                setVoiceHint(tr("全语音交流已开启：点击下方麦克风开始说话。", "Voice mode on: click the mic below to speak."));
-              }
-            }}
-            title={tr("开启后：立刻开始录音，说完自动发送并自动语音播报回复", "Starts listening immediately; auto-sends and auto-plays replies")}
+            className={`tv2-filter-pill${inCall ? " on" : ""}`}
+            onClick={toggleVoiceCall}
+            title={tr("开启后保持语音通话待机：随时直接开口说话，说完自动发、分身自动语音回复，手动点此退出", "Persistent voice call: speak anytime, stays in standby when quiet, click to hang up")}
           >
-            {voiceMode
-              ? tr("全语音交流 · 通话中（点此退出）", "Voice mode · Active (click to exit)")
-              : tr("全语音交流", "Voice mode")}
+            {inCall
+              ? tr("全语音交流 · 结束通话", "Voice call · Hang up")
+              : tr("全语音交流", "Voice call")}
           </button>
         </div>
         <ThoughtsPanel
