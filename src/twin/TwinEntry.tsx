@@ -82,7 +82,7 @@ function VerifiedTwin() {
   const client = useMemo(() => twinClient({ getToken: () => getToken.current() }), []);
   if (!ready) return <Gate><p role="status">{tr("正在连接登录服务…", "Connecting to sign-in…")}</p></Gate>;
   if (!authenticated || !user) return <EmailLogin ready={ready} />;
-  return <TwinSessionProvider value={{ client, subject: user.id, logout }}>
+  return <TwinSessionProvider value={{ client, subject: user.id, getToken: () => getToken.current(), logout }}>
     <TwinScreen key={user.id} />
   </TwinSessionProvider>;
 }

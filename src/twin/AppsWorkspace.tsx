@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { tr } from "../i18n";
+import type { TwinPushController } from "./useTwinPush";
 
 type AutonomyLevel = "l1" | "l2" | "l3";
 type DeploymentKind = "loka" | "agent" | "twin";
@@ -650,8 +651,10 @@ function guardrailSummaryChips(d: Deployment): string[] {
 }
 
 export default function AppsWorkspace({
+  push,
   onInspectMemoryNodes,
 }: {
+  push?: TwinPushController;
   onInspectMemoryNodes: (nodeIds: string[]) => void;
 }) {
   const [deployments, setDeployments] = useState<Deployment[]>(INITIAL_DEPLOYMENTS);
@@ -1288,8 +1291,32 @@ export default function AppsWorkspace({
           <div className="tv2-head-actions">
             <span className="tv2-cloud-pill">
               <i />
-              {tr(`云端在线 · ${activeCount} 处运行中`, `Cloud active · ${activeCount} running`)}
+              {push?.wsState === "connected"
+                ? tr(`云端 WS 实时在线 · ${activeCount} 处运行中`, `Cloud WS live · ${activeCount} running`)
+                : tr(`云端在线 · ${activeCount} 处运行中`, `Cloud active · ${activeCount} running`)}
             </span>
+            {push && (
+              <>
+                <button
+                  type="button"
+                  className="tv2-btn"
+                  disabled={push.busy || push.subscribed}
+                  onClick={() => void push.enableOfflinePush()}
+                >
+                  {push.subscribed
+                    ? tr("离屏推送已开启", "Offline push on")
+                    : tr("开启离屏通知", "Enable offline push")}
+                </button>
+                <button
+                  type="button"
+                  className="tv2-btn"
+                  disabled={push.busy}
+                  onClick={() => void push.sendTestPush()}
+                >
+                  {tr("测试推送", "Test push")}
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="tv2-btn primary"

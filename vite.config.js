@@ -15,6 +15,7 @@ export default defineConfig({
       '/api/twin': {
         target: TWIN,
         changeOrigin: true,
+        ws: true,
         rewrite: p => p.replace(/^\/api\/twin/, ''),
         configure: proxy => {
           proxy.on('proxyReq', (req, incoming) => {

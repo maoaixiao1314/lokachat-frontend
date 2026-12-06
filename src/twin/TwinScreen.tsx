@@ -44,6 +44,7 @@ import { ConnectPanel } from "./Connect";
 import { LangSwitch, dateLocale, tr, useLang } from "../i18n";
 import { bandLabel, fieldLabel, registrationCopy, stageCopy } from "./twinCopy";
 import { useTwinSpeech } from "./useTwinSpeech";
+import { useTwinPush } from "./useTwinPush";
 import "./twin.css";
 import "./twin-v2.css";
 
@@ -79,7 +80,7 @@ type Live = { said: string; reply: string; typing: boolean } | null;
 
 export default function TwinScreen() {
   const language = useLang();
-  const { client, subject, logout } = useTwinSession();
+  const { client, subject, getToken, logout } = useTwinSession();
   const profilePage = location.pathname === "/twin/profile";
   const savedTwin = subject ? `loka.twin.id.${subject}` : "loka.twin.id";
   const draftKey = subject ? `loka.twin.draft.${subject}` : "loka.twin.draft";
@@ -117,6 +118,7 @@ export default function TwinScreen() {
   const [hint, setHint] = useState<ComposerHint>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const reading = jobs.some((j) => j.status === "reading");
+  const push = useTwinPush(phase === "thread" ? twinId : null, getToken);
 
 
   const load = useCallback(async (id: string) => {
@@ -518,6 +520,7 @@ export default function TwinScreen() {
           )}
           {section === "apps" && (
             <AppsWorkspace
+              push={push}
               onInspectMemoryNodes={(ids) => {
                 setRecallFocus(ids);
                 setSection("memory");
@@ -543,6 +546,34 @@ export default function TwinScreen() {
           open={overviewOpen}
           onClose={() => setOverviewOpen(false)}
         />
+
+        {push.latestEvent && (
+          <div className="tv2-toast" role="status" aria-live="polite">
+            <div className="tv2-toast-top">
+              <span className="tv2-toast-source">
+                <i />
+                {push.latestEvent.source}
+              </span>
+              <button type="button" className="t-icon-btn" onClick={push.dismissEvent} aria-label={tr("关闭", "Dismiss")}>
+                ×
+              </button>
+            </div>
+            <strong>{push.latestEvent.title}</strong>
+            <p>{push.latestEvent.body}</p>
+            <div className="tv2-toast-actions">
+              <button
+                type="button"
+                className="tv2-btn primary"
+                onClick={() => {
+                  setSection("apps");
+                  push.dismissEvent();
+                }}
+              >
+                {tr("去查看", "Open")}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

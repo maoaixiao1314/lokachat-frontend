@@ -4,6 +4,7 @@ import type { twinClient } from "../api/twin";
 type TwinSession = {
   client: ReturnType<typeof twinClient>;
   subject: string | null;
+  getToken?: () => Promise<string | null>;
   logout?: () => Promise<void>;
 };
 
