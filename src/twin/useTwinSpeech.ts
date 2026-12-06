@@ -20,13 +20,24 @@ type Operation = {
   stream?: MediaStream;
   recorder?: MediaRecorder;
   limit?: ReturnType<typeof setTimeout>;
+  vadTimer?: ReturnType<typeof setInterval>;
+  audioCtx?: AudioContext;
   player?: HTMLAudioElement;
   objectUrl?: string;
+};
+
+type RecordOptions = {
+  autoStopOnSilence?: boolean;
+  silenceMs?: number;
 };
 
 function release(op?: Operation) {
   if (!op) return;
   op.abort.abort();
+  clearInterval(op.vadTimer);
+  if (op.audioCtx && op.audioCtx.state !== "closed") {
+    void op.audioCtx.close().catch(() => undefined);
+  }
   if (op.recorder?.state === "recording") op.recorder.stop();
   op.stream?.getTracks().forEach((track) => track.stop());
   clearTimeout(op.limit);
@@ -70,7 +81,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setNotice(result);
   };
 
-  const record = async () => {
+  const record = async (options?: RecordOptions) => {
     if (stage === "recording") {
       operation.current?.recorder?.stop();
       return;
@@ -91,9 +102,10 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setStage("permission");
     setNotice(null);
     setAsrMs(null);
+    let heardSpeech = !options?.autoStopOnSilence;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       if (op.abort.signal.aborted) {
         stream.getTracks().forEach((track) => track.stop());
@@ -106,11 +118,17 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
       recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
       recorder.onerror = () => finish(op, "microphone");
       recorder.onstop = async () => {
+        clearInterval(op.vadTimer);
+        if (op.audioCtx && op.audioCtx.state !== "closed") {
+          void op.audioCtx.close().catch(() => undefined);
+        }
         stream.getTracks().forEach((track) => track.stop());
         clearTimeout(op.limit);
         if (op.abort.signal.aborted) return;
         const audio = new Blob(chunks, { type: recorder.mimeType });
-        if (!audio.size) return finish(op, "empty");
+        if (!audio.size || (options?.autoStopOnSilence && !heardSpeech)) {
+          return finish(op, "empty");
+        }
         setStage("transcribing");
         try {
           const result = await client.transcribe(twinId, audio, op.abort.signal);
@@ -118,13 +136,57 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
           setAsrMs(result.asr_ms);
           if (!result.text.trim()) return finish(op, "empty");
           onTranscript(result.text.trim());
-          finish(op, "transcript");
+          finish(op, options?.autoStopOnSilence ? null : "transcript");
         } catch {
           if (!op.abort.signal.aborted) finish(op, "recognition");
         }
       };
       recorder.start();
       op.limit = setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 29_500);
+
+      // Voice Activity Detection: auto-stop recording after user finishes speaking & pauses.
+      if (options?.autoStopOnSilence && typeof AudioContext !== "undefined") {
+        try {
+          const audioCtx = new AudioContext();
+          op.audioCtx = audioCtx;
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          source.connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          const startedAt = Date.now();
+          const silenceTarget = options.silenceMs ?? 1350;
+          let loudFrames = 0;
+          let lastVoiceAt = startedAt;
+          op.vadTimer = setInterval(() => {
+            if (recorder.state !== "recording") return;
+            analyser.getByteTimeDomainData(samples);
+            let sum = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const v = (samples[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / samples.length);
+            const now = Date.now();
+            if (rms > 0.022) {
+              loudFrames += 1;
+              lastVoiceAt = now;
+              if (loudFrames >= 2) heardSpeech = true;
+            } else {
+              loudFrames = 0;
+            }
+            if (heardSpeech && now - lastVoiceAt >= silenceTarget) {
+              recorder.stop();
+            } else if (!heardSpeech && now - startedAt >= 12_000) {
+              recorder.stop();
+            }
+          }, 80);
+        } catch {
+          // If AudioContext fails (e.g. autoplay policy), fall back to manual stop.
+          heardSpeech = true;
+        }
+      }
+
       setStage("recording");
     } catch {
       if (!op.abort.signal.aborted) finish(op, "microphone");

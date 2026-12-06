@@ -62,6 +62,8 @@ export default function ChatWorkspace({
     }
   }, [voiceMode, thread.messages.length]);
 
+  const prevSpeechStage = useRef(speech.stage);
+
   // In full Voice Mode, automatically speak each new Twin reply as soon as streaming finishes.
   useEffect(() => {
     if (!voiceMode || live || !canSpeak) return;
@@ -75,10 +77,27 @@ export default function ChatWorkspace({
     }
   }, [voiceMode, live, canSpeak, thread.messages, speech]);
 
+  // Continuous voice call loop: as soon as Twin finishes speaking (playing -> idle),
+  // automatically re-open the microphone for the next turn (with a short echo guard).
+  useEffect(() => {
+    const prev = prevSpeechStage.current;
+    prevSpeechStage.current = speech.stage;
+    if (!voiceMode || !canRecord || busy || live) return;
+    if (speech.stage === "idle" && (prev === "playing" || prev === "synthesizing")) {
+      const timer = window.setTimeout(() => {
+        if (voiceModeRef.current) {
+          void speech.record({ autoStopOnSilence: true });
+        }
+      }, 450);
+      return () => window.clearTimeout(timer);
+    }
+  }, [voiceMode, canRecord, busy, live, speech]);
+
   const handleMicClick = () => {
     setVoiceHint("");
     if (canRecord) {
-      void speech.record();
+      if (playingVoice) speech.cancel();
+      void speech.record(voiceMode ? { autoStopOnSilence: true } : undefined);
       return;
     }
     if (!window.isSecureContext) {
@@ -94,13 +113,15 @@ export default function ChatWorkspace({
     speech.stage === "permission"
       ? tr("正在请求麦克风权限…", "Requesting microphone…")
       : recording
-        ? tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
+        ? voiceMode
+          ? tr("正在听你说话… 说完停顿 1 秒会自动发送（也可点麦克风立即结束）", "Listening… pause ~1s to auto-send (or click mic)")
+          : tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
         : speech.stage === "transcribing"
           ? tr("正在识别语音…", "Transcribing voice…")
           : speech.stage === "synthesizing"
             ? tr("正在合成语音…", "Synthesizing speech…")
             : speech.stage === "playing"
-              ? tr("正在播报回复…", "Playing voice reply…")
+              ? tr("分身正在说话…（点麦克风可打断）", "Twin is speaking… (click mic to interrupt)")
               : speech.notice || voiceHint;
 
   useEffect(() => {
@@ -182,7 +203,7 @@ export default function ChatWorkspace({
               setVoiceMode(true);
               if (canRecord && !recording && !speechBusy) {
                 setVoiceHint("");
-                void speech.record();
+                void speech.record({ autoStopOnSilence: true });
               } else {
                 setVoiceHint(tr("全语音交流已开启：点击下方麦克风开始说话。", "Voice mode on: click the mic below to speak."));
               }
