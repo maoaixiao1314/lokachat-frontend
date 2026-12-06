@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MicVAD, utils as vadUtils } from "@ricky0123/vad-web";
 import type { twinClient } from "../api/twin";
 import { bi } from "../i18n";
 
@@ -28,11 +29,7 @@ type Operation = {
 
 type CallSession = {
   active: boolean;
-  stream: MediaStream;
-  mimeType: string;
-  audioCtx: AudioContext | null;
-  vadTimer: ReturnType<typeof setInterval> | null;
-  recorder: MediaRecorder | null;
+  vad: MicVAD;
   utteranceAbort: AbortController | null;
   pausedForReply: boolean;
   onUtterance: (text: string) => void;
@@ -59,20 +56,21 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
   const operation = useRef<Operation | undefined>(undefined);
   const callRef = useRef<CallSession | null>(null);
 
+  const resumeCallStandby = useCallback(() => {
+    const sess = callRef.current;
+    if (!sess?.active) return;
+    sess.pausedForReply = false;
+    setCallState("standby");
+    void sess.vad.start().catch(() => undefined);
+  }, []);
+
   const stopCall = useCallback(() => {
     const sess = callRef.current;
     callRef.current = null;
     if (sess) {
       sess.active = false;
-      if (sess.vadTimer) clearInterval(sess.vadTimer);
       sess.utteranceAbort?.abort();
-      if (sess.recorder?.state === "recording") {
-        try { sess.recorder.stop(); } catch { /* ignore */ }
-      }
-      if (sess.audioCtx && sess.audioCtx.state !== "closed") {
-        void sess.audioCtx.close().catch(() => undefined);
-      }
-      sess.stream.getTracks().forEach((track) => track.stop());
+      void sess.vad.destroy().catch(() => undefined);
     }
     release(operation.current);
     operation.current = undefined;
@@ -97,8 +95,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setStage("idle");
     setNotice(null);
     if (callRef.current?.active) {
-      callRef.current.pausedForReply = false;
-      setCallState("standby");
+      resumeCallStandby();
     }
   };
 
@@ -109,17 +106,16 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setStage("idle");
     setNotice(result);
     if (callRef.current?.active) {
-      // Echo-guard pause before returning to standby listening
+      // Brief echo-tail guard before resuming Silero VAD listening
       window.setTimeout(() => {
         if (callRef.current?.active) {
-          callRef.current.pausedForReply = false;
-          setCallState("standby");
+          resumeCallStandby();
         }
       }, 350);
     }
   };
 
-  // Manual push-to-talk / click-to-record (for normal text chat mode)
+  // Manual click-to-record (for normal text chat mode)
   const record = async () => {
     if (stage === "recording") {
       operation.current?.recorder?.stop();
@@ -182,19 +178,15 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
   };
 
   /**
-   * Persistent hands-free Voice Call (like ChatGPT Voice / Gemini Live / Doubao):
-   * - Stays in calm "standby" listening indefinitely until the user explicitly hangs up.
-   * - Only starts MediaRecorder when real speech starts (zero dead-air recording, zero kick-out).
-   * - Auto-sends after a natural ~2.0s pause, pauses VAD while Twin replies, then returns to standby.
+   * Industry-standard neural Voice Activity Detection (Silero VAD v5 via @ricky0123/vad-web):
+   * - Distinguishes real human speech from fans, keyboards, and room noise using an ONNX neural net.
+   * - Stays calmly in standby when silent — never kicks the user out of voice call.
+   * - Prepends 300ms pre-speech padding so the first syllable is never clipped, and hands clean
+   *   16kHz WAV directly to ASR on natural speech end.
    */
   const startCall = async (onUtterance: (text: string) => void) => {
     if (callRef.current?.active) return;
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== "function") {
-      setNotice("unsupported");
-      return;
-    }
-    const mimeType = formats.find((format) => MediaRecorder.isTypeSupported(format));
-    if (!mimeType) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setNotice("unsupported");
       return;
     }
@@ -203,152 +195,65 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setNotice(null);
     setStage("permission");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
-      });
-      const audioCtx = typeof AudioContext !== "undefined" ? new AudioContext() : null;
-      const sess: CallSession = {
-        active: true,
-        stream,
-        mimeType,
-        audioCtx,
-        vadTimer: null,
-        recorder: null,
-        utteranceAbort: null,
-        pausedForReply: false,
-        onUtterance,
-      };
-      callRef.current = sess;
-      setStage("idle");
-      setCallState("standby");
-
-      if (!audioCtx) return;
-      const source = audioCtx.createMediaStreamSource(stream);
-      // Band-pass filter (300Hz - 3000Hz) isolates human voice from fan/AC/desk rumble.
-      const highpass = audioCtx.createBiquadFilter();
-      highpass.type = "highpass";
-      highpass.frequency.value = 300;
-      const lowpass = audioCtx.createBiquadFilter();
-      lowpass.type = "lowpass";
-      lowpass.frequency.value = 3000;
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      source.connect(highpass);
-      highpass.connect(lowpass);
-      lowpass.connect(analyser);
-      const samples = new Uint8Array(analyser.fftSize);
-
-      let noiseFloor = 0.012;
-      let calibTicks = 0;
-      let onsetTicks = 0;
-      let hearing = false;
-      let voicedTicks = 0;
-      let speechStartAt = 0;
-      let lastVoiceAt = 0;
-      let chunks: Blob[] = [];
-
-      const beginUtterance = () => {
-        if (!sess.active || sess.pausedForReply || sess.recorder) return;
-        hearing = true;
-        voicedTicks = 1;
-        speechStartAt = Date.now();
-        lastVoiceAt = speechStartAt;
-        chunks = [];
-        const recorder = new MediaRecorder(sess.stream, { mimeType: sess.mimeType });
-        sess.recorder = recorder;
-        recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
-        recorder.onstop = async () => {
-          const captured = chunks;
-          const totalVoiced = voicedTicks;
-          sess.recorder = null;
-          hearing = false;
-          if (!sess.active) return;
-          // Ignore brief accidental clicks/coughs (< 240ms of voice)
-          if (totalVoiced < 4 || !captured.length) {
-            if (!sess.pausedForReply) setCallState("standby");
-            return;
-          }
-          const audio = new Blob(captured, { type: recorder.mimeType });
-          if (!audio.size) {
-            if (!sess.pausedForReply) setCallState("standby");
-            return;
-          }
+      const vad = await MicVAD.new({
+        model: "v5",
+        baseAssetPath: "/vad/",
+        onnxWASMBasePath: "/vad/",
+        startOnLoad: true,
+        positiveSpeechThreshold: 0.65,
+        negativeSpeechThreshold: 0.4,
+        redemptionMs: 1400,
+        preSpeechPadMs: 300,
+        minSpeechMs: 350,
+        submitUserSpeechOnPause: false,
+        ortConfig: (ort) => {
+          ort.env.wasm.numThreads = 1;
+        },
+        onSpeechRealStart: () => {
+          if (!callRef.current?.active || callRef.current.pausedForReply) return;
+          setCallState("hearing");
+        },
+        onVADMisfire: () => {
+          if (!callRef.current?.active || callRef.current.pausedForReply) return;
+          setCallState("standby");
+        },
+        onSpeechEnd: async (audio: Float32Array) => {
+          const sess = callRef.current;
+          if (!sess?.active || sess.pausedForReply) return;
           sess.pausedForReply = true;
+          await sess.vad.pause().catch(() => undefined);
           setCallState("transcribing");
+          const wav = new Blob([vadUtils.encodeWAV(audio)], { type: "audio/wav" });
           const ctrl = new AbortController();
           sess.utteranceAbort = ctrl;
           try {
-            const result = await client.transcribe(twinId, audio, ctrl.signal);
+            const result = await client.transcribe(twinId, wav, ctrl.signal);
             if (!sess.active || ctrl.signal.aborted) return;
             setAsrMs(result.asr_ms);
             const spoken = result.text.trim();
             if (!spoken) {
-              sess.pausedForReply = false;
-              setCallState("standby");
+              resumeCallStandby();
               return;
             }
             sess.onUtterance(spoken);
           } catch {
             if (sess.active && !ctrl.signal.aborted) {
               setNotice("recognition");
-              sess.pausedForReply = false;
-              setCallState("standby");
+              resumeCallStandby();
             }
           }
-        };
-        recorder.start(200);
-        setCallState("hearing");
+        },
+      });
+
+      callRef.current = {
+        active: true,
+        vad,
+        utteranceAbort: null,
+        pausedForReply: false,
+        onUtterance,
       };
-
-      const endUtterance = () => {
-        if (sess.recorder && sess.recorder.state === "recording") {
-          sess.recorder.stop();
-        }
-      };
-
-      sess.vadTimer = setInterval(() => {
-        if (!sess.active || sess.pausedForReply) return;
-        analyser.getByteTimeDomainData(samples);
-        let sum = 0;
-        for (let i = 0; i < samples.length; i++) {
-          const v = (samples[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / samples.length);
-        const now = Date.now();
-
-        if (calibTicks < 10) {
-          calibTicks += 1;
-          noiseFloor = calibTicks === 1 ? rms : Math.max(noiseFloor * 0.75 + rms * 0.25, rms * 0.6);
-          return;
-        }
-
-        const startThresh = Math.max(0.030, noiseFloor * 3.2);
-        const holdThresh = Math.max(0.018, noiseFloor * 2.0);
-
-        if (!hearing) {
-          if (rms > startThresh) {
-            onsetTicks += 1;
-            if (onsetTicks >= 3) {
-              onsetTicks = 0;
-              beginUtterance();
-            }
-          } else {
-            onsetTicks = 0;
-            noiseFloor = noiseFloor * 0.95 + rms * 0.05;
-          }
-        } else {
-          if (rms > holdThresh) {
-            voicedTicks += 1;
-            lastVoiceAt = now;
-          }
-          const elapsed = now - speechStartAt;
-          const silenceNeeded = elapsed < 2500 ? 2200 : 1800;
-          if (now - lastVoiceAt >= silenceNeeded || elapsed >= 29_000) {
-            endUtterance();
-          }
-        }
-      }, 60);
+      setStage("idle");
+      setCallState("standby");
     } catch {
       setStage("idle");
       setCallState("off");
@@ -356,20 +261,14 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     }
   };
 
-  /** Let the caller finish the current utterance early (e.g. clicking the mic button). */
+  /** Manually finish the current utterance early by pausing VAD with submit enabled. */
   const flushCallUtterance = () => {
     const sess = callRef.current;
-    if (sess?.recorder && sess.recorder.state === "recording") {
-      sess.recorder.stop();
-    }
-  };
-
-  /** Resume standby listening if an utterance did not produce TTS playback. */
-  const resumeCallStandby = () => {
-    if (callRef.current?.active) {
-      callRef.current.pausedForReply = false;
-      setCallState("standby");
-    }
+    if (!sess?.active || sess.pausedForReply) return;
+    sess.vad.setOptions({ submitUserSpeechOnPause: true });
+    void sess.vad.pause().finally(() => {
+      sess.vad.setOptions({ submitUserSpeechOnPause: false });
+    });
   };
 
   const play = async (text: string) => {
@@ -379,6 +278,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     }
     if (callRef.current?.active) {
       callRef.current.pausedForReply = true;
+      void callRef.current.vad.pause().catch(() => undefined);
       setCallState("speaking");
     }
     const op: Operation = { abort: new AbortController() };

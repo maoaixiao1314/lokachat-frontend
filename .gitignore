@@ -5,3 +5,4 @@ dist/
 .DS_Store
 *.sqlite*
 .wrangler/
+public/vad/
