@@ -51,6 +51,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
   const [stage, setStage] = useState<Stage>("idle");
   const [callState, setCallState] = useState<VoiceCallState>("off");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [errorDetail, setErrorDetail] = useState("");
   const [asrMs, setAsrMs] = useState<number | null>(null);
   const [ttsMs, setTtsMs] = useState<number | null>(null);
   const operation = useRef<Operation | undefined>(undefined);
@@ -193,6 +194,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     release(operation.current);
     operation.current = undefined;
     setNotice(null);
+    setErrorDetail("");
     setStage("permission");
     try {
       const vad = await MicVAD.new({
@@ -254,10 +256,16 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
       };
       setStage("idle");
       setCallState("standby");
-    } catch {
+    } catch (err) {
+      console.error("[twin-speech] startCall failed:", err);
       setStage("idle");
       setCallState("off");
-      setNotice("microphone");
+      const name = (err as { name?: string })?.name || "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "NotFoundError") {
+        setNotice("microphone");
+      } else {
+        setErrorDetail(String((err as Error)?.message || err));
+      }
     }
   };
 
@@ -307,7 +315,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     capabilityError,
     stage,
     callState,
-    notice: notice ? noticeText[notice] : "",
+    notice: errorDetail || (notice ? noticeText[notice] : ""),
     asrMs,
     ttsMs,
     record,

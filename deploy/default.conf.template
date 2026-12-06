@@ -52,7 +52,19 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    location ~* \.(js|css|woff2?|png|jpg|jpeg|svg|ico)$ {
+    location ~* \.mjs$ {
+        default_type application/javascript;
+        expires 7d;
+        add_header Cache-Control "public";
+    }
+
+    location ~* \.wasm$ {
+        default_type application/wasm;
+        expires 7d;
+        add_header Cache-Control "public";
+    }
+
+    location ~* \.(js|css|woff2?|png|jpg|jpeg|svg|ico|onnx)$ {
         expires 7d;
         add_header Cache-Control "public";
     }
