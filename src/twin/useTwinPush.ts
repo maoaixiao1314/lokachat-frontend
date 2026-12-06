@@ -180,12 +180,14 @@ export function useTwinPush(
       if (!keyRes.ok) throw new Error("Failed to fetch VAPID public key");
       const { public_key } = (await keyRes.json()) as { public_key: string };
       let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(public_key),
-        });
+      if (sub) {
+        // Re-subscribe cleanly so the subscription matches the current server VAPID key.
+        await sub.unsubscribe().catch(() => undefined);
       }
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
       const json = sub.toJSON();
       const headers = await authHeaders();
       const saveRes = await fetch(`/api/twin/v1/twins/${encodeURIComponent(twinId)}/push/subscribe`, {
@@ -197,9 +199,9 @@ export function useTwinPush(
           device_label: navigator.userAgent.slice(0, 48),
         }),
       });
-      if (!saveRes.ok) throw new Error("Could not register push subscription");
+      if (!saveRes.ok) throw new Error(`Subscribe failed (HTTP ${saveRes.status})`);
       setSubscribed(true);
-      setNotice("Offline push active");
+      setNotice("Offline push enabled · Service Worker subscribed");
     } catch (err) {
       setNotice(String((err as Error)?.message || err));
     } finally {
@@ -226,7 +228,20 @@ export function useTwinPush(
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setNotice("Test push sent");
+      const data = (await res.json()) as {
+        event?: TwinPushEvent;
+        ws_sent?: number;
+        push_sent?: number;
+        subscriptions?: number;
+        push_errors?: string[];
+      };
+      if (data.event) {
+        setLatestEvent(data.event);
+      }
+      const wsCount = data.ws_sent ?? 0;
+      const pushCount = data.push_sent ?? 0;
+      const errNote = data.push_errors?.length ? ` (${data.push_errors[0]})` : "";
+      setNotice(`Delivered: ${wsCount} live WS · ${pushCount} offline Web Push${errNote}`);
     } catch (err) {
       setNotice(String((err as Error)?.message || err));
     } finally {

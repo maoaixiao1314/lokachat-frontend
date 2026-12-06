@@ -39,8 +39,40 @@ export default function ChatWorkspace({
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript));
     inputRef.current?.focus();
   });
+  const [voiceHint, setVoiceHint] = useState("");
   const recording = speech.stage === "recording";
+  const speechBusy = speech.stage === "permission" || speech.stage === "transcribing";
+  const playingVoice = speech.stage === "playing" || speech.stage === "synthesizing";
   const canRecord = Boolean(speech.capabilities?.transcribe && window.isSecureContext);
+  const canSpeak = Boolean(speech.capabilities?.speak);
+
+  const handleMicClick = () => {
+    setVoiceHint("");
+    if (canRecord) {
+      void speech.record();
+      return;
+    }
+    if (!window.isSecureContext) {
+      setVoiceHint(tr("当前是 HTTP 地址，请通过 HTTPS 或 localhost 打开才能使用麦克风。", "Microphone requires HTTPS or localhost."));
+    } else if (!speech.capabilities) {
+      setVoiceHint(tr("正在检测服务器语音服务状态…", "Checking server speech service…"));
+    } else {
+      setVoiceHint(tr("后端尚未开启语音模块（需用 LOKA_TWIN_SPEECH_BUILD=1 重建 twin 容器）。", "Server speech module is off (rebuild twin with LOKA_TWIN_SPEECH_BUILD=1)."));
+    }
+  };
+
+  const speechStatusLine =
+    speech.stage === "permission"
+      ? tr("正在请求麦克风权限…", "Requesting microphone…")
+      : recording
+        ? tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
+        : speech.stage === "transcribing"
+          ? tr("正在识别语音…", "Transcribing voice…")
+          : speech.stage === "synthesizing"
+            ? tr("正在合成语音…", "Synthesizing speech…")
+            : speech.stage === "playing"
+              ? tr("正在播报回复…", "Playing voice reply…")
+              : speech.notice || voiceHint;
 
   useEffect(() => {
     const el = streamRef.current;
@@ -125,23 +157,40 @@ export default function ChatWorkspace({
           return (
             <div key={idx} className={`tv2-msg${isMine ? " mine" : ""}`}>
               <div className="tv2-bubble">{m.text}</div>
-              {showRecall && (
-                <button
-                  type="button"
-                  className="tv2-recall-link"
-                  onClick={() => onInspectRecall(recallIds)}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="8" />
-                    <path d="M8.5 11.5h.1M12 15h.1M15 9.5h.1" />
-                  </svg>
-                  <span>
-                    {tr(
-                      `参考了 ${recallIds.length} 条记忆 · 在 3D 识海查看`,
-                      `Drawn from ${recallIds.length} memories · View in 3D`,
-                    )}
-                  </span>
-                </button>
+              {(!isMine && !live && idx === lastTwinIdx && (showRecall || canSpeak)) && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  {showRecall && (
+                    <button
+                      type="button"
+                      className="tv2-recall-link"
+                      onClick={() => onInspectRecall(recallIds)}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="8" />
+                        <path d="M8.5 11.5h.1M12 15h.1M15 9.5h.1" />
+                      </svg>
+                      <span>
+                        {tr(
+                          `参考了 ${recallIds.length} 条记忆 · 在 3D 识海查看`,
+                          `Drawn from ${recallIds.length} memories · View in 3D`,
+                        )}
+                      </span>
+                    </button>
+                  )}
+                  {canSpeak && (
+                    <button
+                      type="button"
+                      className="tv2-recall-link"
+                      onClick={() => (playingVoice ? speech.cancel() : void speech.play(m.text))}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                      </svg>
+                      <span>{playingVoice ? tr("停止播报", "Stop audio") : tr("语音播报", "Listen")}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           );
@@ -160,6 +209,9 @@ export default function ChatWorkspace({
           </>
         )}
         {error && <p className="t-err" style={{ textAlign: "center" }}>{error}</p>}
+        {speechStatusLine && (
+          <p className="t-muted" style={{ textAlign: "center", fontSize: 12.5 }}>{speechStatusLine}</p>
+        )}
       </div>
 
       <form className="tv2-composer" onSubmit={submit}>
@@ -181,26 +233,32 @@ export default function ChatWorkspace({
           placeholder={tr("和分身说点什么…", "Write a message…")}
           disabled={busy}
         />
-        {canRecord && (
-          <button
-            type="button"
-            className={`tv2-circle-btn${recording ? " rec" : ""}`}
-            title={recording ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
-            aria-label={recording ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
-            onClick={() => void speech.record()}
-          >
-            {recording ? (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="2.5" />
-              </svg>
-            ) : (
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-              </svg>
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          className={`tv2-circle-btn${recording ? " rec" : ""}`}
+          style={!canRecord ? { opacity: 0.5 } : undefined}
+          disabled={speechBusy}
+          title={
+            recording
+              ? tr("停止录音", "Stop recording")
+              : canRecord
+                ? tr("语音输入", "Voice input")
+                : tr("点击查看语音服务状态", "Voice input (click for status)")
+          }
+          aria-label={recording ? tr("停止录音", "Stop recording") : tr("语音输入", "Voice input")}
+          onClick={handleMicClick}
+        >
+          {recording ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2.5" />
+            </svg>
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          )}
+        </button>
         <button
           type="submit"
           className="tv2-circle-btn send"

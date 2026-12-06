@@ -1330,6 +1330,13 @@ export default function AppsWorkspace({
           </div>
         </div>
 
+        {/* Push status feedback banner */}
+        {push?.notice && (
+          <div className="tv2-quote-box" role="status" style={{ padding: "8px 13px", fontSize: 12.5 }}>
+            {push.notice}
+          </div>
+        )}
+
         {/* Category Filter & Global Pending Summary */}
         <div className="tv2-hub-toolbar">
           <div className="tv2-filter-row" role="tablist" aria-label={tr("按类型筛选", "Filter by kind")}>
