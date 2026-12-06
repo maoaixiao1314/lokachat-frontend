@@ -55,12 +55,16 @@ export default function ChatWorkspace({
   const canRecord = Boolean(speech.capabilities?.transcribe && window.isSecureContext);
   const canSpeak = Boolean(speech.capabilities?.speak);
 
-  // In full Voice Mode, automatically speak each new Twin reply as soon as it arrives.
+  // Sync spoken pointer when Voice Mode is turned off so old messages aren't replayed on enable.
   useEffect(() => {
-    if (!voiceMode || live || !canSpeak) {
+    if (!voiceMode) {
       lastSpokenMsgIdx.current = thread.messages.length - 1;
-      return;
     }
+  }, [voiceMode, thread.messages.length]);
+
+  // In full Voice Mode, automatically speak each new Twin reply as soon as streaming finishes.
+  useEffect(() => {
+    if (!voiceMode || live || !canSpeak) return;
     const lastIdx = thread.messages.length - 1;
     if (lastIdx > lastSpokenMsgIdx.current) {
       lastSpokenMsgIdx.current = lastIdx;
