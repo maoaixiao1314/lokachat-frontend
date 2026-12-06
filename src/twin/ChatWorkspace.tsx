@@ -25,7 +25,7 @@ export default function ChatWorkspace({
   busy: boolean;
   live: { said: string; reply: string; typing: boolean } | null;
   error: string;
-  onSay: (text: string) => void;
+  onSay: (text: string, opts?: { onReplyReady?: (reply: string) => void }) => void;
   onOpenSettings: () => void;
   onInspectRecall: (nodeIds: string[]) => void;
 }) {
@@ -38,11 +38,25 @@ export default function ChatWorkspace({
   const voiceModeRef = useRef(false);
   voiceModeRef.current = voiceMode;
   const lastSpokenMsgIdx = useRef<number>(thread.messages.length - 1);
+  const spokenReplyRef = useRef<string>("");
+  const playRef = useRef<((text: string) => Promise<void>) | null>(null);
+  const canSpeakRef = useRef(false);
+
+  const sendWithVoiceSync = (text: string) => {
+    onSay(text, {
+      onReplyReady: (reply) => {
+        if (voiceModeRef.current && canSpeakRef.current && reply.trim() && playRef.current) {
+          spokenReplyRef.current = reply.trim();
+          void playRef.current(reply.trim());
+        }
+      },
+    });
+  };
 
   const speech = useTwinSpeech(client, twinId, (transcript) => {
     if (voiceModeRef.current && transcript.trim() && !busy) {
       setDraft("");
-      onSay(transcript.trim());
+      sendWithVoiceSync(transcript.trim());
       return;
     }
     setDraft((prev) => (prev.trim() ? `${prev.trimEnd()} ${transcript}` : transcript));
@@ -54,6 +68,8 @@ export default function ChatWorkspace({
   const playingVoice = speech.stage === "playing" || speech.stage === "synthesizing";
   const canRecord = Boolean(speech.capabilities?.transcribe && window.isSecureContext);
   const canSpeak = Boolean(speech.capabilities?.speak);
+  playRef.current = speech.play;
+  canSpeakRef.current = canSpeak;
 
   // Sync spoken pointer when Voice Mode is turned off so old messages aren't replayed on enable.
   useEffect(() => {
@@ -64,15 +80,20 @@ export default function ChatWorkspace({
 
   const prevSpeechStage = useRef(speech.stage);
 
-  // In full Voice Mode, automatically speak each new Twin reply as soon as streaming finishes.
+  // Fallback: if a new Twin reply arrives without going through onReplyReady, still speak it.
   useEffect(() => {
     if (!voiceMode || live || !canSpeak) return;
     const lastIdx = thread.messages.length - 1;
     if (lastIdx > lastSpokenMsgIdx.current) {
       lastSpokenMsgIdx.current = lastIdx;
       const lastMsg = thread.messages[lastIdx];
-      if (lastMsg && lastMsg.kind !== "said_by_user" && lastMsg.text.trim()) {
-        void speech.play(lastMsg.text);
+      const msgText = lastMsg?.text?.trim() || "";
+      if (msgText && msgText === spokenReplyRef.current) {
+        spokenReplyRef.current = "";
+        return;
+      }
+      if (lastMsg && lastMsg.kind !== "said_by_user" && msgText) {
+        void speech.play(msgText);
       }
     }
   }, [voiceMode, live, canSpeak, thread.messages, speech]);
@@ -157,7 +178,7 @@ export default function ChatWorkspace({
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
-    onSay(text);
+    sendWithVoiceSync(text);
   };
 
   const statusText =

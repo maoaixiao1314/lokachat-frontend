@@ -268,7 +268,7 @@ export default function TwinScreen() {
    * with it -- the rhythm a voice will give it once there is one. Only then is the thread
    * reloaded from the ledger, which by now holds exactly what was shown.
    */
-  const say = async (typed: string) => {
+  const say = async (typed: string, opts?: { onReplyReady?: (reply: string) => void }) => {
     if (!twinId || busy) return;
     // Asked what to look up, they may type just the topic; make it the request it is.
     const isResearchRequest = /查|搜|学|研究|了解|look up|research|search for|find out about/i.test(typed);
@@ -285,6 +285,10 @@ export default function TwinScreen() {
       const res = await client.tell(twinId, text);
       setReplyMs(Math.round(performance.now() - started));
       const full = (res.bubbles?.length ? res.bubbles : [res.reply]).filter(Boolean).join("\n");
+      // Fire parallel TTS immediately in Voice Mode so voice & text stream together.
+      if (opts?.onReplyReady && full) {
+        opts.onReplyReady(full);
+      }
       if (res.job) {
         const next = await client.jobs(twinId).catch(() => null);
         if (next) setJobs(next.jobs);
@@ -300,7 +304,9 @@ export default function TwinScreen() {
       }
       setMode("speak");
       // A beat per character, faster for long replies so nothing takes more than ~7s.
-      const step = Math.max(18, Math.min(60, 7000 / Math.max(1, full.length)));
+      const step = opts?.onReplyReady
+        ? Math.max(40, Math.min(85, 6500 / Math.max(1, full.length)))
+        : Math.max(18, Math.min(60, 7000 / Math.max(1, full.length)));
       for (let i = 1; i <= full.length; i++) {
         const ch = full[i - 1];
         setLive({ said: text, reply: full.slice(0, i), typing: true });
