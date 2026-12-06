@@ -29,6 +29,8 @@ type Operation = {
 type RecordOptions = {
   autoStopOnSilence?: boolean;
   silenceMs?: number;
+  idleTimeoutMs?: number;
+  onIdleTimeout?: () => void;
 };
 
 function release(op?: Operation) {
@@ -103,6 +105,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setNotice(null);
     setAsrMs(null);
     let heardSpeech = !options?.autoStopOnSilence;
+    let timedOutIdle = false;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -126,6 +129,11 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
         clearTimeout(op.limit);
         if (op.abort.signal.aborted) return;
         const audio = new Blob(chunks, { type: recorder.mimeType });
+        if (timedOutIdle) {
+          finish(op, null);
+          options?.onIdleTimeout?.();
+          return;
+        }
         if (!audio.size || (options?.autoStopOnSilence && !heardSpeech)) {
           return finish(op, "empty");
         }
@@ -144,7 +152,10 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
       recorder.start();
       op.limit = setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 29_500);
 
-      // Voice Activity Detection: auto-stop recording after user finishes speaking & pauses.
+      // Adaptive Voice Activity Detection:
+      // 1) Calibrates ambient noise floor during the first 400ms so soft speech isn't cut off.
+      // 2) Uses a natural pause window (~2.0-2.4s) so thinking pauses mid-sentence aren't interrupted.
+      // 3) Auto-sleeps after idleTimeoutMs (default 8s) of no speech and notifies caller to close mic.
       if (options?.autoStopOnSilence && typeof AudioContext !== "undefined") {
         try {
           const audioCtx = new AudioContext();
@@ -155,8 +166,12 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
           source.connect(analyser);
           const samples = new Uint8Array(analyser.fftSize);
           const startedAt = Date.now();
-          const silenceTarget = options.silenceMs ?? 1350;
+          const baseSilenceMs = options.silenceMs ?? 2100;
+          const idleTimeoutMs = options.idleTimeoutMs ?? 8000;
+          let noiseFloor = 0.008;
+          let calibrationTicks = 0;
           let loudFrames = 0;
+          let firstVoiceAt = 0;
           let lastVoiceAt = startedAt;
           op.vadTimer = setInterval(() => {
             if (recorder.state !== "recording") return;
@@ -168,21 +183,45 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
             }
             const rms = Math.sqrt(sum / samples.length);
             const now = Date.now();
-            if (rms > 0.022) {
+
+            // Calibrate ambient noise floor over the first ~400ms (5 ticks)
+            if (calibrationTicks < 5) {
+              calibrationTicks += 1;
+              noiseFloor = calibrationTicks === 1 ? rms : noiseFloor * 0.7 + rms * 0.3;
+              return;
+            }
+
+            const startThresh = Math.max(0.014, Math.min(0.045, noiseFloor * 2.5));
+            const holdThresh = Math.max(0.010, startThresh * 0.72);
+            const activeThresh = heardSpeech ? holdThresh : startThresh;
+
+            if (rms > activeThresh) {
               loudFrames += 1;
               lastVoiceAt = now;
-              if (loudFrames >= 2) heardSpeech = true;
+              if (!heardSpeech && loudFrames >= 2) {
+                heardSpeech = true;
+                firstVoiceAt = now;
+              }
             } else {
               loudFrames = 0;
+              if (!heardSpeech) {
+                noiseFloor = noiseFloor * 0.96 + rms * 0.04;
+              }
             }
-            if (heardSpeech && now - lastVoiceAt >= silenceTarget) {
-              recorder.stop();
-            } else if (!heardSpeech && now - startedAt >= 12_000) {
+
+            if (heardSpeech) {
+              // Give slightly more breathing room early in a sentence so thinking pauses aren't cut off.
+              const spokenDuration = now - firstVoiceAt;
+              const requiredSilence = spokenDuration < 2500 ? Math.max(baseSilenceMs, 2400) : baseSilenceMs;
+              if (now - lastVoiceAt >= requiredSilence) {
+                recorder.stop();
+              }
+            } else if (now - startedAt >= idleTimeoutMs) {
+              timedOutIdle = true;
               recorder.stop();
             }
           }, 80);
         } catch {
-          // If AudioContext fails (e.g. autoplay policy), fall back to manual stop.
           heardSpeech = true;
         }
       }

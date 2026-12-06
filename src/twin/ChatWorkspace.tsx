@@ -98,6 +98,18 @@ export default function ChatWorkspace({
     }
   }, [voiceMode, live, canSpeak, thread.messages, speech]);
 
+  const startVoiceListen = () => {
+    void speech.record({
+      autoStopOnSilence: true,
+      silenceMs: 2100,
+      idleTimeoutMs: 8000,
+      onIdleTimeout: () => {
+        setVoiceMode(false);
+        setVoiceHint(tr("暂未检测到说话，已自动关闭语音通话（想聊时再点即可）。", "No speech detected — voice mode paused automatically."));
+      },
+    });
+  };
+
   // Continuous voice call loop: as soon as Twin finishes speaking (playing -> idle),
   // automatically re-open the microphone for the next turn (with a short echo guard).
   useEffect(() => {
@@ -107,7 +119,7 @@ export default function ChatWorkspace({
     if (speech.stage === "idle" && (prev === "playing" || prev === "synthesizing")) {
       const timer = window.setTimeout(() => {
         if (voiceModeRef.current) {
-          void speech.record({ autoStopOnSilence: true });
+          startVoiceListen();
         }
       }, 450);
       return () => window.clearTimeout(timer);
@@ -118,7 +130,11 @@ export default function ChatWorkspace({
     setVoiceHint("");
     if (canRecord) {
       if (playingVoice) speech.cancel();
-      void speech.record(voiceMode ? { autoStopOnSilence: true } : undefined);
+      if (voiceMode) {
+        startVoiceListen();
+      } else {
+        void speech.record();
+      }
       return;
     }
     if (!window.isSecureContext) {
@@ -135,7 +151,7 @@ export default function ChatWorkspace({
       ? tr("正在请求麦克风权限…", "Requesting microphone…")
       : recording
         ? voiceMode
-          ? tr("正在听你说话… 说完停顿 1 秒会自动发送（也可点麦克风立即结束）", "Listening… pause ~1s to auto-send (or click mic)")
+          ? tr("正在听你说话… 说完停顿约 2 秒自动发送（也可点麦克风提前发送）", "Listening… pause ~2s to auto-send (or click mic)")
           : tr("正在录音，再点一次结束并识别…", "Recording… click mic again to stop")
         : speech.stage === "transcribing"
           ? tr("正在识别语音…", "Transcribing voice…")
@@ -224,7 +240,7 @@ export default function ChatWorkspace({
               setVoiceMode(true);
               if (canRecord && !recording && !speechBusy) {
                 setVoiceHint("");
-                void speech.record({ autoStopOnSilence: true });
+                startVoiceListen();
               } else {
                 setVoiceHint(tr("全语音交流已开启：点击下方麦克风开始说话。", "Voice mode on: click the mic below to speak."));
               }
