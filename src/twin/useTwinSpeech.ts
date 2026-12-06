@@ -204,7 +204,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
     setStage("permission");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
       });
       const audioCtx = typeof AudioContext !== "undefined" ? new AudioContext() : null;
       const sess: CallSession = {
@@ -224,13 +224,23 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
 
       if (!audioCtx) return;
       const source = audioCtx.createMediaStreamSource(stream);
+      // Band-pass filter (300Hz - 3000Hz) isolates human voice from fan/AC/desk rumble.
+      const highpass = audioCtx.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = 300;
+      const lowpass = audioCtx.createBiquadFilter();
+      lowpass.type = "lowpass";
+      lowpass.frequency.value = 3000;
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
-      source.connect(analyser);
+      source.connect(highpass);
+      highpass.connect(lowpass);
+      lowpass.connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
 
-      let noiseFloor = 0.008;
+      let noiseFloor = 0.012;
       let calibTicks = 0;
+      let onsetTicks = 0;
       let hearing = false;
       let voicedTicks = 0;
       let speechStartAt = 0;
@@ -307,20 +317,25 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
         const rms = Math.sqrt(sum / samples.length);
         const now = Date.now();
 
-        if (calibTicks < 5) {
+        if (calibTicks < 10) {
           calibTicks += 1;
-          noiseFloor = calibTicks === 1 ? rms : noiseFloor * 0.7 + rms * 0.3;
+          noiseFloor = calibTicks === 1 ? rms : Math.max(noiseFloor * 0.75 + rms * 0.25, rms * 0.6);
           return;
         }
 
-        const startThresh = Math.max(0.015, Math.min(0.048, noiseFloor * 2.6));
-        const holdThresh = Math.max(0.010, startThresh * 0.68);
+        const startThresh = Math.max(0.030, noiseFloor * 3.2);
+        const holdThresh = Math.max(0.018, noiseFloor * 2.0);
 
         if (!hearing) {
           if (rms > startThresh) {
-            beginUtterance();
+            onsetTicks += 1;
+            if (onsetTicks >= 3) {
+              onsetTicks = 0;
+              beginUtterance();
+            }
           } else {
-            noiseFloor = noiseFloor * 0.97 + rms * 0.03;
+            onsetTicks = 0;
+            noiseFloor = noiseFloor * 0.95 + rms * 0.05;
           }
         } else {
           if (rms > holdThresh) {
@@ -328,7 +343,7 @@ export function useTwinSpeech(client: Client, twinId: string, onTranscript: (tex
             lastVoiceAt = now;
           }
           const elapsed = now - speechStartAt;
-          const silenceNeeded = elapsed < 2500 ? 2200 : 1900;
+          const silenceNeeded = elapsed < 2500 ? 2200 : 1800;
           if (now - lastVoiceAt >= silenceNeeded || elapsed >= 29_000) {
             endUtterance();
           }
