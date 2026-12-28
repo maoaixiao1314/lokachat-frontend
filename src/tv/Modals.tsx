@@ -80,6 +80,8 @@ interface StudioModalsProps {
   activeRoomId: string;
   twinName: string;
   userEmail?: string;
+  userPhone?: string;
+  phoneVerified?: boolean;
   accountId?: string;
   walletAddress?: string;
   identityMode?: 'platform' | 'privy' | 'standalone';
@@ -204,6 +206,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   activeRoomId,
   twinName,
   userEmail,
+  userPhone,
+  phoneVerified,
   accountId,
   walletAddress,
   identityMode,
@@ -1533,6 +1537,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         <span>Registered Email</span>
                         <strong>{userEmail || 'Not set'}</strong>
                       </div>
+                      <div className="tv-kv-row">
+                        <span>Mobile Phone</span>
+                        <div className="tv-kv-copy-wrap">
+                          <strong>{userPhone || 'Not verified'}</strong>
+                          {phoneVerified && (
+                            <span className="tv-sms-verified-tag">SMS Verified</span>
+                          )}
+                        </div>
+                      </div>
                       {walletAddress && (
                         <div className="tv-kv-row">
                           <span>Embedded Wallet</span>
@@ -1613,7 +1626,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   {onSignOutSetup && (
                     <div className="tv-sources-footer">
                       <span className="tv-caption">
-                        Switch email account or re-run the 2-step Twin setup.
+                        Sign out to switch accounts or start fresh Email + SMS registration.
                       </span>
                       <button
                         type="button"
@@ -1624,7 +1637,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         }}
                       >
                         <IconLogOut size={12} />
-                        <span>Sign Out / Switch Account</span>
+                        <span>Sign Out / Register New Account</span>
                       </button>
                     </div>
                   )}

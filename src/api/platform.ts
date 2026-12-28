@@ -258,6 +258,16 @@ export interface CallStreamHandlers {
   onConnectionChange?: (connected: boolean) => void;
 }
 
+export interface AuthAccount {
+  account_id: string;
+  email: string;
+  name?: string;
+  twin_name?: string;
+  phone?: string;
+  phone_verified?: boolean;
+  phone_verified_at?: string;
+}
+
 export interface AuthSendCodeResult {
   ok: boolean;
   email: string;
@@ -269,14 +279,31 @@ export interface AuthSendCodeResult {
   error?: string;
 }
 
+export interface SmsAuthSendResult {
+  ok: boolean;
+  email: string;
+  phone: string;
+  maskedPhone?: string;
+  provider?: string;
+  devCode?: string;
+  deliveryStatus?: 'sent' | 'dev_fallback' | string;
+  expiresInSec?: number;
+  fromBackend: boolean;
+  error?: string;
+}
+
 export interface AuthVerifyResult {
   ok: boolean;
   accountId: string;
   email: string;
+  phone?: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: string;
   username?: string;
   twinName?: string;
   twinId?: string;
   sessionToken?: string;
+  account?: AuthAccount;
   fromBackend: boolean;
   error?: string;
 }
@@ -1940,6 +1967,210 @@ export async function verifyAuthCode(
       ok: false,
       accountId: '',
       email: cleanEmail,
+      fromBackend: false,
+      error: 'Backend unreachable — start loka-platform on :8000',
+    };
+  }
+}
+
+export async function sendSmsAuthCode(
+  email: string,
+  phone: string,
+  countryCode = '+1',
+): Promise<SmsAuthSendResult> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = phone.trim();
+  const cleanCc = countryCode.trim() || '+1';
+  if (lastBackendReachable === false) {
+    return {
+      ok: false,
+      email: cleanEmail,
+      phone: cleanPhone,
+      fromBackend: false,
+      error: 'Backend server unreachable',
+    };
+  }
+  try {
+    const { ok, status, data } = await fetchJsonRaw(
+      '/api/v1/auth/send-sms-code',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          phone: cleanPhone,
+          country_code: cleanCc,
+        }),
+      },
+      7000,
+    );
+    if (status === 404 || status === 502 || status === 504) {
+      if (status === 502 || status === 504) lastBackendReachable = false;
+      return {
+        ok: false,
+        email: cleanEmail,
+        phone: cleanPhone,
+        fromBackend: false,
+        error: `SMS endpoint unavailable (HTTP ${status})`,
+      };
+    }
+    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    if (!ok) {
+      return {
+        ok: false,
+        email: cleanEmail,
+        phone: cleanPhone,
+        fromBackend: true,
+        error:
+          typeof obj.detail === 'string'
+            ? obj.detail
+            : typeof obj.message === 'string'
+              ? obj.message
+              : `SMS verification request failed (HTTP ${status})`,
+      };
+    }
+    lastBackendReachable = true;
+    return {
+      ok: true,
+      email: String(obj.email || cleanEmail),
+      phone: String(obj.phone || cleanPhone),
+      maskedPhone: typeof obj.masked_phone === 'string' ? obj.masked_phone : undefined,
+      provider:
+        typeof obj.sms_provider === 'string'
+          ? obj.sms_provider
+          : typeof obj.provider === 'string'
+            ? obj.provider
+            : undefined,
+      devCode: typeof obj.dev_code === 'string' ? obj.dev_code : undefined,
+      deliveryStatus: typeof obj.delivery_status === 'string' ? obj.delivery_status : 'dev_fallback',
+      expiresInSec: typeof obj.expires_in_sec === 'number' ? obj.expires_in_sec : 600,
+      fromBackend: true,
+    };
+  } catch {
+    return {
+      ok: false,
+      email: cleanEmail,
+      phone: cleanPhone,
+      fromBackend: false,
+      error: 'Backend unreachable — start loka-platform on :8000',
+    };
+  }
+}
+
+export async function verifySmsAuthCode(
+  email: string,
+  phone: string,
+  code: string,
+  countryCode = '+1',
+  nostrPubkey = '',
+): Promise<AuthVerifyResult> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = phone.trim();
+  const cleanCode = code.trim();
+  const cleanCc = countryCode.trim() || '+1';
+  if (lastBackendReachable === false) {
+    return {
+      ok: false,
+      accountId: '',
+      email: cleanEmail,
+      phone: cleanPhone,
+      fromBackend: false,
+      error: 'Backend server unreachable',
+    };
+  }
+  try {
+    const { ok, status, data } = await fetchJsonRaw(
+      '/api/v1/auth/verify-sms-code',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          phone: cleanPhone,
+          country_code: cleanCc,
+          code: cleanCode,
+          nostr_pubkey: nostrPubkey,
+        }),
+      },
+      7000,
+    );
+    if (status === 404 || status === 502 || status === 504) {
+      if (status === 502 || status === 504) lastBackendReachable = false;
+      return {
+        ok: false,
+        accountId: '',
+        email: cleanEmail,
+        phone: cleanPhone,
+        fromBackend: false,
+        error: `SMS verification endpoint unavailable (HTTP ${status})`,
+      };
+    }
+    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    if (!ok) {
+      return {
+        ok: false,
+        accountId: '',
+        email: cleanEmail,
+        phone: cleanPhone,
+        fromBackend: true,
+        error:
+          typeof obj.detail === 'string'
+            ? obj.detail
+            : typeof obj.message === 'string'
+              ? obj.message
+              : `SMS verification failed (HTTP ${status})`,
+      };
+    }
+    lastBackendReachable = true;
+    const userObj = (obj.user && typeof obj.user === 'object'
+      ? obj.user
+      : obj.account && typeof obj.account === 'object'
+        ? obj.account
+        : obj) as Record<string, unknown>;
+    const accountId = String(userObj.account_id || userObj.user_id || obj.account_id || '');
+    const sessionToken =
+      typeof obj.token === 'string'
+        ? obj.token
+        : typeof obj.access_token === 'string'
+          ? obj.access_token
+          : undefined;
+    const resolvedPhone = String(userObj.phone || obj.phone || cleanPhone);
+    const phoneVerifiedAt =
+      typeof userObj.phone_verified_at === 'string'
+        ? userObj.phone_verified_at
+        : typeof obj.phone_verified_at === 'string'
+          ? obj.phone_verified_at
+          : new Date().toISOString();
+
+    return {
+      ok: true,
+      accountId,
+      email: String(userObj.email || cleanEmail),
+      phone: resolvedPhone,
+      phoneVerified: userObj.phone_verified !== false,
+      phoneVerifiedAt,
+      username: typeof userObj.name === 'string' ? userObj.name : cleanEmail.split('@')[0],
+      twinName:
+        typeof userObj.twin_name === 'string' && userObj.twin_name.trim()
+          ? userObj.twin_name.trim()
+          : undefined,
+      twinId: accountId ? `twin_${accountId}` : undefined,
+      sessionToken,
+      account: {
+        account_id: accountId,
+        email: String(userObj.email || cleanEmail),
+        name: typeof userObj.name === 'string' ? userObj.name : cleanEmail.split('@')[0],
+        twin_name: typeof userObj.twin_name === 'string' ? userObj.twin_name : undefined,
+        phone: resolvedPhone,
+        phone_verified: userObj.phone_verified !== false,
+        phone_verified_at: phoneVerifiedAt,
+      },
+      fromBackend: true,
+    };
+  } catch {
+    return {
+      ok: false,
+      accountId: '',
+      email: cleanEmail,
+      phone: cleanPhone,
       fromBackend: false,
       error: 'Backend unreachable — start loka-platform on :8000',
     };

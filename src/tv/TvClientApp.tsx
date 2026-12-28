@@ -2810,9 +2810,11 @@ export const TvClientApp: React.FC = () => {
           setTwinName(profile.name);
           setByokConfig(readByokConfig());
           showToast(
-            profile.identityMode === 'standalone'
-              ? `${profile.name} ready in On-Device Vault — welcome to LokaChat`
-              : `${profile.name} persisted to SQLite — welcome to LokaChat`,
+            profile.phoneVerified
+              ? `${profile.name} ready · Email & SMS verified — welcome to LokaChat 2.0`
+              : profile.identityMode === 'standalone'
+                ? `${profile.name} ready in On-Device Vault — welcome to LokaChat`
+                : `${profile.name} persisted to SQLite — welcome to LokaChat`,
           );
         }}
       />
@@ -6007,6 +6009,8 @@ export const TvClientApp: React.FC = () => {
         activeRoomId={activeRoomId}
         twinName={twinName}
         userEmail={journeyProfile.email}
+        userPhone={journeyProfile.phone}
+        phoneVerified={journeyProfile.phoneVerified}
         accountId={journeyProfile.accountId}
         walletAddress={journeyProfile.walletAddress || privy.privyWalletAddress || undefined}
         identityMode={journeyProfile.identityMode}
