@@ -5,33 +5,29 @@ import {
   saveAccountUsername,
   syncPrivyIdentityToPlatform,
 } from '../api/accountBridge';
-import { DIRECT_PROVIDER_PRESETS } from '../api/directLlm';
 import {
   checkHealth,
-  readByokConfig,
   readServerUrl,
   sendSmsAuthCode,
   updateAuthTwin,
   verifySmsAuthCode,
-  writeByokConfig,
-  writeServerUrl,
 } from '../api/platform';
+import { resolveStandalonePortraitUrl } from '../api/standalonePeople';
 import { nostrClient } from '../nostr/nostrClient';
+import { FEATURED_FOUNDERS } from './ideasData';
 import {
   IconArrowRight,
   IconCheck,
   IconLock,
   IconMail,
   IconPhone,
-  IconRefresh,
   IconShield,
-  IconSpark,
   LokaBrandMark,
 } from './Icons';
-import { ParticleOrb } from './ParticleOrb';
 import { usePrivyBridge } from './PrivyStudioBridge';
 
 export const JOURNEY_STORAGE_KEY = 'loka.web.journey.v1';
+export const INITIAL_IDEA_STORAGE_KEY = 'loka.web.initial_idea.v1';
 
 export interface LokaJourneyProfile {
   accountId: string;
@@ -51,6 +47,13 @@ export interface LokaJourneyProfile {
 }
 
 const TWIN_SUGGESTIONS = ['Nora', 'Atlas', 'Sora', 'Lyra'] as const;
+
+const INITIAL_GOAL_OPTIONS = [
+  { id: 'cashflow-saas-listing', label: 'Cash-Flow SaaS Founders' },
+  { id: 'seed-ai-infra-round', label: 'AI Seed Investors' },
+  { id: 'founding-cto-voice-ai', label: 'Founding CTOs' },
+  { id: 'enterprise-ciso-agent-auth', label: 'Enterprise Buyers' },
+] as const;
 
 const COUNTRY_CODES = [
   { code: '+1', label: '+1 US/CA', placeholder: '415 555 0199' },
@@ -195,7 +198,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
     return '';
   });
-  const [countryCode, setCountryCode] = useState<string>('+86');
+  const [countryCode, setCountryCode] = useState<string>('+1');
   const [phoneInput, setPhoneInput] = useState<string>('');
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState('');
@@ -219,14 +222,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [backendOnline, setBackendOnline] = useState<boolean | null>(() =>
     isStaticHostedStandalone ? false : null,
   );
-  const [serverConnectOpen, setServerConnectOpen] = useState(false);
-  const [serverUrlDraft, setServerUrlDraft] = useState<string>(() => readServerUrl());
-  const [serverConnectMsg, setServerConnectMsg] = useState('');
-
-  // Optional fast API key setup inside Step 2
-  const [quickApiOpen, setQuickApiOpen] = useState(false);
-  const [quickPresetId, setQuickPresetId] = useState<string>('openai');
-  const [quickApiKey, setQuickApiKey] = useState<string>(() => readByokConfig().apiKey);
 
   const privy = usePrivyBridge();
 
@@ -245,15 +240,16 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     identityMode: 'platform' | 'standalone' | 'privy';
   } | null>(null);
 
-  // Step 2 state
+  // Step 2 state: Twin name + Boardy-style initial mandate selector
   const [twinDraft, setTwinDraft] = useState<string>(() => {
     try {
       const saved = window.localStorage.getItem('lokachat_twin_name');
-      return saved && saved.trim() ? saved.trim() : '';
+      return saved && saved.trim() ? saved.trim() : 'Nora';
     } catch {
-      return '';
+      return 'Nora';
     }
   });
+  const [selectedGoalId, setSelectedGoalId] = useState<string>(INITIAL_GOAL_OPTIONS[0].id);
 
   useEffect(() => {
     if (isStaticHostedStandalone) {
@@ -289,6 +285,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
   const activeCountry =
     COUNTRY_CODES.find((c) => c.code === countryCode) || COUNTRY_CODES[0];
+
+  const backdropFounders = FEATURED_FOUNDERS.slice(0, 6);
 
   const handleSendSmsCode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -334,7 +332,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       }
 
       // 2. Honest Static Preview Mode (zero backend server reachable — e.g. GitHub Pages)
-      // Generates a real ephemeral 6-digit preview OTP in component state (10-min expiry) and states honestly that no carrier SMS was sent.
       const ephemeral = generateEphemeral6DigitOtp();
       setPreviewOtp({ code: ephemeral, expiresAt: Date.now() + 10 * 60 * 1000 });
       setCodeSent(true);
@@ -418,7 +415,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
         identityMode: 'platform' as const,
       };
       setVerifiedAccount(acct);
-      if (res.twinName && !twinDraft) {
+      if (res.twinName) {
         setTwinDraft(res.twinName);
       }
       setStep(2);
@@ -443,16 +440,11 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setBusy(true);
     setError('');
     try {
-      // Save optional Model API key right away if user entered one in Step 2
-      const chosenPreset =
-        DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) || DIRECT_PROVIDER_PRESETS[0];
-      if (quickApiOpen && (quickApiKey.trim() || chosenPreset.provider === 'ollama')) {
-        writeByokConfig({
-          provider: chosenPreset.provider,
-          apiKey: quickApiKey.trim(),
-          baseUrl: chosenPreset.baseUrl,
-          model: chosenPreset.model,
-        });
+      // Save chosen initial mandate so the workspace immediately hunts that goal
+      try {
+        window.localStorage.setItem(INITIAL_IDEA_STORAGE_KEY, selectedGoalId);
+      } catch {
+        // ignore
       }
 
       await nostrClient.ensureReady();
@@ -564,44 +556,91 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
   };
 
-  const previewName = twinDraft.trim() || 'Your Twin';
-  const previewMonogram = previewName.slice(0, 2).toUpperCase();
-
   return (
-    <div className="tv-root tv-onboard-backdrop" data-tone="porcelain">
+    <div className="tv-root tv-onboard-stage" data-tone="porcelain">
+      {/* Boardy-Style Atmospheric Product Preview Backdrop (non-interactive, gently blurred) */}
+      <div className="tv-onboard-ambient" aria-hidden="true">
+        <div className="tv-ambient-topbar">
+          <div className="tv-ambient-brand">
+            <LokaBrandMark size={20} />
+            <span>LokaChat</span>
+          </div>
+          <div className="tv-ambient-nav">
+            <span>Discover</span>
+            <span>Review</span>
+            <span>Connected</span>
+          </div>
+          <div className="tv-ambient-pill">100x Open-Web Superconnector</div>
+        </div>
+
+        <div className="tv-ambient-center">
+          <div className="tv-ambient-live-pill">
+            <span className="tv-dot-live" />
+            <span>Double opt-in · 100x Open-Web Superconnector</span>
+          </div>
+
+          <h2 className="tv-ambient-headline">I can introduce you to anyone.</h2>
+          <p className="tv-ambient-sub">
+            Your 1:1 AI Twin scouts X, LinkedIn, Reddit, GitHub &amp; 2,174 verified founders — and
+            only introduces once both sides say yes.
+          </p>
+
+          <div className="tv-ambient-avatars">
+            {backdropFounders.map((founder) => (
+              <div key={founder.key} className="tv-ambient-avatar">
+                <img
+                  src={resolveStandalonePortraitUrl(founder.avatarUrl, false)}
+                  alt=""
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+                <span>{founder.initials}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="tv-ambient-preview-list">
+            {backdropFounders.slice(0, 3).map((founder) => (
+              <div key={`row-${founder.key}`} className="tv-ambient-preview-row">
+                <div className="tv-ambient-row-left">
+                  <span className="tv-ambient-row-name">{founder.name}</span>
+                  <span className="tv-ambient-row-role">{founder.role}</span>
+                </div>
+                <span className="tv-ambient-row-score">{founder.matchPctDefault}% Fit</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Frosted Editorial Registration Card */}
       <div className="tv-onboard-card" role="dialog" aria-modal="true" aria-label="LokaChat Registration">
-        {/* Nano Stepper Header */}
         <div className="tv-onboard-top">
           <div className="tv-onboard-brand">
-            <LokaBrandMark size={24} />
+            <LokaBrandMark size={22} />
             <span className="tv-brand-name">LokaChat</span>
           </div>
 
-          <div className="tv-onboard-stepper" aria-label={`Step ${step} of 2`}>
-            <span className="tv-onboard-step-num">
-              {step === 1 ? '01 Verify Email & Phone SMS' : '02 Name Your 1:1 Twin'}
-            </span>
-            <div className="tv-nano-track" aria-hidden="true">
-              <div className="tv-nano-fill" style={{ width: step === 1 ? '50%' : '100%' }} />
-            </div>
-          </div>
+          <span className="tv-onboard-counter" aria-label={`Step ${step} of 2`}>
+            {step === 1 ? '01 / 02' : '02 / 02'}
+          </span>
         </div>
 
-        {/* ==================== STEP 01: MANDATORY EMAIL + MOBILE PHONE SMS VERIFICATION ==================== */}
+        {/* ==================== STEP 01: EMAIL + MOBILE SMS VERIFICATION ==================== */}
         {step === 1 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
-              <div className="tv-eyebrow">Step 01 · Email &amp; Mobile SMS Registration</div>
-              <h1>Create your verified account.</h1>
+              <h1>Verify your identity.</h1>
               <p>
-                Verify your email and mobile number via 6-digit SMS code so your 1:1 AI Twin can scout, pre-qualify, and unlock trusted double opt-in introductions.
+                Verify your email &amp; mobile via 6-digit SMS so counterparties trust your warm intros.
               </p>
             </div>
 
             {!codeSent ? (
               <form className="tv-stack" onSubmit={(e) => void handleSendSmsCode(e)}>
                 <label className="tv-field">
-                  <span>Email Address</span>
+                  <span>Email</span>
                   <input
                     type="email"
                     className="tv-input"
@@ -618,7 +657,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 </label>
 
                 <div className="tv-field">
-                  <span>Mobile Phone Number (SMS Verification)</span>
+                  <span>Mobile number</span>
                   <div className="tv-phone-row">
                     <select
                       className="tv-input tv-country-select"
@@ -655,65 +694,14 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 )}
 
                 <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                  <IconPhone size={14} />
-                  <span>{busy ? 'Sending SMS Code…' : 'Send SMS Verification Code'}</span>
+                  <span>{busy ? 'Sending SMS Code…' : 'Send SMS Code'}</span>
                   <IconArrowRight size={14} />
                 </button>
 
-                {/* Subtle optional Backend Server connector when running in static preview */}
-                {backendOnline === false && (
-                  <div className="tv-onboard-quick-api">
-                    <button
-                      type="button"
-                      className="tv-link-btn"
-                      onClick={() => {
-                        setServerConnectOpen((o) => !o);
-                        setServerConnectMsg('');
-                      }}
-                    >
-                      {serverConnectOpen
-                        ? 'Hide Backend Server Connection'
-                        : 'Connect Backend Server (for real Twilio / Vonage SMS)'}
-                    </button>
-                    {serverConnectOpen && (
-                      <div className="tv-stack" style={{ marginTop: 8 }}>
-                        <div className="tv-inline-form">
-                          <input
-                            type="url"
-                            className="tv-input"
-                            placeholder="https://api.yourdomain.com or http://127.0.0.1:8000"
-                            value={serverUrlDraft}
-                            onChange={(e) => setServerUrlDraft(e.target.value)}
-                          />
-                          <button
-                            type="button"
-                            className="tv-btn-ghost tv-btn-xs"
-                            onClick={async () => {
-                              writeServerUrl(serverUrlDraft);
-                              const h = await checkHealth();
-                              setBackendOnline(h.ok);
-                              setServerConnectMsg(
-                                h.ok
-                                  ? 'Connected — live backend SMS gateway active.'
-                                  : 'Server unreachable — continuing in honest Static Preview Mode.',
-                              );
-                            }}
-                          >
-                            <IconRefresh size={11} />
-                            <span>Probe</span>
-                          </button>
-                        </div>
-                        {serverConnectMsg && <div className="tv-caption">{serverConnectMsg}</div>}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Optional Privy sign-in ONLY when :8780 Account Server is actively configured */}
                 {privy.privyConfigured && hasAccountBackendConfigured() && (
                   <>
                     <div className="tv-onboard-divider">
-                      <span>or sign in via connected Privy account</span>
+                      <span>or continue with Privy</span>
                     </div>
                     <button
                       type="button"
@@ -729,9 +717,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               </form>
             ) : (
               <form className="tv-stack" onSubmit={(e) => void handleVerifySms(e)}>
-                {/* Summary pill + Change Email / Phone reset link */}
                 <div className="tv-onboard-email-pill">
-                  <div className="tv-onboard-id-summary">
+                  <div className="tv-onboard-id-inline">
                     <span>
                       <IconMail size={12} /> {email.trim().toLowerCase()}
                     </span>
@@ -752,81 +739,65 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                       setSmsDeliveryMode('');
                     }}
                   >
-                    Change email / phone
+                    Edit
                   </button>
                 </div>
 
-                {/* Honest SMS Delivery Status Banner (Carrier Sent vs Local Dev vs Static Preview) */}
+                {/* Honest, ultra-compact SMS delivery notice */}
                 {smsDeliveryMode === 'sent' && (
-                  <div className="tv-onboard-dev-notice is-sent">
-                    <span className="tv-dot-live" /> 6-digit SMS code sent to{' '}
-                    <strong>{maskedPhoneLabel}</strong> via {smsProviderName || 'SMS Gateway'}.
+                  <div className="tv-onboard-sms-banner is-sent">
+                    <span className="tv-dot-live" />
+                    <span>
+                      Code sent to <strong>{maskedPhoneLabel}</strong> via{' '}
+                      {smsProviderName || 'SMS Carrier'}.
+                    </span>
                   </div>
                 )}
 
                 {smsDeliveryMode === 'dev_fallback' && (
-                  <div className="tv-onboard-dev-notice">
-                    <div className="tv-sms-notice-body">
-                      <span>
-                        <strong>Local Dev Mode</strong> — No SMS carrier configured on server yet (set{' '}
-                        <code>TWILIO_*</code> or <code>SMS_WEBHOOK_URL</code> for live SMS).
-                        {serverDevCode ? (
-                          <>
-                            {' '}
-                            Test code: <code>{serverDevCode}</code>
-                          </>
-                        ) : null}
-                      </span>
-                      {serverDevCode && (
-                        <button
-                          type="button"
-                          className="tv-dev-code-chip"
-                          onClick={() => {
-                            setCode(serverDevCode);
-                            setError('');
-                          }}
-                        >
-                          <IconSpark size={11} />
-                          <span>Fill Test Code</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {smsDeliveryMode === 'static_preview' && previewOtp && (
-                  <div className="tv-onboard-dev-notice">
-                    <div className="tv-sms-notice-body">
-                      <span>
-                        <strong>Static Preview Mode</strong> — Connect Loka API server with Twilio / Vonage / SMS Webhook for real carrier SMS. Preview verification code:{' '}
-                        <code>{previewOtp.code}</code>
-                      </span>
+                  <div className="tv-onboard-sms-banner">
+                    <span>Local dev mode · no carrier SMS sent</span>
+                    {serverDevCode && (
                       <button
                         type="button"
                         className="tv-dev-code-chip"
                         onClick={() => {
-                          setCode(previewOtp.code);
+                          setCode(serverDevCode);
                           setError('');
                         }}
                       >
-                        <IconSpark size={11} />
-                        <span>Fill Preview Code</span>
+                        Use code <code>{serverDevCode}</code>
                       </button>
-                    </div>
+                    )}
                   </div>
                 )}
 
-                {/* 6-Digit SMS Code Input */}
+                {smsDeliveryMode === 'static_preview' && previewOtp && (
+                  <div className="tv-onboard-sms-banner">
+                    <span>Static preview · no carrier SMS sent</span>
+                    <button
+                      type="button"
+                      className="tv-dev-code-chip"
+                      onClick={() => {
+                        setCode(previewOtp.code);
+                        setError('');
+                      }}
+                    >
+                      Use code <code>{previewOtp.code}</code>
+                    </button>
+                  </div>
+                )}
+
                 <div className="tv-field">
                   <div className="tv-row-between">
-                    <span>6-Digit SMS Verification Code</span>
+                    <span>6-digit verification code</span>
                     <button
                       type="button"
                       className="tv-link-subtle"
                       disabled={resendCooldown > 0 || busy}
                       onClick={() => void handleSendSmsCode()}
                     >
-                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend SMS Code'}
+                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
                     </button>
                   </div>
                   <input
@@ -837,7 +808,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    placeholder="Enter 6-digit SMS code"
+                    placeholder="000000"
                     value={code}
                     onChange={(e) => {
                       setCode(e.target.value.replace(/\D+/g, '').slice(0, 6));
@@ -853,8 +824,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 )}
 
                 <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                  <IconCheck size={14} />
-                  <span>{busy ? 'Verifying SMS…' : 'Verify SMS & Continue'}</span>
+                  <span>{busy ? 'Verifying…' : 'Verify & Continue'}</span>
                   <IconArrowRight size={14} />
                 </button>
               </form>
@@ -863,28 +833,22 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <div className="tv-onboard-foot">
               <span className="tv-onboard-trust">
                 <IconLock size={12} />
-                <span>
-                  {backendOnline
-                    ? 'Email + SMS Verified · Local BIP-340 Nostr E2EE'
-                    : 'BIP-340 Nostr E2EE Identity · Direct API Ready'}
-                </span>
+                <span>End-to-end encrypted · Double opt-in intros</span>
               </span>
             </div>
           </div>
         )}
 
-        {/* ==================== STEP 02: NAME YOUR 1:1 TWIN ==================== */}
+        {/* ==================== STEP 02: NAME YOUR 1:1 TWIN + FIRST MANDATE ==================== */}
         {step === 2 && (
           <div className="tv-onboard-body">
-            <div className="tv-onboard-head is-centered">
-              <div className="tv-eyebrow">Step 02 · Name Your 1:1 Twin</div>
-              <h1>Give your 1:1 AI Twin a name.</h1>
+            <div className="tv-onboard-head">
+              <h1>Name your 1:1 Twin.</h1>
               <p>
-                Your verified Twin scouts X, LinkedIn, Reddit, GitHub &amp; 2,174 founders and pre-screens every match before you decide.
+                Your Twin scouts the open web and pre-screens counterparties privately before you ever take a meeting.
               </p>
             </div>
 
-            {/* Verified Email + SMS Identity Pills */}
             <div className="tv-verified-identity-pills">
               <span className="tv-verified-pill">
                 <IconCheck size={11} />
@@ -892,37 +856,12 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               </span>
               <span className="tv-verified-pill">
                 <IconCheck size={11} />
-                <span>{maskedPhoneLabel || verifiedAccount?.phone} (SMS Verified)</span>
+                <span>{maskedPhoneLabel || verifiedAccount?.phone}</span>
               </span>
             </div>
 
-            <div className="tv-onboard-orb-wrap">
-              <ParticleOrb size={64} speaking={Boolean(twinDraft.trim())} label="Your 1:1 AI Twin Core" />
-            </div>
-
-            <div className="tv-twin-plate" aria-live="polite">
-              <div className="tv-twin-plate-avatar">
-                <span>{previewMonogram}</span>
-              </div>
-              <div className="tv-twin-plate-info">
-                <div className="tv-twin-plate-row">
-                  <strong>{previewName}</strong>
-                  <span className="tv-twin-plate-badge">
-                    <span className="tv-dot-live" />
-                    <span>1:1 AI Twin</span>
-                  </span>
-                </div>
-                <div className="tv-twin-plate-sub">
-                  Owned by {verifiedAccount?.email || email} ·{' '}
-                  {verifiedAccount?.identityMode === 'platform'
-                    ? 'Persisted to SQLite'
-                    : 'BIP-340 Nostr Identity'}
-                </div>
-              </div>
-            </div>
-
             <form className="tv-stack" onSubmit={(e) => void handleCreateTwin(e)}>
-              <label className="tv-field">
+              <div className="tv-field">
                 <span>Twin name</span>
                 <input
                   type="text"
@@ -930,29 +869,45 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   required
                   autoFocus
                   maxLength={24}
-                  placeholder="e.g. Nora, Atlas, Sora, Lyra..."
+                  placeholder="Nora"
                   value={twinDraft}
                   onChange={(e) => {
                     setTwinDraft(e.target.value);
                     if (error) setError('');
                   }}
                 />
-              </label>
+                <div className="tv-onboard-chips" role="group" aria-label="Suggested twin names">
+                  {TWIN_SUGGESTIONS.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      className={`tv-onboard-chip ${twinDraft.trim() === suggestion ? 'is-chosen' : ''}`}
+                      onClick={() => {
+                        setTwinDraft(suggestion);
+                        setError('');
+                      }}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              <div className="tv-onboard-chips" role="group" aria-label="Suggested twin names">
-                {TWIN_SUGGESTIONS.map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    className={`tv-prompt-chip tv-suggest-chip ${twinDraft.trim() === suggestion ? 'is-chosen' : ''}`}
-                    onClick={() => {
-                      setTwinDraft(suggestion);
-                      setError('');
-                    }}
-                  >
-                    {suggestion}
-                  </button>
-                ))}
+              <div className="tv-field">
+                <span>Who do you want to meet first?</span>
+                <div className="tv-onboard-goal-grid" role="group" aria-label="Initial search goal">
+                  {INITIAL_GOAL_OPTIONS.map((goal) => (
+                    <button
+                      key={goal.id}
+                      type="button"
+                      className={`tv-onboard-goal-pill ${selectedGoalId === goal.id ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedGoalId(goal.id)}
+                    >
+                      <span>{goal.label}</span>
+                      {selectedGoalId === goal.id && <IconCheck size={12} />}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {error && (
@@ -961,57 +916,8 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 </div>
               )}
 
-              {/* Optional Collapsible 15-Second API Key Setup */}
-              <div className="tv-onboard-quick-api">
-                <button
-                  type="button"
-                  className="tv-link-btn"
-                  onClick={() => setQuickApiOpen((o) => !o)}
-                >
-                  {quickApiOpen
-                    ? 'Hide Model API Key'
-                    : 'Plug in Model API Key (Optional — or set later in Models & API)'}
-                </button>
-                {quickApiOpen && (
-                  <div className="tv-stack" style={{ marginTop: 8 }}>
-                    <div className="tv-grid-2">
-                      <label className="tv-field">
-                        <span>Provider</span>
-                        <select
-                          className="tv-input"
-                          value={quickPresetId}
-                          onChange={(e) => setQuickPresetId(e.target.value)}
-                        >
-                          {DIRECT_PROVIDER_PRESETS.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.model})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="tv-field">
-                        <span>API Key (browser-only)</span>
-                        <input
-                          type="password"
-                          className="tv-input"
-                          placeholder={
-                            (
-                              DIRECT_PROVIDER_PRESETS.find((p) => p.id === quickPresetId) ||
-                              DIRECT_PROVIDER_PRESETS[0]
-                            ).placeholder
-                          }
-                          value={quickApiKey}
-                          onChange={(e) => setQuickApiKey(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                )}
-              </div>
-
               <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                <IconSpark size={14} />
-                <span>{busy ? 'Launching LokaChat 2.0…' : 'Enter LokaChat 2.0'}</span>
+                <span>{busy ? 'Entering LokaChat…' : 'Enter LokaChat'}</span>
                 <IconArrowRight size={14} />
               </button>
             </form>
