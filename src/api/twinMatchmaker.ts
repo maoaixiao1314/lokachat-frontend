@@ -119,6 +119,7 @@ export interface TwinPreChatTurn {
 }
 
 export type PreChatVerdict = 'strong_match' | 'worth_exploring' | 'pass';
+export type PreChatDecisionStatus = 'pending_review' | 'approved' | 'passed' | 'connected';
 
 export interface TwinPreChatResult {
   ok: boolean;
@@ -131,6 +132,14 @@ export interface TwinPreChatResult {
   candidateKey: string;
   candidateName: string;
   candidateOrg: string;
+  candidateRole?: string;
+  candidateAvatarUrl?: string;
+  candidateDomain?: string;
+  candidateTwitterUrl?: string;
+  candidateLinkedinUrl?: string;
+  candidateGithubUrl?: string;
+  candidateRedditUrl?: string;
+  candidateSourcePlatform?: ConcreteHuntPlatform;
   myTwinName: string;
   createdAt: string;
   turns: TwinPreChatTurn[];
@@ -144,6 +153,10 @@ export interface TwinPreChatResult {
   warmIntroXDm: string;
   warmIntroLinkedinDm: string;
   warmIntroRedditDm: string;
+  decisionStatus?: PreChatDecisionStatus;
+  approvedChannel?: 'email' | 'x' | 'linkedin' | 'reddit';
+  outreachSentAt?: string;
+  isQuickReach?: boolean;
   provider?: string;
   model?: string;
   fromBackend?: boolean;
@@ -190,7 +203,13 @@ export function savePreChatToOrderbook(result: TwinPreChatResult) {
   try {
     const map = readPreChatOrderbook();
     const k = makeOrderbookEntryKey(result.intentId, result.candidateKey);
-    map[k] = result;
+    const existing = map[k];
+    map[k] = {
+      ...result,
+      decisionStatus: result.decisionStatus || existing?.decisionStatus || 'pending_review',
+      approvedChannel: result.approvedChannel || existing?.approvedChannel,
+      outreachSentAt: result.outreachSentAt || existing?.outreachSentAt,
+    };
     // Cap stored orderbook entries at 80 most recent
     const entries = Object.entries(map)
       .sort((a, b) => (b[1].createdAt || '').localeCompare(a[1].createdAt || ''))
@@ -211,6 +230,152 @@ export function getPreChatOrderbookForIntent(intentId: string): Record<string, T
     }
   }
   return out;
+}
+
+export interface GroupedPreChatSessions {
+  awaiting_decision: TwinPreChatResult[];
+  matched_connected: TwinPreChatResult[];
+  passed: TwinPreChatResult[];
+  all: TwinPreChatResult[];
+}
+
+export function loadAllPreChatSessions(): GroupedPreChatSessions {
+  const raw = readPreChatOrderbook();
+  const all = Object.values(raw)
+    .filter((v): v is TwinPreChatResult => Boolean(v && v.ok))
+    .sort((a, b) => {
+      if (b.mutualFitScore !== a.mutualFitScore) return b.mutualFitScore - a.mutualFitScore;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+
+  const awaiting_decision: TwinPreChatResult[] = [];
+  const matched_connected: TwinPreChatResult[] = [];
+  const passed: TwinPreChatResult[] = [];
+
+  for (const item of all) {
+    const status = item.decisionStatus || 'pending_review';
+    if (status === 'approved' || status === 'connected') {
+      matched_connected.push(item);
+    } else if (status === 'passed') {
+      passed.push(item);
+    } else {
+      awaiting_decision.push(item);
+    }
+  }
+
+  return { awaiting_decision, matched_connected, passed, all };
+}
+
+export async function savePreChatDecision(
+  intentId: string,
+  candidateKey: string,
+  sessionId: string,
+  decision: PreChatDecisionStatus,
+  channel?: 'email' | 'x' | 'linkedin' | 'reddit',
+): Promise<{ ok: boolean; updated?: TwinPreChatResult; syncedBackend: boolean }> {
+  let updated: TwinPreChatResult | undefined;
+  const nowIso = new Date().toISOString();
+
+  if (typeof window !== 'undefined') {
+    try {
+      const map = readPreChatOrderbook();
+      const k = makeOrderbookEntryKey(intentId, candidateKey);
+      const targetKey = map[k]
+        ? k
+        : Object.keys(map).find(
+            (key) => map[key]?.sessionId === sessionId || map[key]?.candidateKey === candidateKey,
+          );
+      if (targetKey && map[targetKey]) {
+        const curr = map[targetKey];
+        updated = {
+          ...curr,
+          decisionStatus: decision,
+          approvedChannel: channel || curr.approvedChannel || curr.recommendedChannel,
+          outreachSentAt:
+            decision === 'approved' || decision === 'connected'
+              ? curr.outreachSentAt || nowIso
+              : curr.outreachSentAt,
+        };
+        map[targetKey] = updated;
+        window.localStorage.setItem(PRECHAT_ORDERBOOK_KEY, JSON.stringify(map));
+      }
+    } catch {
+      // ignore localStorage failure
+    }
+  }
+
+  let syncedBackend = false;
+  if (sessionId && getLastBackendReachable() !== false) {
+    const res = await postBackendJson(
+      `/api/v1/matchmaker/sessions/${encodeURIComponent(sessionId)}/decision`,
+      {
+        decision,
+        approved_channel: channel,
+        candidate_key: candidateKey,
+        intent_id: intentId,
+      },
+      { timeoutMs: 8000 },
+    );
+    syncedBackend = res.ok;
+  }
+
+  return { ok: true, updated, syncedBackend };
+}
+
+export function createQuickReachConnection(params: {
+  intentId: string;
+  intent: string;
+  myTwinName: string;
+  ownerName: string;
+  candidate: PlatformPerson;
+  channel: 'email' | 'x' | 'linkedin' | 'reddit';
+  roomUrl: string;
+}): TwinPreChatResult {
+  const { intentId, intent, myTwinName, ownerName, candidate, channel, roomUrl } = params;
+  const first = candidate.name.split(/\s+/)[0] || candidate.name;
+  const subject = `${first} — quick intro on ${intent.slice(0, 42)}`;
+  const emailBody = `Hi ${first},\n\nSaw your work at ${candidate.org} (${(candidate.evidenceSnippet || candidate.bio || '').slice(0, 110)}). I'm working on "${intent}" and would value a concise 10-minute conversation.\n\nDirect encrypted room: ${roomUrl}\n\nBest,\n${ownerName}`;
+  const xDm = `Hey ${first} — saw your work at ${candidate.org}. Working on "${intent.slice(0, 48)}" and would love a quick 10-min chat: ${roomUrl}`;
+  const liDm = `Hi ${first}, impressed by your work at ${candidate.org}. Reaching out regarding "${intent.slice(0, 56)}" — happy to connect directly here: ${roomUrl}`;
+  const rdDm = `Hey ${first}, saw your posts around ${candidate.org}. Reaching out on "${intent.slice(0, 52)}" — direct room: ${roomUrl}`;
+
+  const rec: TwinPreChatResult = {
+    ok: true,
+    sessionId: `quick_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    intentId,
+    intent,
+    candidateKey: candidate.key,
+    candidateName: candidate.name,
+    candidateOrg: candidate.org,
+    candidateRole: candidate.role,
+    candidateAvatarUrl: candidate.avatarUrl,
+    candidateDomain: candidate.domain,
+    candidateTwitterUrl: candidate.twitterUrl,
+    candidateLinkedinUrl: candidate.linkedinUrl,
+    candidateGithubUrl: candidate.githubUrl,
+    candidateRedditUrl: candidate.redditUrl,
+    candidateSourcePlatform: candidate.sourcePlatform || 'corpus',
+    myTwinName,
+    createdAt: new Date().toISOString(),
+    turns: [],
+    mutualFitScore: candidate.matchPct,
+    verdict: candidate.matchPct >= 86 ? 'strong_match' : 'worth_exploring',
+    synergySummary: candidate.evidenceSnippet || candidate.bio || `${candidate.role} at ${candidate.org}`,
+    objectionsResolved: ['Direct Quick Reach approved by you'],
+    recommendedChannel: channel,
+    warmIntroEmailSubject: subject,
+    warmIntroEmail: emailBody,
+    warmIntroXDm: xDm,
+    warmIntroLinkedinDm: liDm,
+    warmIntroRedditDm: rdDm,
+    decisionStatus: 'approved',
+    approvedChannel: channel,
+    outreachSentAt: new Date().toISOString(),
+    isQuickReach: true,
+    fromBackend: false,
+  };
+  savePreChatToOrderbook(rec);
+  return rec;
 }
 
 // ============================================================================
@@ -1407,8 +1572,17 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
       candidateKey: candidate.key,
       candidateName: candidate.name,
       candidateOrg: candidate.org,
+      candidateRole: candidate.role,
+      candidateAvatarUrl: candidate.avatarUrl,
+      candidateDomain: candidate.domain,
+      candidateTwitterUrl: candidate.twitterUrl,
+      candidateLinkedinUrl: candidate.linkedinUrl,
+      candidateGithubUrl: candidate.githubUrl,
+      candidateRedditUrl: candidate.redditUrl,
+      candidateSourcePlatform: candidate.sourcePlatform || 'corpus',
       myTwinName: myTwin.name,
       createdAt: new Date().toISOString(),
+      decisionStatus: 'pending_review',
       turns,
       mutualFitScore: Math.max(1, Math.min(99, Math.round(score))),
       verdict,
@@ -1617,8 +1791,17 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
     candidateKey: candidate.key,
     candidateName: candidate.name,
     candidateOrg: candidate.org,
+    candidateRole: candidate.role,
+    candidateAvatarUrl: candidate.avatarUrl,
+    candidateDomain: candidate.domain,
+    candidateTwitterUrl: candidate.twitterUrl,
+    candidateLinkedinUrl: candidate.linkedinUrl,
+    candidateGithubUrl: candidate.githubUrl,
+    candidateRedditUrl: candidate.redditUrl,
+    candidateSourcePlatform: candidate.sourcePlatform || 'corpus',
     myTwinName: myTwin.name,
     createdAt: new Date().toISOString(),
+    decisionStatus: 'pending_review',
     turns,
     mutualFitScore,
     verdict,
@@ -1771,8 +1954,17 @@ export async function runTwinBatchSwarm(params: {
         candidateKey: cand.key,
         candidateName: cand.name,
         candidateOrg: cand.org,
+        candidateRole: cand.role,
+        candidateAvatarUrl: cand.avatarUrl,
+        candidateDomain: cand.domain,
+        candidateTwitterUrl: cand.twitterUrl,
+        candidateLinkedinUrl: cand.linkedinUrl,
+        candidateGithubUrl: cand.githubUrl,
+        candidateRedditUrl: cand.redditUrl,
+        candidateSourcePlatform: cand.sourcePlatform || 'corpus',
         myTwinName: params.myTwin.name,
         createdAt: new Date().toISOString(),
+        decisionStatus: 'pending_review',
         turns: Array.isArray(d.turns)
           ? (d.turns as Record<string, unknown>[]).map((t, ti) => ({
               round: Number(t.round || ti + 1),

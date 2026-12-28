@@ -5570,3 +5570,568 @@ a.tv-dispatch-ext-link:hover {
     min-width: 320px;
   }
 }
+
+/* ============================================================================
+ * LOKACHAT 2.0 — BOARDY × BISEOTING × 100x OPEN-WEB SUPERCONNECTOR
+ * Pure Architectural White Ceramic Luxury · Zero-Clipping Single-Screen Workspace
+ * ============================================================================ */
+
+/* Zone 1: Boardy Conversational Concierge Header */
+.tv-concierge-hero {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 16px;
+  padding: 11px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 3px 16px -8px rgba(15, 23, 42, 0.07);
+}
+
+.tv-concierge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-concierge-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.tv-concierge-heading {
+  font-size: 14px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  color: #0F172A;
+}
+
+.tv-concierge-sub {
+  font-size: 11.8px;
+  font-weight: 500;
+  color: #64748B;
+}
+
+.tv-concierge-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tv-concierge-bar {
+  margin-bottom: 0;
+  padding: 5px 5px 5px 7px;
+  border-radius: 12px;
+  background: #FAFBFD;
+  box-shadow: none;
+}
+
+.tv-root .tv-inline-mic-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  color: #334155;
+  flex-shrink: 0;
+}
+.tv-root .tv-inline-mic-btn:hover {
+  border-color: rgba(15, 23, 42, 0.28);
+  color: #0F172A;
+}
+.tv-root .tv-inline-mic-btn.is-live {
+  background: #111318;
+  border-color: #111318;
+  color: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.tv-root .tv-preset-chip.is-active {
+  background: #111318;
+  border-color: #111318;
+  color: #FFFFFF;
+}
+
+/* Collapsible Deal Presets (16) Drawer */
+.tv-presets-drawer {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 16px;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.1);
+}
+
+.tv-presets-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-presets-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tv-river-drawer {
+  min-height: 266px;
+}
+
+/* Zone 2: Biseoting Virtual Twin Lounge Strip + Compact 4-Platform Matrix */
+.tv-twin-lounge-wrap {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 16px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  box-shadow: 0 3px 16px -8px rgba(15, 23, 42, 0.06);
+}
+
+.tv-twin-lounge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tv-lounge-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tv-lounge-orb {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #1E2026 0%, #0E1014 100%);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow:
+    0 0 0 2px #FFFFFF,
+    0 0 0 3.5px rgba(16, 185, 129, 0.35),
+    0 4px 12px -4px rgba(15, 23, 42, 0.28);
+}
+.tv-lounge-orb.is-busy {
+  animation: tv-lounge-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes tv-lounge-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px #FFFFFF,
+      0 0 0 3.5px rgba(16, 185, 129, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px #FFFFFF,
+      0 0 0 7px rgba(16, 185, 129, 0.16);
+  }
+}
+
+.tv-lounge-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tv-lounge-status-line {
+  font-size: 12.2px;
+  color: #334155;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.tv-lounge-status-line strong {
+  color: #0F172A;
+  font-weight: 650;
+}
+
+.tv-lounge-reach {
+  color: #0F172A;
+  font-weight: 550;
+}
+
+.tv-lounge-intent-line {
+  font-size: 11.2px;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-lounge-intent-line span {
+  color: #334155;
+  font-weight: 550;
+}
+
+.tv-lounge-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.tv-matrix-compact {
+  padding-top: 9px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  gap: 8px;
+}
+
+.tv-matrix-card-compact {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+/* Zone 3: Biseoting Single-Screen 3-Stage Matchmaking Pipeline */
+.tv-pipeline-section {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 16px;
+  padding: 12px 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 0 auto;
+  box-shadow: 0 4px 20px -10px rgba(15, 23, 42, 0.07);
+}
+
+.tv-pipeline-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+.tv-pipeline-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #F1F5F9;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  flex-wrap: wrap;
+}
+
+.tv-root .tv-pipeline-tab {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 12.2px;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  gap: 7px;
+  white-space: nowrap;
+}
+.tv-root .tv-pipeline-tab:hover {
+  color: #0F172A;
+  background: rgba(255, 255, 255, 0.6);
+}
+.tv-root .tv-pipeline-tab.is-active {
+  background: #111318;
+  color: #FFFFFF;
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.28);
+}
+
+.tv-pipeline-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  color: inherit;
+}
+.tv-root .tv-pipeline-tab.is-active .tv-pipeline-count {
+  background: rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
+}
+.tv-pipeline-count.is-highlight {
+  background: #FEF3C7;
+  color: #92400E;
+}
+.tv-pipeline-count.is-live {
+  background: #D1FAE5;
+  color: #065F46;
+}
+
+.tv-pipeline-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.tv-scouting-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-root .tv-chemistry-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ECFDF5;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #047857;
+}
+.tv-root .tv-chemistry-chip:hover {
+  background: #D1FAE5;
+}
+
+.tv-quick-reach-tray {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* Tab 2: Biseoting 100-Point Chemistry & Double Opt-In Cards */
+.tv-decision-empty-card {
+  padding: 28px 24px;
+  border-radius: 14px;
+  background: #FAFBFD;
+  border: 1px dashed rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.tv-decision-empty-card h3 {
+  font-size: 15.5px;
+  font-weight: 680;
+  color: #0F172A;
+}
+.tv-decision-empty-card p {
+  max-width: 560px;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+.tv-decision-empty-orb {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: #111318;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.3);
+}
+
+.tv-decision-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.tv-chemistry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-chemistry-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 6px 22px -12px rgba(15, 23, 42, 0.12);
+}
+
+.tv-chemistry-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tv-chem-avatar {
+  width: 48px;
+  height: 48px;
+}
+
+.tv-chemistry-score-box {
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #F8FAFC;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.tv-chemistry-score-box.is-strong {
+  background: #F0FDF4;
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.tv-chemistry-score-num {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.tv-chemistry-score-num strong {
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: #0F172A;
+  line-height: 1;
+}
+.tv-chemistry-score-num span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.tv-chemistry-score-label {
+  font-size: 11px;
+  font-weight: 650;
+  color: #047857;
+}
+
+.tv-chemistry-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tv-chemistry-why {
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: #FAFBFD;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tv-chemistry-why p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #1E293B;
+}
+
+/* Big Boardy / Biseoting Double Opt-In Decision Bar */
+.tv-decision-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  flex-wrap: wrap;
+}
+
+.tv-root .tv-decision-pass {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: #64748B;
+}
+.tv-root .tv-decision-pass:hover {
+  color: #0F172A;
+  border-color: rgba(15, 23, 42, 0.25);
+}
+
+.tv-root .tv-decision-approve {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* Tab 3: Matched & Connected Cards */
+.tv-connected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tv-connected-card {
+  background: #FAFBFD;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.tv-connected-card.is-highlighted {
+  background: #FFFFFF;
+  border-color: #111318;
+  box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.16);
+}
+
+.tv-connected-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.tv-connected-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
