@@ -41,6 +41,14 @@ export interface IdeaItem {
   relLeft: string;
   relRight: string;
   isUserCreated?: boolean;
+  /** High-signal outcome badge (e.g. FUNDRAISING, CASH-FLOW DEAL, CO-FOUNDER) */
+  intentBadge?: string;
+  /** Live feed recency label (e.g. "Live · 2m ago") */
+  timestampLabel?: string;
+  /** Concrete deal or match target (e.g. "$100K–$300K Seed", "Founding CTO") */
+  dealTarget?: string;
+  /** Crystal-clear 1-2 sentence statement of WHO is sought and WHAT the deal/collaboration outcome is */
+  lookingFor?: string;
 }
 
 export const TONE_PRESETS: Array<{ id: TonePreset; label: string; temp: string }> = [
@@ -475,316 +483,420 @@ export const FOUNDER_BY_KEY: Record<string, FounderProfile> = Object.fromEntries
 );
 
 /**
- * 15 Iconic Cross-Disciplinary Ideas
- * Distributed across 5 tracks (idx % 5): each track holds 1 Frontiers + 1 Humanity + 1 Creation (zero cross-track duplicates).
+ * 16 Crystal-Clear, High-Signal People-Finding, Deal-Matching & Frontier Collaboration Intents.
+ * Distributed across 4 calm porcelain lanes (4 unique cards per lane, zero cryptic riddles).
  */
 export const INITIAL_IDEAS: IdeaItem[] = [
-  // ========== FRONTIERS (5) ==========
+  // ========== LANE 1: CASH-FLOW, LIQUIDITY & FUNDRAISING ==========
   {
-    id: 'ramsey-formal-proof',
-    channel: 'frontier',
-    title: 'Crack Ramsey R(5,5) with AI Formal Search',
-    hook: 'Paul Erdős said humanity could never compute R(5,5) directly—now Lean 4 + heuristic search lets small teams tighten the bounds.',
-    source: 'Mathematics · Formal Verification',
+    id: 'cashflow-saas-listing',
+    channel: 'creation',
+    intentBadge: 'CASH-FLOW DEAL',
+    timestampLabel: 'Live · 2m ago',
+    dealTarget: '$50K–$500K Cash-Flow',
+    title: 'List Profitable AI SaaS Cash-Flow for Non-Dilutive Liquidity',
+    lookingFor:
+      'Seeking profitable B2B AI & SaaS founders ($20K–$200K MRR) who want to sell 12–24 months of verified recurring cash-flow directly to capital buyers without giving up equity.',
+    hook: 'Match verified recurring-revenue founders with non-dilutive cash-flow buyers in 48 hours via Twin pre-qualification.',
+    source: 'Cash-Flow Exchange · Revenue Listing',
     requiredScopes: [],
     impossibleBefore:
-      'Combinatorial explosion and steep formal proof barriers locked century-old Ramsey conjectures inside tiny elite math departments for decades.',
+      'Profitable founders had to choose between slow 6-month VC dilution or predatory merchant cash advances with opaque terms.',
     aiUnlock:
-      'Lean 4 proof verification paired with LLM-guided heuristic graph search lets focused builders systematically prune forbidden subgraphs and verify new bounds.',
+      'AI Twins pre-verify Stripe/ARR unit economics and match founders directly with aligned yield buyers and credit funds.',
     firstStep:
-      'Match formal search specialist Shayan with quantum math modeler Brandon to launch the first open Lean 4 counterexample sweep on R(5,5) subspaces.',
+      'Have your Twin pre-qualify 4 fintech and SaaS founders with verified MRR and open direct deal rooms today.',
     broadcastLine:
-      'Erdős called R(5,5) unreachable with all of humanity’s compute. Pair a formal prover with heuristic search and crack open a new bound tonight.',
-    query: 'formal verification math theorem reasoning proof algorithm physics scientific researcher founder',
-    pairKeys: ['dir:research.repovive.com:shayan-chashm-jahan', 'dir:conductorquantum.com:brandon-severin'],
-    relLeft: 'Formal Search',
-    relRight: 'Math Modeling',
+      'Cash-flow listing live: connecting profitable AI SaaS founders ($20K+ MRR) with non-dilutive liquidity buyers for $50K–$500K blocks.',
+    query: 'saas founder revenue fintech payments billing treasury capital credit liquidity cash flow b2b',
+    pairKeys: ['dir:alterauth.com:srikar-dandamuraju', 'dir:daqstra.com:anchit-kumar'],
+    relLeft: 'Revenue Verification',
+    relRight: 'Capital Matching',
   },
   {
-    id: 'linear-a-decipher',
+    id: 'seed-ai-infra-round',
     channel: 'frontier',
-    title: 'Decipher 3,800-Year-Old Linear A',
-    hook: 'Give voice to 1,400 fragmented Minoan clay tablets using multimodal glyph restoration and unsupervised phonetic alignment.',
-    source: 'Civilization · Epigraphy',
+    intentBadge: 'FUNDRAISING',
+    timestampLabel: 'Active · 4m ago',
+    dealTarget: '$100K–$300K Seed',
+    title: 'AI Infrastructure Angels & Seed Funds Writing $100K–$300K Checks',
+    lookingFor:
+      'Raising a $2M seed round for low-latency agent runtime infrastructure. Looking for operator-angels and technical seed partners who have backed dev-tools or GPU cloud companies.',
+    hook: 'Skip cold decks—let your 1:1 Twin pre-screen check size, thesis fit, and founder references before you take a single call.',
+    source: 'Seed Fundraising · AI Infrastructure',
     requiredScopes: [],
     impossibleBefore:
-      'Only ~1,400 damaged Minoan tablets survive with no bilingual Rosetta Stone, confining decipherment to a handful of lifelong epigraphers.',
+      'Founders burned 4 months sending hundreds of cold investor emails with sub-3% response rates and mismatched check sizes.',
     aiUnlock:
-      'Multimodal vision models reconstruct eroded strokes while unsupervised cross-family alignment tests phonetic hypotheses across Aegean corpora at scale.',
+      'Multi-platform hunting across X, LinkedIn, and 2,174 verified founders surfaces active check-writers, while Twin-to-Twin pre-chat confirms thesis alignment upfront.',
     firstStep:
-      'Bring together multimodal researcher Chris and research data architect Anchit to cluster all 1,400 public tablet scans against Linear B transfer priors.',
+      'Run Twin-to-Twin pre-qualification against 4 AI infra founders and operator angels to lock warm introductions.',
     broadcastLine:
-      'Minoan clay tablets have been silent for 3,800 years. Put vision restoration and cross-lingual alignment in one room and let them speak.',
-    query: 'multimodal vision ocr language linguistics translation nlp knowledge graph researcher founder',
-    pairKeys: ['dir:deepreach.ai:chris-liu', 'dir:daqstra.com:anchit-kumar'],
-    relLeft: 'Glyph Vision',
-    relRight: 'Phonetic Graph',
+      'Fundraising intent active: matching technical AI infrastructure founders with operator angels and seed leads writing $100K–$300K checks.',
+    query: 'ai infrastructure cloud gpu compute distributed systems developer tools seed investor founder ceo',
+    pairKeys: ['dir:mousecat.ai:nicholas-aldridge', 'dir:alterauth.com:srikar-dandamuraju'],
+    relLeft: 'Infra Architecture',
+    relRight: 'Operator Angels',
   },
   {
-    id: 'microplastic-enzyme-ai',
-    channel: 'frontier',
-    title: 'Salt-Tolerant Enzyme That Eats Microplastics',
-    hook: 'Design high-activity marine PET-degrading enzymes in hours with open protein models, then validate in cloud wet labs.',
-    source: 'Synthetic Biology · Protein Design',
+    id: 'pre-ipo-secondary-liquidity',
+    channel: 'creation',
+    intentBadge: 'LIQUIDITY',
+    timestampLabel: 'Live · 7m ago',
+    dealTarget: '$250K–$2M Blocks',
+    title: 'Pre-IPO Secondary Liquidity Orderbook for AI & Robotics Shares',
+    lookingFor:
+      'Connecting early employees and seed angels holding late-stage AI, aerospace, and robotics equity with verified institutional buyers and family offices seeking direct secondary blocks.',
+    hook: 'Direct peer-to-peer secondary discovery with cryptographic trust commitments and zero broker spam.',
+    source: 'Secondary Liquidity · Direct Orderbook',
     requiredScopes: [],
     impossibleBefore:
-      'Directed evolution of a salt-tolerant plastic-eating enzyme used to require pharma-scale budgets, years of benchwork, and millions of blind assays.',
+      'Pre-IPO share transfers were trapped behind opaque 5% brokerage chains, stale spreadsheets, and unverified counterparties.',
     aiUnlock:
-      'Open protein generation stacks (ESM + RFdiffusion) draft stable marine-salinity catalytic candidates in hours for low-cost synthesis in cloud wet labs.',
+      'Proxy Twins anonymously pre-match block size, valuation band, and ROFR structure before either counterparty reveals identity.',
     firstStep:
-      'Pair protein-compute founder Sherry with synthetic biologist Will to generate 20 cold-water halophilic PETase candidates and submit for assay.',
+      'Hunt verified robotics and aerospace founders/angels and pre-qualify secondary appetite via Twin negotiation.',
     broadcastLine:
-      'Microplastics are in every ocean trench. Pair generative protein design with cloud wet labs to engineer an enzyme that digests them.',
-    query: 'protein enzyme molecular biology biotech chemistry polymer synthetic discovery lab founder',
+      'Secondary liquidity match: pairing verified late-stage AI and robotics shareholders with direct $250K–$2M institutional buyers.',
+    query: 'exchange trading liquidity secondary market finance venture capital aerospace robotics founder',
+    pairKeys: ['dir:orcaaerospace.com:hakan-chunton', 'dir:shepherdrobotics.ai:david-fang'],
+    relLeft: 'Direct Sellers',
+    relRight: 'Verified Buyers',
+  },
+  {
+    id: 'founding-cto-voice-ai',
+    channel: 'frontier',
+    intentBadge: 'CO-FOUNDER',
+    timestampLabel: 'Urgent · 11m ago',
+    dealTarget: 'Founding CTO · Equity',
+    title: 'Founding CTO Wanted: Sub-200ms Real-Time Voice & Audio AI',
+    lookingFor:
+      'Seeking a hands-on Founding CTO with WebRTC, streaming ASR/TTS, or neural audio foundation model experience to co-lead a funded real-time voice agent platform.',
+    hook: 'Find engineers who actually ship sub-200ms audio pipelines on GitHub and X—pre-qualified on equity, velocity, and stack.',
+    source: 'Co-Founder Search · Voice AI',
+    requiredScopes: [],
+    impossibleBefore:
+      'Traditional recruiting agencies flood founders with generic resumes while elite real-time audio builders never apply on job boards.',
+    aiUnlock:
+      'Live GitHub + X + Founder Graph discovery pinpoints active streaming-audio authors, and Twins pre-align on architecture and equity split.',
+    firstStep:
+      'Pre-match audio model founders Viktor and Kajo plus live GitHub WebRTC authors for a 15-minute technical deep dive.',
+    broadcastLine:
+      'Urgent co-founder search: hunting a hands-on Founding CTO who has shipped WebRTC and streaming neural voice systems.',
+    query: 'voice audio speech realtime webrtc tts asr streaming synthesis foundation model cto founder',
+    pairKeys: ['dir:elbic.com:viktor-presber', 'dir:elbic.com:kajo-kratzenstein'],
+    relLeft: 'Audio Models',
+    relRight: 'WebRTC Systems',
+  },
+
+  // ========== LANE 2: ENTERPRISE BUYERS, AI TALENT & BIOTECH DEALS ==========
+  {
+    id: 'enterprise-ciso-agent-auth',
+    channel: 'frontier',
+    intentBadge: 'ENTERPRISE',
+    timestampLabel: 'Active · 14m ago',
+    dealTarget: '10x Enterprise Intro',
+    title: 'Enterprise Design Partners for Zero-Trust AI Agent Identity',
+    lookingFor:
+      'Looking for 10 security VPs, CISOs, and fintech platform leads deploying autonomous agents in production who need cryptographic permission boundaries and audit trails.',
+    hook: 'Convert cold enterprise outreach into Twin-negotiated 30-day paid pilots with security decision-makers.',
+    source: 'Enterprise GTM · Agent Security',
+    requiredScopes: [],
+    impossibleBefore:
+      'Breaking into Fortune 500 security teams took 9 months of cold SDR cadences that CISOs delete on sight.',
+    aiUnlock:
+      'Your Twin pre-screens each target’s live compliance stack and negotiates a scoped pilot charter before requesting a 15-minute intro.',
+    firstStep:
+      'Run Twin pre-qualification on security founders Srikar and Owen to map warm CISO introductions and pilot criteria.',
+    broadcastLine:
+      'Enterprise pilot hunt: sourcing 10 CISOs and fintech security leads needing zero-trust identity for production AI agents.',
+    query: 'security identity authentication zero trust cryptography compliance enterprise ciso fintech founder',
+    pairKeys: ['dir:alterauth.com:srikar-dandamuraju', 'dir:pangolin.net:owen-schwartz'],
+    relLeft: 'Zero-Trust Auth',
+    relRight: 'Enterprise Security',
+  },
+  {
+    id: 'principal-gpu-ml-systems',
+    channel: 'frontier',
+    intentBadge: 'AI TALENT',
+    timestampLabel: 'Live · 17m ago',
+    dealTarget: '$350K+ · Founding Eng',
+    title: 'Principal ML Systems Engineer: CUDA Kernels & Inference Scaling',
+    lookingFor:
+      'Hiring a Principal ML Systems Engineer or research co-founder who has optimized vLLM, TensorRT, or custom CUDA kernels to cut multimodal inference latency by 5x.',
+    hook: 'Source top 0.1% kernel and compiler engineers directly from GitHub commits, X threads, and founder networks.',
+    source: 'Technical Recruiting · GPU Systems',
+    requiredScopes: [],
+    impossibleBefore:
+      'Top ML systems engineers ignore LinkedIn InMail and rarely update resumes, leaving teams stuck for months.',
+    aiUnlock:
+      'Cross-platform GitHub + X hunting surfaces engineers publishing real kernel benchmarks, while Twins run an instant technical mutual-fit check.',
+    firstStep:
+      'Hunt GitHub and corpus builders in inference optimization and dispatch Twin-negotiated peer engineering notes.',
+    broadcastLine:
+      'AI talent hunt live: recruiting a Principal ML Systems Engineer with production CUDA kernel and distributed inference track record.',
+    query: 'ml systems cuda kernel compiler gpu distributed inference optimization researcher engineer founder',
+    pairKeys: ['dir:outerport.com:towaki-takikawa', 'dir:decuff.ai:maceo-cardinale-kwik'],
+    relLeft: 'GPU Kernels',
+    relRight: 'Distributed Inference',
+  },
+  {
+    id: 'biotech-protein-assay-partners',
+    channel: 'humanity',
+    intentBadge: 'BIOTECH',
+    timestampLabel: 'Active · 21m ago',
+    dealTarget: 'Wet-Lab + Seed Co-Lead',
+    title: 'Biotech Co-Development: Generative Protein Design & Wet-Lab Assays',
+    lookingFor:
+      'Seeking computational biology founders, cloud wet-lab partners, and bio-VCs to co-develop salt-tolerant industrial enzymes and novel therapeutic binders.',
+    hook: 'Connect generative protein compute teams directly with high-throughput assay labs and biotech seed leads.',
+    source: 'Biotech Deal · Synthetic Biology',
+    requiredScopes: [],
+    impossibleBefore:
+      'Computational bio teams and wet-lab execution partners operated in siloed academic and pharma circles with slow BD cycles.',
+    aiUnlock:
+      'Twins pre-match assay throughput, IP split, and target class between protein-AI builders and synthetic biology labs in minutes.',
+    firstStep:
+      'Pair protein-AI founder Sherry with synthetic biology CEO Will and hunt active biotech seed partners.',
+    broadcastLine:
+      'Biotech collaboration active: matching generative protein design teams with high-throughput wet-lab assay partners and bio-VCs.',
+    query: 'protein design enzyme synthetic biology biotech drug discovery wet lab pharma founder phd',
     pairKeys: ['dir:tamarind.bio:sherry-liu', 'dir:pando.bio:will-cao'],
     relLeft: 'Protein AI',
     relRight: 'Wet-Lab Assay',
   },
   {
-    id: 'open-exoplanet-hunt',
+    id: 'offgrid-solar-datacenter-finance',
     channel: 'frontier',
-    title: 'Discover an Unknown Exoplanet in Open NASA Data',
-    hook: 'NASA publishes terabytes of raw TESS starlight curves daily—AI time-series anomaly detection surfaces missed planetary transits.',
-    source: 'Deep Space · Citizen Astrophysics',
+    intentBadge: 'DEEP TECH',
+    timestampLabel: 'Live · 25m ago',
+    dealTarget: '$1M–$5M Project Debt',
+    title: 'Off-Grid Solar AI Data Centers: Project Finance & Compute Offtake',
+    lookingFor:
+      'Seeking infrastructure debt funds, energy project financiers, and AI labs looking to buy off-grid modular GPU compute that bypasses 4-year utility interconnection queues.',
+    hook: 'Match off-grid NanoDC hardware founders with compute buyers and climate-infrastructure project capital.',
+    source: 'Deep Tech · Energy & Compute',
     requiredScopes: [],
     impossibleBefore:
-      'Hunting worlds beyond our solar system was once restricted to billion-dollar observatories and national astrophysics consortia.',
+      'AI hardware founders struggled to bridge the language gap between GPU compute buyers and traditional energy project finance.',
     aiUnlock:
-      'Public NASA TESS and Kepler archives stream raw photometry to everyone; neural time-series filters isolate faint transit dips missed by standard pipelines.',
+      'Twins pre-qualify MW capacity, $/kWh economics, and offtake creditworthiness before structuring live capital calls.',
     firstStep:
-      'Pair aerospace physics modeler Cameron with orbital specialist Hakan to scan the latest TESS sector and rank the top 50 candidate exoplanet transits.',
+      'Connect off-grid compute CEO Sid with climate-grid founder Marc to line up project finance and compute offtake.',
     broadcastLine:
-      'NASA drops terabytes of raw starlight every week. Spin up an anomaly detector with two aerospace builders and name the next exoplanet.',
-    query: 'astronomy physics satellite aerospace geospatial radar sensor simulation anomaly discovery founder',
-    pairKeys: ['dir:navier.ai:cameron-flannery', 'dir:orcaaerospace.com:hakan-chunton'],
-    relLeft: 'Signal Physics',
-    relRight: 'Orbital Dynamics',
-  },
-  {
-    id: 'sperm-whale-lexicon',
-    channel: 'frontier',
-    title: 'Decode Sperm Whale Clicks',
-    hook: 'Cluster deep-ocean hydrophone codas with self-supervised audio foundation models into the first open non-human lexicon.',
-    source: 'Interspecies AI · Bioacoustics',
-    requiredScopes: ['docs'],
-    impossibleBefore:
-      'Sperm whales have exchanged rhythmic deep-sea click codas for millions of years with zero bilingual dictionary, leaving interspecies translation pure sci-fi.',
-    aiUnlock:
-      'Self-supervised speech foundation models discover recurring acoustic tokens, cadence shifts, and behavioral contexts directly from open hydrophone arrays.',
-    firstStep:
-      'Match audio foundation model founder Viktor with Stanford neuro-speech researcher Allan to cluster open Dominica coda archives into recurring roots.',
-    broadcastLine:
-      'Sperm whales have been talking in deep-ocean clicks for ten million years. Cluster open hydrophone audio and draft Earth’s first non-human lexicon.',
-    query: 'audio speech voice sound signal diarization transcription foundation neural multimodal founder',
-    pairKeys: ['dir:elbic.com:viktor-presber', 'dir:willowvoice.com:allan-guo'],
-    relLeft: 'Acoustic Models',
-    relRight: 'Neural Decoding',
+      'Deep-tech finance live: matching off-grid solar AI compute modules with $1M–$5M project debt and GPU offtake buyers.',
+    query: 'energy solar grid datacenter compute hardware climate infrastructure project finance founder ceo',
+    pairKeys: ['dir:liquidenergy.world:sid-ravikumar', 'dir:plumefinder.com:marc-w'],
+    relLeft: 'Off-Grid Compute',
+    relRight: 'Grid Finance',
   },
 
-  // ========== HUMANITY (5) ==========
+  // ========== LANE 3: BUYERS, CLINICAL PILOTS, STUDIO DEALS & RESEARCH ==========
   {
-    id: 'humanity-orphan-drug',
-    channel: 'humanity',
-    title: 'Repurposed Drugs for Orphan Diseases',
-    hook: 'Sweep millions of papers and approved compound libraries overnight to surface life-saving candidates pharma left behind.',
-    source: 'Medicine · Rare Disease',
+    id: 'cashflow-yield-buyers-b2b',
+    channel: 'creation',
+    intentBadge: 'CASH-FLOW DEAL',
+    timestampLabel: 'Active · 29m ago',
+    dealTarget: '18%–24% Target Yield',
+    title: 'Capital Buyers Acquiring Verified B2B SaaS Recurring Revenue Streams',
+    lookingFor:
+      'Deploying $2M across 10–15 profitable software businesses with >85% gross margin and low churn. Seeking founders or micro-PE operators ready to list cash-flow tranches.',
+    hook: 'Direct buyer-side mandate: pre-qualify revenue quality, retention cohorts, and payout cadence via Twin-to-Twin negotiation.',
+    source: 'Cash-Flow Exchange · Buyer Mandate',
     requiredScopes: [],
     impossibleBefore:
-      'Traditional drug discovery costs billions over a decade, leaving orphan conditions affecting only a few hundred patients permanently unfunded.',
+      'Private yield buyers spent months on broker marketplaces sifting through unverified P&Ls and inflated projections.',
     aiUnlock:
-      'Literature reasoning agents and fast molecular free-energy simulators screen approved safe compounds overnight for immediate clinician review.',
+      'Buyer Twins automatically screen founder portfolios across verified startup graphs and rank the highest-fit cash-flow deals.',
     firstStep:
-      'Connect RNA therapeutics founder Jonny with Cambridge molecular ML professor Miguel to score the top 10 approved repurposing hits for one orphan target.',
+      'Sweep profitable B2B SaaS founders across LinkedIn, X, and the 2,174 Graph and run parallel Twin pre-qualification.',
     broadcastLine:
-      'Pharma walks away when a disease hits only 400 people. Screen approved compound libraries overnight and put real candidates in front of clinicians.',
-    query: 'computational biology drug repurposing rare disease bioinformatics genomics biotech medical researcher',
+      'Buyer mandate live: $2M capital pool hunting profitable B2B SaaS founders for direct recurring revenue cash-flow tranches.',
+    query: 'b2b saas enterprise analytics automation workflow profitable recurring revenue founder ceo',
+    pairKeys: ['dir:daqstra.com:anchit-kumar', 'dir:deepreach.ai:chris-liu'],
+    relLeft: 'Yield Mandate',
+    relRight: 'Verified SaaS',
+  },
+  {
+    id: 'rare-disease-ai-preseed',
+    channel: 'humanity',
+    intentBadge: 'FUNDRAISING',
+    timestampLabel: 'Live · 33m ago',
+    dealTarget: 'Bio-VC Lead · $1M+',
+    title: 'Lead Investor Search: AI Drug Repurposing for Rare Diseases ($3M Round)',
+    lookingFor:
+      'Raising $3M to validate 10 repurposed approved compounds for underserved orphan diseases. Looking for a life-science lead investor and translational clinical advisors.',
+    hook: 'Connect computational drug-repurposing founders directly with biotech lead investors and clinical MDs.',
+    source: 'Healthcare Fundraising · Rare Disease',
+    requiredScopes: [],
+    impossibleBefore:
+      'Orphan drug programs lacked pharma backing and struggled to reach the small global set of thesis-aligned bio-investors.',
+    aiUnlock:
+      'Twins present molecular free-energy evidence and clinical trial feasibility directly to bio-VCs and physician-founders.',
+    firstStep:
+      'Match RNA therapeutics CEO Jonny with Cambridge molecular ML professor Miguel and hunt bio-seed investors.',
+    broadcastLine:
+      'Biotech seed round: hunting a $1M+ lead investor and clinical advisors for AI-accelerated orphan disease drug repurposing.',
+    query: 'computational biology drug discovery molecular ml therapeutics rare disease biotech investor founder',
     pairKeys: ['dir:blank.bio:jonny-hsu', 'dir:angstrom-ai.com:jose-miguel-hernandez-lobato'],
     relLeft: 'Target Discovery',
     relRight: 'Molecular ML',
   },
   {
-    id: 'humanity-silent-voice',
-    channel: 'humanity',
-    title: 'Restore ALS Patient’s Real Voice',
-    hook: 'Skip brain surgery—pair non-invasive EMG/EEG decoding with zero-shot cloning to turn subtle intent into a patient’s own voice.',
-    source: 'Assistive Neuro · Voice Restoration',
+    id: 'founding-robotics-hardware-lead',
+    channel: 'creation',
+    intentBadge: 'CO-FOUNDER',
+    timestampLabel: 'Urgent · 38m ago',
+    dealTarget: 'Head of Mechatronics',
+    title: 'Founding Robotics Lead: Embodied Actuators & Rapid Hardware Sprints',
+    lookingFor:
+      'Seeking a Founding Mechatronics / Robotics Lead who has shipped physical actuators, embedded PCBs, or sim-to-real control policies to build our flagship prototype in 14 days.',
+    hook: 'Find hands-on hardware and robotics builders across GitHub, X, and founder networks—zero recruiting fluff.',
+    source: 'Co-Founder Search · Embodied AI',
     requiredScopes: [],
     impossibleBefore:
-      'Giving voice back to ALS patients meant either invasive cranial implants or slow, robotic eye-tracking spellers stripped of human warmth.',
+      'Hardware leaders with both CAD fabrication and RL motor-control depth are rare and almost never visible to cold recruiters.',
     aiUnlock:
-      'Consumer non-invasive neuromuscular headbands paired with neural intent decoders and zero-shot cloning restore a patient’s authentic timbre in real time.',
+      'Multi-platform hunting locates open-hardware and robotics builders directly, while Twins pre-vet BOM, timeline, and equity expectations.',
     firstStep:
-      'Match Stanford neuro-voice founder Allan with streaming audio CTO Kajo to prototype 20 daily phrases from a 60-second archival family recording.',
+      'Pre-qualify robotics scientist David and neural-CAD founder Towaki alongside live GitHub robotics maintainers.',
     broadcastLine:
-      'No open-brain surgery required. Combine non-invasive neural decoding with zero-shot cloning so locked-in voices speak as themselves again.',
-    query: 'brain computer interface EEG neuroscience speech synthesis voice cloning assistive hardware',
-    pairKeys: ['dir:willowvoice.com:allan-guo', 'dir:elbic.com:kajo-kratzenstein'],
-    relLeft: 'Neural Intent',
-    relRight: 'Voice Synthesis',
+      'Urgent robotics search: recruiting a Founding Mechatronics Lead experienced in embodied actuators and sim-to-real hardware sprints.',
+    query: 'robotics embodied ai hardware actuator mechatronics cad pcb drone control founder engineer',
+    pairKeys: ['dir:shepherdrobotics.ai:david-fang', 'dir:outerport.com:towaki-takikawa'],
+    relLeft: 'Embodied Control',
+    relRight: 'Neural CAD',
   },
   {
-    id: 'humanity-nostr-memory',
+    id: 'enterprise-clinical-biomarker-pilots',
     channel: 'humanity',
-    title: 'Preserve Grandparent’s Voice on Nostr',
-    hook: 'Keep a family’s stories, idioms, and voice alive forever using local models and family-held Nostr E2EE keys—zero big-tech cloud.',
-    source: 'Living Archive · Nostr E2EE',
-    requiredScopes: ['contacts'],
-    impossibleBefore:
-      'When elders pass, decades of stories vanish into fragile phones or proprietary clouds that shut down without warning.',
-    aiUnlock:
-      'Local voice synthesis, personal memory graphs, and censorship-resistant Nostr end-to-end encryption seal living oral history under family-owned keys.',
-    firstStep:
-      'Pair local-memory protocol maintainer Nicholas with zero-trust identity founder Srikar to seal a 30-minute family interview into an encrypted Nostr vault.',
-    broadcastLine:
-      'Don’t trust a cloud subscription with family memory. Seal a grandparent’s voice, stories, and idioms on Nostr under your own cryptographic keys.',
-    query: 'nostr cryptography decentralized storage voice AI personal memory local LLM privacy',
-    pairKeys: ['dir:mousecat.ai:nicholas-aldridge', 'dir:alterauth.com:srikar-dandamuraju'],
-    relLeft: 'Memory Protocol',
-    relRight: 'Key Custody',
-  },
-  {
-    id: 'humanity-n1-longevity',
-    channel: 'humanity',
-    title: 'Turn Global Longevity Trials into Your N=1 Lab',
-    hook: 'Connect peer-reviewed clinical evidence directly to your blood panels and wearables for rigorous, safety-bounded N=1 tracking.',
-    source: 'Evidence Medicine · Biomarkers',
+    intentBadge: 'ENTERPRISE',
+    timestampLabel: 'Active · 42m ago',
+    dealTarget: 'Health System Pilots',
+    title: 'Clinical Buyers & Health Systems for Evidence-Based Biomarker AI',
+    lookingFor:
+      'Looking for chief medical officers, longevity clinic directors, and diagnostic lab executives ready to pilot automated clinical trial synthesis and longitudinal biomarker tracking.',
+    hook: 'Bridge MD-verified clinical AI founders directly with healthcare buyers and diagnostic partners.',
+    source: 'Enterprise Health · Clinical Pilots',
     requiredScopes: ['calendar'],
     impossibleBefore:
-      'Cutting-edge clinical literature was trapped behind jargon and concierge longevity clinics reserved for billionaires.',
+      'Selling clinical AI into medical groups required years of conference networking before reaching a single practicing CMO.',
     aiUnlock:
-      'Clinical synthesis engines map peer-reviewed trial outcomes onto personal lab panels and wearable streams with clear guardrails and measurable endpoints.',
+      'Twins pre-verify HIPAA readiness, clinical accuracy benchmarks, and EHR integration scope before booking physician calls.',
     firstStep:
-      'Connect clinical AI physician Dereck with biomarker data founder Abhishek to convert 50 recent trials and your latest blood panel into an N=1 dashboard.',
+      'Connect clinical AI physician Dereck with biomarker founder Abhishek and hunt healthcare operator buyers.',
     broadcastLine:
-      'You don’t need a billionaire’s concierge doctor. Wire peer-reviewed longevity trials directly to your own blood biomarkers and measure what works.',
-    query: 'longevity medicine clinical trials biomarkers aging biology health tech wearable data',
+      'Healthcare enterprise match: connecting MD-verified clinical AI with longevity clinics and health system pilot buyers.',
+    query: 'clinical ai medicine health tech biomarkers diagnostics longevity physician hospital founder md',
     pairKeys: ['dir:glass.health:dereck-paul', 'dir:askanatomic.com:abhishek-bhayana'],
     relLeft: 'Clinical AI',
     relRight: 'Biomarker Data',
   },
-  {
-    id: 'humanity-sensory-glasses',
-    channel: 'humanity',
-    title: '$150 Open Sensory Glasses',
-    hook: 'Translate sight into spatial bone-conduction audio and micro-haptics using edge vision models and open-source hardware.',
-    source: 'Sensory Equity · Open Hardware',
-    requiredScopes: [],
-    impossibleBefore:
-      'Assistive sensory wearables cost thousands, shipped as closed black boxes, and rarely adapted to real-world navigation needs.',
-    aiUnlock:
-      'Sub-watt edge vision models coupled with micro-cameras, spatial bone conduction, and tactile actuators put real-time sensory translation at a $150 BOM.',
-    firstStep:
-      'Match edge-vision veteran Yoeven with wearable hardware CTO Harish to assemble a first obstacle-to-spatial-audio prototype this week.',
-    broadcastLine:
-      'Turn geometry into spatial sound and micro-haptics. Two builders with edge vision and open hardware can ship $150 sensory glasses for everyone.',
-    query: 'computer vision embedded hardware accessibility wearable spatial audio haptic assistive tech',
-    pairKeys: ['dir:interfaze.ai:yoeven-d-khemlani', 'dir:markovstudios.com:harish-ashok'],
-    relLeft: 'Edge Vision',
-    relRight: 'Haptic Hardware',
-  },
 
-  // ========== CREATION (5) ==========
+  // ========== LANE 4: CREATIVE FINANCING, FORMAL AI, NEURO & CLIMATE BUYERS ==========
   {
-    id: 'creation-lost-score-premiere',
+    id: 'ai-cinema-slate-financing',
     channel: 'creation',
-    title: 'Complete Lost Score & Premiere It Live',
-    hook: 'Reconstruct missing centuries-old orchestral movements with symbolic music models and stage a cross-century live premiere.',
-    source: 'Temporal Craft · Acoustic Revival',
+    intentBadge: 'FUNDRAISING',
+    timestampLabel: 'Live · 46m ago',
+    dealTarget: '$500K–$1.5M Slate',
+    title: 'AI Cinema & 3D World Studio: Co-Production & Media Financing Partners',
+    lookingFor:
+      'Seeking entertainment angels, media funds, and distribution executives to co-finance a 90-minute AI-native sci-fi feature produced by a 3-person team at 1/20th traditional VFX cost.',
+    hook: 'Match AI filmmaking CTOs and 3D world-engine founders with bold media financiers and festival distributors.',
+    source: 'Media Deal · AI Cinema Production',
     requiredScopes: [],
     impossibleBefore:
-      'Completing a fragmented classical manuscript and hearing it performed required conservatory doctorates and a six-figure symphony budget.',
+      'Independent sci-fi films needed $20M+ studio greenlights, shutting out small technical director teams.',
     aiUnlock:
-      'Symbolic music models infer period-accurate counterpoint from surviving bars while AI sound engines prepare live chamber arrangements in days.',
+      'Character-consistent video generation and real-time 3D world engines shrink budgets 20x, while Twins match creative tech teams with financiers.',
     firstStep:
-      'Connect AI audio founder Youssef with cinema-tech CTO Gauri to complete a 90-second lost chamber fragment and master the rehearsal stem.',
+      'Connect AI cinema CTO Gauri with 3D world engine founder Marcus and source media angels.',
     broadcastLine:
-      'Centuries-old manuscripts are waiting in museum archives. Complete the missing movements with symbolic AI and premiere them live.',
-    query: 'generative music AI audio synthesis sound design composer creative media founder',
-    pairKeys: ['dir:wondercraft.ai:youssef-rizk', 'dir:koyal.ai:gauri-agarwal'],
-    relLeft: 'Audio Studio',
-    relRight: 'Visual Direction',
-  },
-  {
-    id: 'creation-solo-scifi-feature',
-    channel: 'creation',
-    title: 'Direct 90-Minute Sci-Fi Film Solo',
-    hook: 'Fit a 100-person VFX studio inside a laptop and ship a festival-grade 90-minute sci-fi feature without waiting for studio financing.',
-    source: 'Cinema · Solo Production',
-    requiredScopes: [],
-    impossibleBefore:
-      'Producing a theatrical sci-fi feature demanded tens of millions in financing, massive soundstages, and multi-continent VFX houses.',
-    aiUnlock:
-      'Character-consistent video generation and real-time 3D collaborative world engines compress an entire studio pipeline to one director and two collaborators.',
-    firstStep:
-      'Pair AI filmmaking CTO Gauri with 3D world engine founder Marcus to lock look-dev and render a 3-minute festival proof-of-concept reel.',
-    broadcastLine:
-      'Stop waiting for studio greenlights. Put consistent AI cinema and a real-time 3D world engine together and direct a 90-minute sci-fi feature solo.',
-    query: 'AI video generation filmmaking VFX studio creative tools cinema director founder',
+      'Media financing live: pairing AI filmmaking and 3D world-engine founders with $500K–$1.5M co-production partners.',
+    query: 'ai video filmmaking cinema 3d world engine vfx creative media studio audio director founder',
     pairKeys: ['dir:koyal.ai:gauri-agarwal', 'dir:summerengine.com:marcus-teller'],
     relLeft: 'AI Cinema',
     relRight: '3D World Engine',
   },
   {
-    id: 'creation-hometown-climate-twin',
-    channel: 'creation',
-    title: 'Simulate 100,000 Hometown Storms',
-    hook: 'Run neural weather surrogates over open elevation and grid data to uncover flood and blackout blind spots six months early.',
-    source: 'Civic Compute · Grid Resilience',
+    id: 'formal-verification-research-cofounder',
+    channel: 'frontier',
+    intentBadge: 'AI TALENT',
+    timestampLabel: 'Active · 51m ago',
+    dealTarget: 'Research Co-Founder',
+    title: 'Formal Verification & Lean 4 Proof-Search Co-Founder for Mission-Critical AI',
+    lookingFor:
+      'Seeking an IOI/IMO medalist, Lean 4 contributor, or formal methods PhD to co-found an AI verification engine guaranteeing bug-free smart contracts, aerospace code, and math proofs.',
+    hook: 'Hunt proven theorem-proving and formal-verification builders across GitHub, X, and academic founder graphs.',
+    source: 'Deep-Tech Co-Founder · Formal AI',
+    requiredScopes: [],
+    impossibleBefore:
+      'Elite formal-methods researchers were scattered across small university labs and invisible to commercial founding teams.',
+    aiUnlock:
+      'Cross-platform discovery finds active Lean 4 and proof-search authors while Twins align on commercial use cases and compute grants.',
+    firstStep:
+      'Pre-qualify formal search PhD Shayan and quantum math CEO Brandon alongside live GitHub Lean 4 contributors.',
+    broadcastLine:
+      'Research co-founder search: hunting Lean 4 and formal verification PhDs to build mathematically verified AI code engines.',
+    query: 'formal verification lean theorem proof math combinatorics cryptography quantum researcher phd founder',
+    pairKeys: ['dir:research.repovive.com:shayan-chashm-jahan', 'dir:conductorquantum.com:brandon-severin'],
+    relLeft: 'Formal Search',
+    relRight: 'Math Modeling',
+  },
+  {
+    id: 'assistive-neuro-hardware-angels',
+    channel: 'humanity',
+    intentBadge: 'BIOTECH',
+    timestampLabel: 'Live · 56m ago',
+    dealTarget: '$50K–$250K Angels',
+    title: 'Non-Invasive Neural Voice & Sensory Wearables: Angel Syndicate & Advisors',
+    lookingFor:
+      'Building sub-$150 edge-vision sensory glasses and non-invasive EMG voice restoration for ALS patients. Seeking impact angels, hardware advisors, and FDA regulatory partners.',
+    hook: 'Unite neuro-voice researchers, edge-vision hardware builders, and mission-driven angel syndicates.',
+    source: 'Neuro-Hardware · Angel Syndicate',
+    requiredScopes: [],
+    impossibleBefore:
+      'Assistive neuro-hardware fell into the funding gap between consumer electronics VCs and clinical med-device funds.',
+    aiUnlock:
+      'Twins rapidly surface mission-aligned hardware angels and clinical advisors who have navigated non-invasive wearable launches.',
+    firstStep:
+      'Match Stanford neuro-voice CEO Allan with edge-vision founder Yoeven and wearable CTO Harish.',
+    broadcastLine:
+      'Impact angel syndicate live: backing non-invasive neural voice restoration and $150 edge-vision assistive glasses.',
+    query: 'neuroscience voice synthesis edge computer vision wearable hardware assistive medical angel founder',
+    pairKeys: ['dir:willowvoice.com:allan-guo', 'dir:interfaze.ai:yoeven-d-khemlani'],
+    relLeft: 'Neural Voice',
+    relRight: 'Edge Hardware',
+  },
+  {
+    id: 'utility-grid-storm-risk-buyers',
+    channel: 'frontier',
+    intentBadge: 'DEEP TECH',
+    timestampLabel: 'Active · 1h ago',
+    dealTarget: '5x Utility Contracts',
+    title: 'Utility & Insurtech Buyers for AI Storm & Substation Risk Simulation',
+    lookingFor:
+      'Seeking electric utility executives, reinsurance underwriters, and municipal resilience directors who need 100,000-scenario local storm and grid-outage forecasting.',
+    hook: 'Connect neural weather & geospatial physics founders with enterprise utility and insurance buyers.',
+    source: 'Climate Enterprise · Grid Resilience',
     requiredScopes: ['email'],
     impossibleBefore:
-      'Coupled urban hydrology and power-grid stress testing required national supercomputers, leaving local towns blind until disasters hit.',
+      'Selling neural physics simulations into conservative utilities and insurers required warm industry credibility and ROI proof.',
     aiUnlock:
-      'Neural physics surrogates compress million-core storm ensembles into minutes on cloud GPUs, exposing vulnerable substations before storm season.',
+      'Twins run tailored regional outage-loss estimates during pre-qualification so utility buyers enter calls ready to pilot.',
     firstStep:
-      'Match climate-grid modeler Marc with off-grid compute founder Sid to map your hometown’s low-lying substations and draft an emergency microgrid plan.',
+      'Pair climate-grid founder Marc with aerospace physics modeler Cameron and hunt utility/insurtech decision-makers.',
     broadcastLine:
-      'Run 100,000 storm simulations for your own hometown in an afternoon—spot every flood and substation blind spot before extreme weather arrives.',
-    query: 'climate tech weather forecasting geospatial energy grid simulation resilience founder',
-    pairKeys: ['dir:plumefinder.com:marc-w', 'dir:liquidenergy.world:sid-ravikumar'],
+      'Utility buyer hunt active: matching neural storm-risk simulation founders with 5 electric utility and reinsurance pilot contracts.',
+    query: 'climate weather geospatial energy grid utility insurance physics simulation resilience founder',
+    pairKeys: ['dir:plumefinder.com:marc-w', 'dir:navier.ai:cameron-flannery'],
     relLeft: 'Climate Grid',
-    relRight: 'Off-Grid Power',
-  },
-  {
-    id: 'creation-babel-inventor-mesh',
-    channel: 'creation',
-    title: 'Inventor Roundtable Across 30 Rare Languages',
-    hook: 'Unite overlooked non-English inventors in a censorship-resistant Nostr voice mesh with zero-friction real-time technical translation.',
-    source: 'Open Protocol · Global Mesh',
-    requiredScopes: [],
-    impossibleBefore:
-      'English dominance and algorithmic platform walls kept brilliant hardware and math inventors outside major hubs isolated for life.',
-    aiUnlock:
-      'Nostr’s open relays paired with low-resource open-weight translation agents let inventors across 30+ languages co-design schematics live.',
-    firstStep:
-      'Pair zero-trust tunnel author Owen with open-inference founder Maceo to spin up a multilingual encrypted Nostr roundtable relay.',
-    broadcastLine:
-      'Genius doesn’t only speak English. Wire Nostr relays to low-resource AI translation and host an inventor roundtable across 30 rare languages.',
-    query: 'decentralized protocol Nostr cryptography peer to peer multilingual AI social graph founder',
-    pairKeys: ['dir:pangolin.net:owen-schwartz', 'dir:decuff.ai:maceo-cardinale-kwik'],
-    relLeft: 'Encrypted Mesh',
-    relRight: 'Multilingual AI',
-  },
-  {
-    id: 'creation-14day-open-robot',
-    channel: 'creation',
-    title: 'Ship Working Physical Robot in 14 Days',
-    hook: 'Generate parametric CAD, rigid-body physics sims, and motor control policies with AI—then fabricate a working robot in two weeks.',
-    source: 'Embodied Hardware · 14-Day Sprint',
-    requiredScopes: [],
-    impossibleBefore:
-      'Taking a robot from sketch to moving metal required mechanical, PCB, firmware, and control teams plus months of costly tooling.',
-    aiUnlock:
-      'AI-authored parametric CAD, neural physics verification, and rapid CNC/3D fab chains compress months of mechatronics into a 14-day sprint.',
-    firstStep:
-      'Match embodied robotics scientist David with ex-NVIDIA 3D simulation founder Towaki to generate and print the first actuated joint assembly today.',
-    broadcastLine:
-      'Don’t leave your hardware idea on paper. Pair neural CAD simulation with embodied control and ship a moving physical robot in 14 days.',
-    query: 'robotics open source hardware CAD PCB manufacturing drone prototype embodied AI founder',
-    pairKeys: ['dir:shepherdrobotics.ai:david-fang', 'dir:outerport.com:towaki-takikawa'],
-    relLeft: 'Embodied Control',
-    relRight: 'Neural CAD',
+    relRight: 'Signal Physics',
   },
 ];
+
+export const IDEA_ITEMS = INITIAL_IDEAS;
 
 export function founderToPlatformPerson(f: FounderProfile, rankBump = 0): PlatformPerson {
   return {

@@ -70,11 +70,9 @@ export function resolveStandalonePortraitUrl(rawUrl: string, backendOnline = fal
     if (ASSET_BASE.includes('/studio/')) {
       return `${ASSET_BASE}../portraits/${filename}`;
     }
-    // When local :8000 backend is online, serve via local Vite proxy `/portraits/`
-    if (backendOnline) {
-      return clean;
-    }
-    // Standalone at root `/` without backend -> load real portrait from GitHub Pages corpus host
+    // Always resolve founder portraits from the verified public corpus host so both local dev
+    // (where /portraits may not be proxied) and deployed web render real portraits reliably.
+    void backendOnline;
     return `${GITHUB_PAGES_PORTRAIT_BASE}${filename}`;
   }
   return clean;

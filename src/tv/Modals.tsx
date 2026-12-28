@@ -240,6 +240,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [testResult, setTestResult] = useState<DirectLlmTestResult | null>(null);
   const [serverUrlInput, setServerUrlInput] = useState<string>(() => readServerUrl());
   const [serverPanelOpen, setServerPanelOpen] = useState(false);
+  const [searchKeysOpen, setSearchKeysOpen] = useState(false);
   const [accountServerInput, setAccountServerInput] = useState<string>(() => privy.accountServerUrl);
   const [privyOverrideInput, setPrivyOverrideInput] = useState<string>(() => privy.privyAppIdOverride);
   const [savingAccountServer, setSavingAccountServer] = useState(false);
@@ -1034,6 +1035,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       apiKey: byok.apiKey.trim(),
                       baseUrl: byok.baseUrl.trim(),
                       model: byok.model.trim(),
+                      tavilyApiKey: (byok.tavilyApiKey || '').trim(),
+                      serperApiKey: (byok.serperApiKey || '').trim(),
+                      braveApiKey: (byok.braveApiKey || '').trim(),
                     };
                     writeByokConfig(cleaned);
                     onByokUpdated?.(cleaned);
@@ -1150,7 +1154,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       type="button"
                       className="tv-btn-ghost tv-btn-sm"
                       onClick={() => {
-                        const cleared: ByokConfig = { provider: '', apiKey: '', baseUrl: '', model: '' };
+                        const cleared: ByokConfig = {
+                          provider: '',
+                          apiKey: '',
+                          baseUrl: '',
+                          model: '',
+                          tavilyApiKey: byok.tavilyApiKey || '',
+                          serperApiKey: byok.serperApiKey || '',
+                          braveApiKey: byok.braveApiKey || '',
+                        };
                         setByok(cleared);
                         writeByokConfig(cleared);
                         setTestResult(null);
@@ -1172,6 +1184,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             apiKey: byok.apiKey.trim(),
                             baseUrl: byok.baseUrl.trim(),
                             model: byok.model.trim(),
+                            tavilyApiKey: (byok.tavilyApiKey || '').trim(),
+                            serperApiKey: (byok.serperApiKey || '').trim(),
+                            braveApiKey: (byok.braveApiKey || '').trim(),
                           };
                           setTestingLlm(true);
                           setTestResult(null);
@@ -1197,6 +1212,87 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </div>
                   </div>
                 </form>
+
+                {/* Collapsible Optional Live X & LinkedIn Web Search Key (Tavily / Serper / Brave) */}
+                <div className="tv-card">
+                  <div className="tv-row-between">
+                    <div>
+                      <div className="tv-eyebrow">Live X &amp; LinkedIn Web Search Key (Optional Tavily / Serper)</div>
+                      <div className="tv-caption" style={{ marginTop: 2 }}>
+                        {byok.tavilyApiKey || byok.serperApiKey || byok.braveApiKey
+                          ? 'Live web discovery key configured — pulls real-time X, LinkedIn & Reddit profiles'
+                          : 'Optional · GitHub Live API + 2,174 Verified Graph + X-Ray Search already work without a key'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-xs"
+                      onClick={() => setSearchKeysOpen((o) => !o)}
+                    >
+                      <span>{searchKeysOpen ? 'Hide' : 'Configure'}</span>
+                    </button>
+                  </div>
+
+                  {searchKeysOpen && (
+                    <div className="tv-stack" style={{ marginTop: 12 }}>
+                      <label className="tv-field">
+                        <span>Tavily API Key (Recommended · works directly in browser for live X &amp; LinkedIn)</span>
+                        <input
+                          type="password"
+                          className="tv-input"
+                          autoComplete="off"
+                          placeholder="tvly-..."
+                          value={byok.tavilyApiKey || ''}
+                          onChange={(e) => setByok((p) => ({ ...p, tavilyApiKey: e.target.value }))}
+                        />
+                      </label>
+                      <div className="tv-grid-2">
+                        <label className="tv-field">
+                          <span>Serper API Key (Optional · Backend Proxy)</span>
+                          <input
+                            type="password"
+                            className="tv-input"
+                            autoComplete="off"
+                            placeholder="Serper key..."
+                            value={byok.serperApiKey || ''}
+                            onChange={(e) => setByok((p) => ({ ...p, serperApiKey: e.target.value }))}
+                          />
+                        </label>
+                        <label className="tv-field">
+                          <span>Brave Search Key (Optional · Backend Proxy)</span>
+                          <input
+                            type="password"
+                            className="tv-input"
+                            autoComplete="off"
+                            placeholder="BSA..."
+                            value={byok.braveApiKey || ''}
+                            onChange={(e) => setByok((p) => ({ ...p, braveApiKey: e.target.value }))}
+                          />
+                        </label>
+                      </div>
+                      <div className="tv-row-between">
+                        <span className="tv-caption">Stored locally in your browser only.</span>
+                        <button
+                          type="button"
+                          className="tv-btn-primary tv-btn-xs"
+                          onClick={() => {
+                            const next: ByokConfig = {
+                              ...byok,
+                              tavilyApiKey: (byok.tavilyApiKey || '').trim(),
+                              serperApiKey: (byok.serperApiKey || '').trim(),
+                              braveApiKey: (byok.braveApiKey || '').trim(),
+                            };
+                            writeByokConfig(next);
+                            onByokUpdated?.(next);
+                            onToast('Saved live web search keys');
+                          }}
+                        >
+                          Save Search Keys
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {/* Collapsible Optional Loka Backend Server & Integrations Probe */}
                 <div className="tv-card">

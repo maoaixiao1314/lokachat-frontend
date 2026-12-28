@@ -40,6 +40,14 @@ const STANDALONE_TRAINING_KEY = TWIN_TRAINING_STORAGE_KEY;
 
 let lastBackendReachable: boolean | null = null;
 
+export function getLastBackendReachable(): boolean | null {
+  return lastBackendReachable;
+}
+
+export function setLastBackendReachable(val: boolean | null) {
+  lastBackendReachable = val;
+}
+
 export function readServerUrl(): string {
   if (typeof window === 'undefined') return '';
   try {
@@ -74,10 +82,21 @@ export interface ByokConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
+  tavilyApiKey?: string;
+  serperApiKey?: string;
+  braveApiKey?: string;
 }
 
 export function readByokConfig(): ByokConfig {
-  const empty: ByokConfig = { provider: '', apiKey: '', baseUrl: '', model: '' };
+  const empty: ByokConfig = {
+    provider: '',
+    apiKey: '',
+    baseUrl: '',
+    model: '',
+    tavilyApiKey: '',
+    serperApiKey: '',
+    braveApiKey: '',
+  };
   if (typeof window === 'undefined') return empty;
   try {
     const raw = window.localStorage.getItem(BYOK_STORAGE_KEY);
@@ -95,6 +114,9 @@ export function readByokConfig(): ByokConfig {
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
       model: typeof parsed.model === 'string' ? parsed.model : '',
+      tavilyApiKey: typeof parsed.tavilyApiKey === 'string' ? parsed.tavilyApiKey : '',
+      serperApiKey: typeof parsed.serperApiKey === 'string' ? parsed.serperApiKey : '',
+      braveApiKey: typeof parsed.braveApiKey === 'string' ? parsed.braveApiKey : '',
     };
   } catch {
     return empty;
@@ -144,6 +166,10 @@ export interface PlatformPerson {
   companyDescription?: string;
   linkedinUrl?: string;
   twitterUrl?: string;
+  redditUrl?: string;
+  sourcePlatform?: 'corpus' | 'x' | 'linkedin' | 'reddit' | 'github';
+  discoveryMode?: string;
+  evidenceSnippet?: string;
   matchPct: number;
   passedChecks: number;
   totalChecks: number;
@@ -599,6 +625,38 @@ function normalizePerson(raw: Record<string, unknown>, idx: number): PlatformPer
         ? raw.twitter_url
         : typeof raw.twitterUrl === 'string'
           ? raw.twitterUrl
+          : undefined,
+    redditUrl:
+      typeof raw.reddit_url === 'string'
+        ? raw.reddit_url
+        : typeof raw.redditUrl === 'string'
+          ? raw.redditUrl
+          : undefined,
+    sourcePlatform:
+      raw.source_platform === 'x' ||
+      raw.source_platform === 'linkedin' ||
+      raw.source_platform === 'reddit' ||
+      raw.source_platform === 'github' ||
+      raw.source_platform === 'corpus'
+        ? raw.source_platform
+        : raw.sourcePlatform === 'x' ||
+            raw.sourcePlatform === 'linkedin' ||
+            raw.sourcePlatform === 'reddit' ||
+            raw.sourcePlatform === 'github' ||
+            raw.sourcePlatform === 'corpus'
+          ? raw.sourcePlatform
+          : undefined,
+    discoveryMode:
+      typeof raw.discovery_mode === 'string'
+        ? raw.discovery_mode
+        : typeof raw.discoveryMode === 'string'
+          ? raw.discoveryMode
+          : undefined,
+    evidenceSnippet:
+      typeof raw.evidence_snippet === 'string'
+        ? raw.evidence_snippet
+        : typeof raw.evidenceSnippet === 'string'
+          ? raw.evidenceSnippet
           : undefined,
     matchPct,
     passedChecks: Math.min(totalChecks, Math.max(1, Math.round(rawChecks))),
