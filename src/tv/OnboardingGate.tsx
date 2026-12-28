@@ -49,10 +49,10 @@ export interface LokaJourneyProfile {
 const TWIN_SUGGESTIONS = ['Nora', 'Atlas', 'Sora', 'Lyra'] as const;
 
 const INITIAL_GOAL_OPTIONS = [
-  { id: 'cashflow-saas-listing', label: 'Cash-Flow SaaS Founders' },
-  { id: 'seed-ai-infra-round', label: 'AI Seed Investors' },
-  { id: 'founding-cto-voice-ai', label: 'Founding CTOs' },
-  { id: 'enterprise-ciso-agent-auth', label: 'Enterprise Buyers' },
+  { id: 'cashflow-saas-listing', label: 'Profitable AI SaaS founders' },
+  { id: 'seed-ai-infra-round', label: 'AI infra seed investors' },
+  { id: 'founding-cto-voice-ai', label: 'Founding Voice AI CTO' },
+  { id: 'enterprise-ciso-agent-auth', label: 'Enterprise AI buyers' },
 ] as const;
 
 const COUNTRY_CODES = [
@@ -249,7 +249,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       return 'Nora';
     }
   });
-  const [selectedGoalId, setSelectedGoalId] = useState<string>(INITIAL_GOAL_OPTIONS[0].id);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isStaticHostedStandalone) {
@@ -440,9 +440,13 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setBusy(true);
     setError('');
     try {
-      // Save chosen initial mandate so the workspace immediately hunts that goal
+      // Save optional initial goal so Home can pre-warm matches silently in the background
       try {
-        window.localStorage.setItem(INITIAL_IDEA_STORAGE_KEY, selectedGoalId);
+        if (selectedGoalId) {
+          window.localStorage.setItem(INITIAL_IDEA_STORAGE_KEY, selectedGoalId);
+        } else {
+          window.localStorage.removeItem(INITIAL_IDEA_STORAGE_KEY);
+        }
       } catch {
         // ignore
       }
@@ -565,26 +569,13 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <LokaBrandMark size={20} />
             <span>LokaChat</span>
           </div>
-          <div className="tv-ambient-nav">
-            <span>Discover</span>
-            <span>Review</span>
-            <span>Connected</span>
+          <div className="tv-ambient-right">
+            <span className="tv-ambient-pill">Intros</span>
+            <span className="tv-ambient-pill">NO · Nora</span>
           </div>
-          <div className="tv-ambient-pill">100x Open-Web Superconnector</div>
         </div>
 
         <div className="tv-ambient-center">
-          <div className="tv-ambient-live-pill">
-            <span className="tv-dot-live" />
-            <span>Double opt-in · 100x Open-Web Superconnector</span>
-          </div>
-
-          <h2 className="tv-ambient-headline">I can introduce you to anyone.</h2>
-          <p className="tv-ambient-sub">
-            Your 1:1 AI Twin scouts X, LinkedIn, Reddit, GitHub &amp; 2,174 verified founders — and
-            only introduces once both sides say yes.
-          </p>
-
           <div className="tv-ambient-avatars">
             {backdropFounders.map((founder) => (
               <div key={founder.key} className="tv-ambient-avatar">
@@ -600,15 +591,22 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             ))}
           </div>
 
-          <div className="tv-ambient-preview-list">
-            {backdropFounders.slice(0, 3).map((founder) => (
-              <div key={`row-${founder.key}`} className="tv-ambient-preview-row">
-                <div className="tv-ambient-row-left">
-                  <span className="tv-ambient-row-name">{founder.name}</span>
-                  <span className="tv-ambient-row-role">{founder.role}</span>
-                </div>
-                <span className="tv-ambient-row-score">{founder.matchPctDefault}% Fit</span>
-              </div>
+          <h2 className="tv-ambient-headline">Who do you want to meet?</h2>
+          <p className="tv-ambient-sub">
+            Your Twin searches X, LinkedIn, Reddit, GitHub &amp; 2,174 founders — talks to their
+            Twin first, and only introduces once you both say yes.
+          </p>
+
+          <div className="tv-ambient-search-pill">
+            <span>Connect me with profitable AI SaaS founders or seed investors…</span>
+            <span className="tv-ambient-search-btn">Find →</span>
+          </div>
+
+          <div className="tv-ambient-chips">
+            {INITIAL_GOAL_OPTIONS.map((g) => (
+              <span key={g.id} className="tv-ambient-chip">
+                {g.label}
+              </span>
             ))}
           </div>
         </div>
@@ -756,7 +754,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
                 {smsDeliveryMode === 'dev_fallback' && (
                   <div className="tv-onboard-sms-banner">
-                    <span>Local dev mode · no carrier SMS sent</span>
+                    <span>Preview mode · no SMS sent</span>
                     {serverDevCode && (
                       <button
                         type="button"
@@ -774,7 +772,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
                 {smsDeliveryMode === 'static_preview' && previewOtp && (
                   <div className="tv-onboard-sms-banner">
-                    <span>Static preview · no carrier SMS sent</span>
+                    <span>Preview mode · no SMS sent</span>
                     <button
                       type="button"
                       className="tv-dev-code-chip"
@@ -894,14 +892,16 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
               </div>
 
               <div className="tv-field">
-                <span>Who do you want to meet first?</span>
+                <span>Who do you want to meet first? (optional)</span>
                 <div className="tv-onboard-goal-grid" role="group" aria-label="Initial search goal">
                   {INITIAL_GOAL_OPTIONS.map((goal) => (
                     <button
                       key={goal.id}
                       type="button"
                       className={`tv-onboard-goal-pill ${selectedGoalId === goal.id ? 'is-selected' : ''}`}
-                      onClick={() => setSelectedGoalId(goal.id)}
+                      onClick={() =>
+                        setSelectedGoalId((curr) => (curr === goal.id ? null : goal.id))
+                      }
                     >
                       <span>{goal.label}</span>
                       {selectedGoalId === goal.id && <IconCheck size={12} />}
