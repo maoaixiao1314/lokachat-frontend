@@ -457,7 +457,10 @@ createRoot(document.getElementById("root")!).render(
         ? <ExperienceIdentity />
         : location.pathname === "/design"
           ? <div className="h5-phone"><Workspace /></div>
-          : location.pathname === "/studio" || location.pathname.startsWith("/studio/")
+          : location.pathname === "/studio" ||
+              location.pathname.startsWith("/studio/") ||
+              location.pathname.endsWith("/studio") ||
+              location.pathname.endsWith("/studio/")
             ? <TwinErrorBoundary><PrivyStudioBridge><TvClientApp /></PrivyStudioBridge></TwinErrorBoundary>
             : twinPage
               ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
