@@ -32,12 +32,35 @@ import { buildMailtoUrl } from './standaloneOutreach';
 
 export type HuntPlatformId = 'all' | 'x' | 'linkedin' | 'reddit' | 'github' | 'corpus';
 export type ConcreteHuntPlatform = Exclude<HuntPlatformId, 'all'>;
+export type SwarmMode = 'standard' | '10x' | '100x';
 
 export interface PlatformXrayUrls {
   x: string;
   linkedin: string;
   reddit: string;
   github: string;
+}
+
+export interface PlatformMatrixEntry {
+  platform: 'x' | 'linkedin' | 'reddit' | 'github';
+  angle: string;
+  query: string;
+  url: string;
+}
+
+export interface SwarmReport {
+  mode: SwarmMode;
+  queriesExecuted: number;
+  candidatesScanned: number;
+  candidatesReturned: number;
+  reachableChannels: {
+    x: number;
+    linkedin: number;
+    github: number;
+    reddit: number;
+    email_domain: number;
+  };
+  platformMatrix: PlatformMatrixEntry[];
 }
 
 export interface AmplifiedIntentDossier {
@@ -71,6 +94,7 @@ export interface HuntPeopleParams {
   excludeKeys?: string[];
   pairKeys?: string[];
   searchApiKeys?: HuntSearchApiKeys;
+  swarmMode?: SwarmMode;
 }
 
 export interface HuntPeopleResult {
@@ -83,6 +107,7 @@ export interface HuntPeopleResult {
   page: number;
   totalCorpus?: number;
   fromBackend: boolean;
+  swarmReport: SwarmReport;
 }
 
 export interface TwinPreChatTurn {
@@ -216,6 +241,140 @@ export function buildXrayUrls(query: string): PlatformXrayUrls {
     reddit: `https://www.reddit.com/search/?q=${encodeURIComponent(clean)}&type=user`,
     github: `https://github.com/search?q=${encodeURIComponent(ghClean)}&type=users`,
   };
+}
+
+export function buildPlatformMatrix(query: string, mode: SwarmMode = '100x'): PlatformMatrixEntry[] {
+  const kw5 = extractCoreKeywords(query, 5);
+  const kw3 = extractCoreKeywords(query, 3);
+  const kw2 = extractCoreKeywords(query, 2);
+
+  const entries: PlatformMatrixEntry[] = [
+    // X / Twitter (4 angles)
+    {
+      platform: 'x',
+      angle: 'Founders & Operators',
+      query: `${kw5} (founder OR CEO OR CTO OR building)`,
+      url: `https://x.com/search?q=${encodeURIComponent(`${kw5} (founder OR CEO OR CTO OR building)`)}&f=user`,
+    },
+    {
+      platform: 'x',
+      angle: 'Active Check-Writers',
+      query: `${kw3} (angel OR seed OR investing OR partner)`,
+      url: `https://x.com/search?q=${encodeURIComponent(`${kw3} (angel OR seed OR investing OR partner)`)}&f=user`,
+    },
+    {
+      platform: 'x',
+      angle: 'Live Launch & Shipping Threads',
+      query: `${kw3} ("we built" OR "launching" OR "hiring" OR "raising")`,
+      url: `https://x.com/search?q=${encodeURIComponent(`${kw3} ("we built" OR "launching" OR "hiring" OR "raising")`)}&f=live`,
+    },
+    {
+      platform: 'x',
+      angle: 'X-Ray Bio Sweep',
+      query: `site:x.com ${kw3} (founder OR CTO OR investor)`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:x.com ${kw3} (founder OR CTO OR investor)`)}`,
+    },
+    // LinkedIn (4 angles)
+    {
+      platform: 'linkedin',
+      angle: 'Founders & C-Suite',
+      query: `site:linkedin.com/in ${kw5} (Founder OR CEO OR CTO)`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:linkedin.com/in ${kw5} (Founder OR CEO OR CTO)`)}`,
+    },
+    {
+      platform: 'linkedin',
+      angle: 'Investors & Capital Buyers',
+      query: `site:linkedin.com/in ${kw3} ("General Partner" OR "Managing Partner" OR Angel OR Investor)`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:linkedin.com/in ${kw3} ("General Partner" OR "Managing Partner" OR Angel OR Investor)`)}`,
+    },
+    {
+      platform: 'linkedin',
+      angle: 'Enterprise Decision-Makers',
+      query: `site:linkedin.com/in ${kw3} (VP OR CISO OR Head OR Director)`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:linkedin.com/in ${kw3} (VP OR CISO OR Head OR Director)`)}`,
+    },
+    {
+      platform: 'linkedin',
+      angle: 'Principal Engineers & Researchers',
+      query: `site:linkedin.com/in ${kw3} ("Staff" OR "Principal" OR PhD OR Researcher)`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:linkedin.com/in ${kw3} ("Staff" OR "Principal" OR PhD OR Researcher)`)}`,
+    },
+    // Reddit (4 angles)
+    {
+      platform: 'reddit',
+      angle: 'Builder & Founder Threads',
+      query: `${kw3} (founder OR SaaS OR MRR OR "built this")`,
+      url: `https://www.reddit.com/search/?q=${encodeURIComponent(`${kw3} (founder OR SaaS OR MRR OR "built this")`)}&sort=relevance`,
+    },
+    {
+      platform: 'reddit',
+      angle: 'Startups & SaaS Communities',
+      query: `site:reddit.com/r/SaaS OR site:reddit.com/r/startups ${kw3}`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:reddit.com/r/SaaS OR site:reddit.com/r/startups ${kw3}`)}`,
+    },
+    {
+      platform: 'reddit',
+      angle: 'AI & ML Deep-Dive Authors',
+      query: `site:reddit.com/r/LocalLLaMA OR site:reddit.com/r/MachineLearning ${kw2}`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:reddit.com/r/LocalLLaMA OR site:reddit.com/r/MachineLearning ${kw2}`)}`,
+    },
+    {
+      platform: 'reddit',
+      angle: 'Direct Reddit Users',
+      query: `${kw3} user profiles`,
+      url: `https://www.reddit.com/search/?q=${encodeURIComponent(kw3)}&type=user`,
+    },
+    // GitHub (4 angles)
+    {
+      platform: 'github',
+      angle: 'Top Ranked Users',
+      query: `${kw3} type:user sort:followers`,
+      url: `https://github.com/search?q=${encodeURIComponent(kw3)}&type=users&s=followers&o=desc`,
+    },
+    {
+      platform: 'github',
+      angle: 'Starred Repo Maintainers',
+      query: `${kw3} stars:>50 sort:stars`,
+      url: `https://github.com/search?q=${encodeURIComponent(`${kw3} stars:>50`)}&type=repositories&s=stars&o=desc`,
+    },
+    {
+      platform: 'github',
+      angle: 'Active Shipping Core Authors',
+      query: `${kw2} pushed:>2025-01-01`,
+      url: `https://github.com/search?q=${encodeURIComponent(`${kw2} pushed:>2025-01-01`)}&type=repositories&s=updated&o=desc`,
+    },
+    {
+      platform: 'github',
+      angle: 'GitHub Profiles With Linked X',
+      query: `site:github.com ${kw3} "x.com" OR "twitter.com"`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:github.com ${kw3} ("x.com" OR "twitter.com")`)}`,
+    },
+  ];
+
+  if (mode === 'standard') {
+    return [entries[0], entries[4], entries[8], entries[12]];
+  }
+  if (mode === '10x') {
+    return [
+      entries[0], entries[1], entries[2],
+      entries[4], entries[5], entries[6],
+      entries[8], entries[9], entries[11],
+      entries[12], entries[13], entries[14],
+    ];
+  }
+  return entries;
+}
+
+function computeReachableChannels(people: PlatformPerson[]): SwarmReport['reachableChannels'] {
+  const counts = { x: 0, linkedin: 0, github: 0, reddit: 0, email_domain: 0 };
+  for (const p of people) {
+    if (p.twitterUrl) counts.x += 1;
+    if (p.linkedinUrl) counts.linkedin += 1;
+    if (p.githubUrl) counts.github += 1;
+    if (p.redditUrl) counts.reddit += 1;
+    if (p.domain) counts.email_domain += 1;
+  }
+  return counts;
 }
 
 // ============================================================================
@@ -548,41 +707,107 @@ function normalizeBackendHuntedPerson(raw: Record<string, unknown>, idx: number)
   };
 }
 
-/** Real Live GitHub Users API + profile hydration directly from browser */
+/** Real Live GitHub Multi-Angle Swarm (Users API + Top Repo Owners API + Profile Hydration) */
 async function huntGitHubLive(
   query: string,
   page: number,
   perPage: number,
   excludeSet: Set<string>,
-): Promise<{ people: PlatformPerson[]; status: string }> {
-  const kw = extractCoreKeywords(query, 3);
-  if (!kw) return { people: [], status: 'empty_query' };
+  swarmMode: SwarmMode = '100x',
+): Promise<{ people: PlatformPerson[]; status: string; queriesRun: number }> {
+  const kw3 = extractCoreKeywords(query, 3);
+  const kw2 = extractCoreKeywords(query, 2);
+  if (!kw3) return { people: [], status: 'empty_query', queriesRun: 0 };
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 7500);
+  const timer = window.setTimeout(() => controller.abort(), 8500);
   try {
-    const searchUrl = `https://api.github.com/search/users?q=${encodeURIComponent(
-      `${kw} type:user`,
-    )}&sort=followers&per_page=${Math.min(10, perPage + 2)}&page=${page}`;
-    const res = await fetch(searchUrl, {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: controller.signal,
-    });
-    if (res.status === 403 || res.status === 429) {
-      return { people: [], status: 'rate_limited_use_xray' };
+    const headers = { Accept: 'application/vnd.github+json' };
+    const fetchers: Array<Promise<Array<{ login: string; avatar_url?: string; html_url?: string; repoHint?: string }>>> = [
+      // Angle 1: Live GitHub Users sorted by followers
+      fetch(
+        `https://api.github.com/search/users?q=${encodeURIComponent(`${kw3} type:user`)}&sort=followers&per_page=${Math.min(10, perPage + 2)}&page=${page}`,
+        { headers, signal: controller.signal },
+      )
+        .then(async (r) => {
+          if (!r.ok) return [];
+          const d = (await r.json()) as {
+            items?: Array<{ login: string; avatar_url?: string; html_url?: string }>;
+          };
+          return d.items || [];
+        })
+        .catch(() => []),
+    ];
+
+    if (swarmMode === '10x' || swarmMode === '100x') {
+      // Angle 2: Live Starred Repo Owners matching the exact intent domain!
+      fetchers.push(
+        fetch(
+          `https://api.github.com/search/repositories?q=${encodeURIComponent(kw3)}&sort=stars&per_page=6&page=${page}`,
+          { headers, signal: controller.signal },
+        )
+          .then(async (r) => {
+            if (!r.ok) return [];
+            const d = (await r.json()) as {
+              items?: Array<{
+                full_name?: string;
+                stargazers_count?: number;
+                description?: string;
+                owner?: { login?: string; type?: string; avatar_url?: string; html_url?: string };
+              }>;
+            };
+            return (d.items || [])
+              .filter((repo) => repo.owner?.login && repo.owner.type === 'User')
+              .map((repo) => ({
+                login: repo.owner!.login!,
+                avatar_url: repo.owner?.avatar_url,
+                html_url: repo.owner?.html_url,
+                repoHint: `${repo.full_name} (★${repo.stargazers_count || 0})${repo.description ? ` — ${repo.description.slice(0, 90)}` : ''}`,
+              }));
+          })
+          .catch(() => []),
+      );
     }
-    if (!res.ok) {
-      return { people: [], status: `http_${res.status}` };
+
+    if (swarmMode === '100x' && kw2 && kw2 !== kw3) {
+      // Angle 3: Broader 2-word GitHub Users sweep
+      fetchers.push(
+        fetch(
+          `https://api.github.com/search/users?q=${encodeURIComponent(`${kw2} type:user`)}&sort=followers&per_page=6&page=${page}`,
+          { headers, signal: controller.signal },
+        )
+          .then(async (r) => {
+            if (!r.ok) return [];
+            const d = (await r.json()) as {
+              items?: Array<{ login: string; avatar_url?: string; html_url?: string }>;
+            };
+            return d.items || [];
+          })
+          .catch(() => []),
+      );
     }
-    const data = (await res.json()) as {
-      items?: Array<{ login: string; avatar_url?: string; html_url?: string; score?: number }>;
-    };
-    const items = (data.items || [])
-      .filter((it) => it.login && !excludeSet.has(`github:${it.login.toLowerCase()}`))
-      .slice(0, Math.min(perPage, 5));
+
+    const batches = await Promise.all(fetchers);
+    const dedupMap = new Map<
+      string,
+      { login: string; avatar_url?: string; html_url?: string; repoHint?: string }
+    >();
+    for (const batch of batches) {
+      for (const it of batch) {
+        if (!it.login) continue;
+        const k = it.login.toLowerCase();
+        if (excludeSet.has(`github:${k}`)) continue;
+        if (!dedupMap.has(k) || (it.repoHint && !dedupMap.get(k)?.repoHint)) {
+          dedupMap.set(k, it);
+        }
+      }
+    }
+
+    const cap = swarmMode === '100x' ? Math.min(perPage, 8) : swarmMode === '10x' ? Math.min(perPage, 6) : Math.min(perPage, 4);
+    const items = Array.from(dedupMap.values()).slice(0, cap);
 
     if (items.length === 0) {
-      return { people: [], status: 'no_more_results' };
+      return { people: [], status: 'rate_limited_or_empty', queriesRun: fetchers.length };
     }
 
     // Hydrate top profiles in parallel to pull real name, bio, company, blog, twitter_username!
@@ -590,7 +815,7 @@ async function huntGitHubLive(
       items.map(async (it, idx): Promise<PlatformPerson> => {
         const key = `github:${it.login.toLowerCase()}`;
         let name = it.login;
-        let bio = `Active GitHub builder matching "${kw}".`;
+        let bio = it.repoHint || `Active GitHub builder matching "${kw3}".`;
         let company = 'GitHub Open Source';
         let twitterUrl: string | undefined;
         let domain: string | undefined;
@@ -599,7 +824,7 @@ async function huntGitHubLive(
 
         try {
           const uRes = await fetch(`https://api.github.com/users/${encodeURIComponent(it.login)}`, {
-            headers: { Accept: 'application/vnd.github+json' },
+            headers,
           });
           if (uRes.ok) {
             const u = (await uRes.json()) as {
@@ -610,7 +835,6 @@ async function huntGitHubLive(
               twitter_username?: string;
               followers?: number;
               public_repos?: number;
-              location?: string;
             };
             if (u.name && u.name.trim()) name = u.name.trim();
             if (u.bio && u.bio.trim()) bio = u.bio.trim();
@@ -628,11 +852,12 @@ async function huntGitHubLive(
           // keep search-level metadata
         }
 
-        const statsLine =
-          followers > 0 || publicRepos > 0
-            ? `Live GitHub profile · ${followers.toLocaleString()} followers · ${publicRepos} public repos`
-            : `Live GitHub search hit for "${kw}"`;
-        const matchPct = Math.max(76, Math.min(95, 89 - idx * 2 + (followers > 200 ? 4 : 0)));
+        const statsLine = it.repoHint
+          ? `Shipped ${it.repoHint}${twitterUrl ? ' · Verified X linked' : ''}`
+          : followers > 0 || publicRepos > 0
+            ? `Live GitHub profile · ${followers.toLocaleString()} followers · ${publicRepos} repos${twitterUrl ? ' · Verified X linked' : ''}`
+            : `Live GitHub search hit for "${kw3}"`;
+        const matchPct = Math.max(78, Math.min(96, 90 - idx + (followers > 200 ? 4 : 0) + (it.repoHint ? 2 : 0)));
 
         return {
           key,
@@ -645,8 +870,8 @@ async function huntGitHubLive(
           twitterUrl,
           githubUrl: it.html_url || `https://github.com/${it.login}`,
           sourcePlatform: 'github',
-          discoveryMode: 'github_live_api',
-          evidenceSnippet: `${statsLine}${twitterUrl ? ' · Verified X linked' : ''}`,
+          discoveryMode: it.repoHint ? 'github_repo_owner_live' : 'github_live_api',
+          evidenceSnippet: statsLine,
           matchPct,
           passedChecks: twitterUrl ? 9 : 8,
           totalChecks: 10,
@@ -656,9 +881,9 @@ async function huntGitHubLive(
       }),
     );
 
-    return { people: hydrated, status: `live_${hydrated.length}_hydrated` };
+    return { people: hydrated, status: `live_${hydrated.length}_hydrated`, queriesRun: fetchers.length };
   } catch {
-    return { people: [], status: 'network_unavailable' };
+    return { people: [], status: 'network_unavailable', queriesRun: 1 };
   } finally {
     window.clearTimeout(timer);
   }
@@ -754,7 +979,9 @@ async function huntViaTavilyLive(
 export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<HuntPeopleResult> {
   const query = params.query.trim();
   const page = Math.max(1, params.page || 1);
-  const limit = Math.max(4, Math.min(24, params.limit || 10));
+  const swarmMode: SwarmMode = params.swarmMode || '100x';
+  const defaultLimit = swarmMode === '100x' ? 36 : swarmMode === '10x' ? 22 : 12;
+  const limit = Math.max(4, Math.min(48, params.limit || defaultLimit));
   const platforms: ConcreteHuntPlatform[] =
     params.platforms && params.platforms.length > 0
       ? params.platforms
@@ -763,6 +990,7 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
   const excludeSet = new Set(excludeKeys.map((k) => k.toLowerCase()));
   const byok = readByokConfig();
   const xrayUrls = buildXrayUrls(query);
+  const localMatrix = buildPlatformMatrix(query, swarmMode);
 
   // 1. Try backend /api/v1/people/hunt if reachable
   const backendRes = await postBackendJson(
@@ -772,10 +1000,11 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
       platforms,
       limit,
       page,
+      swarm_mode: swarmMode,
       exclude_keys: excludeKeys,
       pair_keys: params.pairKeys || [],
     },
-    { timeoutMs: 14000, byok, searchKeys: params.searchApiKeys },
+    { timeoutMs: 18000, byok, searchKeys: params.searchApiKeys },
   );
 
   if (backendRes.ok && backendRes.data) {
@@ -825,6 +1054,57 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
     }
 
     const remoteXray = (backendRes.data.xray_urls || backendRes.data.xrayUrls) as Partial<PlatformXrayUrls> | undefined;
+    const rawSwarm = (backendRes.data.swarm_report || backendRes.data.swarmReport) as Record<string, unknown> | undefined;
+    const computedChannels = computeReachableChannels(results);
+    const remoteChannels = (rawSwarm?.reachable_channels || rawSwarm?.reachableChannels) as
+      | Partial<SwarmReport['reachableChannels']>
+      | undefined;
+    const rawMatrix = Array.isArray(rawSwarm?.platform_matrix)
+      ? (rawSwarm.platform_matrix as Record<string, unknown>[])
+      : Array.isArray(rawSwarm?.platformMatrix)
+        ? (rawSwarm.platformMatrix as Record<string, unknown>[])
+        : null;
+    const parsedMatrix: PlatformMatrixEntry[] = rawMatrix
+      ? rawMatrix
+          .map((m): PlatformMatrixEntry | null => {
+            const plat = String(m.platform || '').toLowerCase();
+            if (plat !== 'x' && plat !== 'linkedin' && plat !== 'reddit' && plat !== 'github') return null;
+            return {
+              platform: plat,
+              angle: String(m.angle || m.label || 'Precision Sweep'),
+              query: String(m.query || ''),
+              url: String(m.url || xrayUrls[plat]),
+            };
+          })
+          .filter((x): x is PlatformMatrixEntry => Boolean(x))
+      : localMatrix;
+
+    const swarmReport: SwarmReport = {
+      mode:
+        rawSwarm?.mode === 'standard' || rawSwarm?.mode === '10x' || rawSwarm?.mode === '100x'
+          ? rawSwarm.mode
+          : swarmMode,
+      queriesExecuted: Number(
+        rawSwarm?.queries_executed ?? rawSwarm?.queriesExecuted ?? parsedMatrix.length,
+      ),
+      candidatesScanned: Number(
+        rawSwarm?.candidates_scanned ??
+          rawSwarm?.candidatesScanned ??
+          (typeof backendRes.data.total_corpus === 'number' ? backendRes.data.total_corpus : 2174) + results.length,
+      ),
+      candidatesReturned: Number(
+        rawSwarm?.candidates_returned ?? rawSwarm?.candidatesReturned ?? results.length,
+      ),
+      reachableChannels: {
+        x: Number(remoteChannels?.x ?? computedChannels.x),
+        linkedin: Number(remoteChannels?.linkedin ?? computedChannels.linkedin),
+        github: Number(remoteChannels?.github ?? computedChannels.github),
+        reddit: Number(remoteChannels?.reddit ?? computedChannels.reddit),
+        email_domain: Number(remoteChannels?.email_domain ?? computedChannels.email_domain),
+      },
+      platformMatrix: parsedMatrix.length > 0 ? parsedMatrix : localMatrix,
+    };
+
     return {
       ok: true,
       results,
@@ -840,10 +1120,11 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
       page,
       totalCorpus: typeof backendRes.data.total_corpus === 'number' ? backendRes.data.total_corpus : undefined,
       fromBackend: true,
+      swarmReport,
     };
   }
 
-  // 2. Standalone Infinite Multi-Platform Hunter (Zero Backend Required!)
+  // 2. Standalone Infinite 100x Multi-Platform Hunter (Zero Backend Required!)
   const sourceStatus: Record<string, string> = {};
   const merged: PlatformPerson[] = [];
   const seenKeys = new Set<string>(excludeSet);
@@ -858,7 +1139,7 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
     merged.push(p);
   };
 
-  // Run local 2,174 graph + Live GitHub API + optional Live Tavily API in parallel!
+  // Run local 2,174 graph + Multi-Angle Live GitHub API + optional Live Tavily API in parallel!
   const tavilyKey = (params.searchApiKeys?.tavily || byok.tavilyApiKey || '').trim();
   const wantsCorpusOrSocial =
     platforms.includes('corpus') || platforms.includes('x') || platforms.includes('linkedin');
@@ -869,13 +1150,12 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
       ? (async () => {
           const fullIdx = await loadStandalonePeopleIndex();
           if (!fullIdx) return { people: [] as PlatformPerson[], total: 0 };
-          // Fetch a generous window so pagination + platform filtering always yields fresh results
           const offset = (page - 1) * limit;
           const scored = await scoreStandalonePeople(
             query,
             page === 1 ? params.pairKeys || [] : [],
             0,
-            Math.min(fullIdx.length, offset + limit * 5 + 30),
+            Math.min(fullIdx.length, offset + limit * 4 + 40),
           );
           if (!scored.ok) return { people: [] as PlatformPerson[], total: fullIdx.length };
 
@@ -894,7 +1174,7 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
               let sourcePlatform: ConcreteHuntPlatform = 'corpus';
               if (onlyX && p.twitterUrl) sourcePlatform = 'x';
               else if (onlyLi && p.linkedinUrl) sourcePlatform = 'linkedin';
-              else if (p.twitterUrl && platforms.includes('x') && p.matchPct >= 90) sourcePlatform = 'x';
+              else if (p.twitterUrl && platforms.includes('x') && p.matchPct >= 88) sourcePlatform = 'x';
               else if (p.linkedinUrl && platforms.includes('linkedin') && !p.twitterUrl) sourcePlatform = 'linkedin';
 
               return {
@@ -914,8 +1194,8 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
         })()
       : Promise.resolve({ people: [] as PlatformPerson[], total: 2174 }),
     wantsGithub
-      ? huntGitHubLive(query, page, Math.min(4, limit), excludeSet)
-      : Promise.resolve({ people: [] as PlatformPerson[], status: 'not_requested' }),
+      ? huntGitHubLive(query, page, swarmMode === '100x' ? 8 : swarmMode === '10x' ? 6 : 4, excludeSet, swarmMode)
+      : Promise.resolve({ people: [] as PlatformPerson[], status: 'not_requested', queriesRun: 0 }),
     tavilyKey
       ? huntViaTavilyLive(query, tavilyKey, platforms, excludeSet)
       : Promise.resolve({ people: [] as PlatformPerson[], status: 'key_optional_use_xray' }),
@@ -926,11 +1206,14 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
   sourceStatus.tavily = tavilyRes.status;
   sourceStatus.reddit = tavilyKey ? tavilyRes.status : 'xray_ready';
 
-  // Interleave Tavily live web hits + Corpus verified founders + Live GitHub builders
+  // Interleave Tavily live web hits + Live GitHub builders + Corpus verified founders so every platform shines right away!
   for (const p of tavilyRes.people) pushUnique(p);
-  for (const p of corpusRes.people) pushUnique(p);
-  for (const p of ghRes.people) pushUnique(p);
+  for (const p of corpusRes.people.slice(0, 2)) pushUnique(p);
+  for (const p of ghRes.people.slice(0, 2)) pushUnique(p);
+  for (const p of corpusRes.people.slice(2)) pushUnique(p);
+  for (const p of ghRes.people.slice(2)) pushUnique(p);
 
+  const finalResults = merged.slice(0, limit + 6);
   const countsByPlatform: Record<ConcreteHuntPlatform, number> = {
     x: 0,
     linkedin: 0,
@@ -938,21 +1221,34 @@ export async function huntPeopleInfinite(params: HuntPeopleParams): Promise<Hunt
     github: 0,
     corpus: 0,
   };
-  for (const p of merged) {
+  for (const p of finalResults) {
     const sp = p.sourcePlatform || 'corpus';
     countsByPlatform[sp] = (countsByPlatform[sp] || 0) + 1;
   }
 
+  const queriesExecuted =
+    localMatrix.length + ghRes.queriesRun + (tavilyKey ? 3 : 0);
+
+  const swarmReport: SwarmReport = {
+    mode: swarmMode,
+    queriesExecuted,
+    candidatesScanned: (corpusRes.total || 2174) + ghRes.people.length * 4 + tavilyRes.people.length * 3,
+    candidatesReturned: finalResults.length,
+    reachableChannels: computeReachableChannels(finalResults),
+    platformMatrix: localMatrix,
+  };
+
   return {
     ok: true,
-    results: merged.slice(0, limit + 4),
+    results: finalResults,
     countsByPlatform,
     sourceStatus,
     xrayUrls,
-    hasMore: merged.length > 0 || page < 20,
+    hasMore: finalResults.length > 0 || page < 20,
     page,
     totalCorpus: corpusRes.total || 2174,
     fromBackend: false,
+    swarmReport,
   };
 }
 

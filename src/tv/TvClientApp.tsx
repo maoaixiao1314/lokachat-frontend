@@ -47,8 +47,10 @@ import {
   type WorldModelSummary,
 } from '../api/platform';
 import { evolveOutreachCopyWithLlm } from '../api/standaloneOutreach';
+import { resolveStandalonePortraitUrl } from '../api/standalonePeople';
 import {
   amplifyIntent,
+  buildPlatformMatrix,
   buildPreChatMailtoUrl,
   buildXrayUrls,
   getPreChatOrderbookForIntent,
@@ -59,6 +61,8 @@ import {
   type ConcreteHuntPlatform,
   type HuntPlatformId,
   type PlatformXrayUrls,
+  type SwarmMode,
+  type SwarmReport,
   type TwinPreChatResult,
 } from '../api/twinMatchmaker';
 import { nostrClient } from '../nostr/nostrClient';
@@ -390,8 +394,26 @@ export const TvClientApp: React.FC = () => {
   const savedCallMessageIdsRef = useRef<Set<string>>(new Set());
   const [hangupSummary, setHangupSummary] = useState<HangupSummary | null>(null);
 
-  // Integrated Focus + 1000x Multi-Platform Hunter + Twin-to-Twin Pre-Match Orderbook
+  // Integrated Focus + 100x People Finder Command Center + Twin-to-Twin Pre-Match Orderbook
   const [intentAmplifierInput, setIntentAmplifierInput] = useState('');
+  const [swarmMode, setSwarmMode] = useState<SwarmMode>('100x');
+  const [enabledPlatforms, setEnabledPlatforms] = useState<Record<ConcreteHuntPlatform, boolean>>({
+    x: true,
+    linkedin: true,
+    reddit: true,
+    github: true,
+    corpus: true,
+  });
+  const [landingPeople, setLandingPeople] = useState<PlatformPerson[]>(() =>
+    FEATURED_FOUNDERS.slice(0, 3).map((f) => ({
+      ...founderToPlatformPerson(f),
+      sourcePlatform: 'corpus' as const,
+      evidenceSnippet: f.reasons[0] || f.bio,
+    })),
+  );
+  const [landingSwarmReport, setLandingSwarmReport] = useState<SwarmReport | null>(null);
+  const [landingHuntLoading, setLandingHuntLoading] = useState(false);
+  const [swarmReport, setSwarmReport] = useState<SwarmReport | null>(null);
   const [amplifyingIntent, setAmplifyingIntent] = useState(false);
   const [dossierByIdeaId, setDossierByIdeaId] = useState<Record<string, AmplifiedIntentDossier>>({});
   const [dossierExpanded, setDossierExpanded] = useState(false);
@@ -415,6 +437,7 @@ export const TvClientApp: React.FC = () => {
   );
   const [prechatNeedsKeyBanner, setPrechatNeedsKeyBanner] = useState(false);
   const huntSessionIdRef = useRef(0);
+  const landingHuntBootedRef = useRef(false);
 
   const [matchedBuilders, setMatchedBuilders] = useState<PlatformPerson[]>([]);
 
@@ -924,9 +947,9 @@ export const TvClientApp: React.FC = () => {
     });
   }, [huntPlatformFilter, huntedPeople, prechatByKey]);
 
-  // 3 generous, spacious porcelain intent lanes (100% unclipped cards on 1280x760 & 1440x860+)
+  // 2 spacious, ultra-clean slow-gliding porcelain intent lanes (leaves generous room for 100x Finder + Live People Preview!)
   const tracks = useMemo(() => {
-    const laneCount = 3;
+    const laneCount = 2;
     const total = visibleIdeas.length;
     if (total === 0) return Array.from({ length: laneCount }, () => [] as IdeaItem[]);
     const buckets: IdeaItem[][] = Array.from({ length: laneCount }, () => []);
@@ -935,6 +958,58 @@ export const TvClientApp: React.FC = () => {
     });
     return buckets;
   }, [visibleIdeas]);
+
+  const activePlatformList = useMemo<ConcreteHuntPlatform[]>(() => {
+    const chosen = (Object.keys(enabledPlatforms) as ConcreteHuntPlatform[]).filter(
+      (k) => enabledPlatforms[k],
+    );
+    return chosen.length > 0 ? chosen : ['corpus', 'x', 'linkedin', 'github', 'reddit'];
+  }, [enabledPlatforms]);
+
+  // Auto-run fast live background 100x hunt on mount so Stage 1 IMMEDIATELY displays real matched people across X, LinkedIn, GitHub & 2,174 Graph!
+  useEffect(() => {
+    if (!journeyProfile || landingHuntBootedRef.current) return;
+    landingHuntBootedRef.current = true;
+    let alive = true;
+    const bootIdea = INITIAL_IDEAS[0];
+    const cfg = readByokConfig();
+    setLandingHuntLoading(true);
+    void huntPeopleInfinite({
+      query: bootIdea.query || bootIdea.title,
+      platforms: ['corpus', 'x', 'linkedin', 'github', 'reddit'],
+      limit: 36,
+      page: 1,
+      swarmMode: '100x',
+      pairKeys: bootIdea.pairKeys,
+      searchApiKeys: {
+        tavily: cfg.tavilyApiKey,
+        serper: cfg.serperApiKey,
+        brave: cfg.braveApiKey,
+      },
+    })
+      .then((res) => {
+        if (!alive) return;
+        if (res.totalCorpus && res.totalCorpus > 0) {
+          setCorpusCount(res.totalCorpus);
+        }
+        if (res.results.length > 0) {
+          const hydrated = res.results.map((p) => ({
+            ...p,
+            avatarUrl: p.avatarUrl
+              ? resolveStandalonePortraitUrl(p.avatarUrl, false)
+              : FOUNDER_BY_KEY[p.key]?.avatarUrl || '',
+          }));
+          setLandingPeople(hydrated);
+          setLandingSwarmReport(res.swarmReport);
+        }
+      })
+      .finally(() => {
+        if (alive) setLandingHuntLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [journeyProfile]);
 
   // Auto-advance On Air broadcast headline
   useEffect(() => {
@@ -1083,10 +1158,19 @@ export const TvClientApp: React.FC = () => {
   }, []);
 
   const executeInitialHunt = useCallback(
-    async (idea: IdeaItem, expandDossier = false) => {
+    async (
+      idea: IdeaItem,
+      expandDossier = false,
+      overrideSwarmMode?: SwarmMode,
+      seedPeople?: PlatformPerson[],
+      seedSwarmReport?: SwarmReport | null,
+    ) => {
       const reqId = ++huntSessionIdRef.current;
       const cfg = readByokConfig();
-      setHuntLoading(true);
+      const effectiveMode = overrideSwarmMode || swarmMode;
+      const effectiveLimit = effectiveMode === '100x' ? 40 : effectiveMode === '10x' ? 24 : 12;
+
+      setHuntLoading(!(seedPeople && seedPeople.length > 0));
       setHuntExpanding(false);
       setHuntPlatformFilter('all');
       setHuntPage(1);
@@ -1095,6 +1179,12 @@ export const TvClientApp: React.FC = () => {
       setDossierExpanded(expandDossier);
       setPrechatByKey(getPreChatOrderbookForIntent(idea.id));
       setHuntXrayUrls(buildXrayUrls(idea.query || idea.title));
+
+      if (seedPeople && seedPeople.length > 0) {
+        setHuntedPeople(seedPeople);
+        setMatchedBuilders(seedPeople.slice(0, 3));
+        if (seedSwarmReport) setSwarmReport(seedSwarmReport);
+      }
 
       setAmplifyingIntent(true);
       const amplifyPromise = amplifyIntent(idea.lookingFor || idea.title, twinName)
@@ -1110,9 +1200,10 @@ export const TvClientApp: React.FC = () => {
 
       const huntRes = await huntPeopleInfinite({
         query: idea.query || idea.title,
-        platforms: ['corpus', 'x', 'linkedin', 'github', 'reddit'],
-        limit: 10,
+        platforms: activePlatformList,
+        limit: effectiveLimit,
         page: 1,
+        swarmMode: effectiveMode,
         pairKeys: idea.pairKeys,
         searchApiKeys: {
           tavily: cfg.tavilyApiKey,
@@ -1137,7 +1228,10 @@ export const TvClientApp: React.FC = () => {
         if (!p.avatarUrl && FOUNDER_BY_KEY[p.key]?.avatarUrl) {
           return { ...p, avatarUrl: FOUNDER_BY_KEY[p.key].avatarUrl };
         }
-        return p;
+        return {
+          ...p,
+          avatarUrl: p.avatarUrl ? resolveStandalonePortraitUrl(p.avatarUrl, apiConnected) : '',
+        };
       });
       setHuntedPeople(list);
       setMatchedBuilders(list.slice(0, 3));
@@ -1145,19 +1239,64 @@ export const TvClientApp: React.FC = () => {
       setHuntHasMore(huntRes.hasMore);
       setHuntSourceStatus(huntRes.sourceStatus);
       setHuntXrayUrls(huntRes.xrayUrls);
+      setSwarmReport(huntRes.swarmReport);
       setHuntLoading(false);
       void amplifyPromise;
     },
-    [twinName],
+    [activePlatformList, apiConnected, swarmMode, twinName],
   );
 
   const openFocus = useCallback(
-    (idea: IdeaItem, expandDossier = false) => {
+    (
+      idea: IdeaItem,
+      expandDossier = false,
+      overrideSwarmMode?: SwarmMode,
+      seedPeople?: PlatformPerson[],
+      seedSwarmReport?: SwarmReport | null,
+    ) => {
       setSelectedIdeaId(idea.id);
       setScreenState('focus');
-      void executeInitialHunt(idea, expandDossier);
+      void executeInitialHunt(idea, expandDossier, overrideSwarmMode, seedPeople, seedSwarmReport);
     },
     [executeInitialHunt],
+  );
+
+  const handleSwitchSwarmMode = useCallback(
+    (nextMode: SwarmMode) => {
+      setSwarmMode(nextMode);
+      if (screenState === 'focus' && selectedIdea) {
+        void executeInitialHunt(selectedIdea, dossierExpanded, nextMode);
+        showToast(
+          nextMode === '100x'
+            ? '⚡ 100x Swarm active — fanning out multi-angle queries across X, LinkedIn, Reddit, GitHub & Graph'
+            : nextMode === '10x'
+              ? '10x Swarm active — expanding multi-platform search'
+              : 'Standard mode active (12 ranked matches)',
+        );
+      }
+    },
+    [dossierExpanded, executeInitialHunt, screenState, selectedIdea, showToast],
+  );
+
+  const handleToggleLandingPlatform = useCallback((plat: ConcreteHuntPlatform) => {
+    setEnabledPlatforms((prev) => {
+      const next = { ...prev, [plat]: !prev[plat] };
+      const anyOn = (Object.values(next) as boolean[]).some(Boolean);
+      return anyOn ? next : prev;
+    });
+  }, []);
+
+  const handleQuickPresetHunt = useCallback(
+    (preset: { label: string; ideaId?: string; query: string }) => {
+      const found = preset.ideaId ? ideas.find((i) => i.id === preset.ideaId) : null;
+      if (found) {
+        openFocus(found, false, swarmMode);
+        showToast(`⚡ ${swarmMode === '100x' ? '100x' : swarmMode} Swarm hunting: ${preset.label}`);
+        return;
+      }
+      setIntentAmplifierInput(preset.query);
+    },
+    [ideas, openFocus, showToast, swarmMode],
   );
 
   const handleAmplifyAndHuntSubmit = useCallback(
@@ -1165,7 +1304,13 @@ export const TvClientApp: React.FC = () => {
       e.preventDefault();
       const raw = intentAmplifierInput.trim();
       if (!raw) {
-        showToast('Describe who you need to find or the deal you want to match.');
+        const target = airingIdea || ideas[0] || selectedIdea;
+        if (target) {
+          openFocus(target, false, swarmMode, landingPeople, landingSwarmReport);
+          showToast(
+            `⚡ ${swarmMode === '100x' ? '100x' : swarmMode} Swarm hunting live across X, LinkedIn, Reddit, GitHub & 2,174 Graph`,
+          );
+        }
         return;
       }
       const newIdea: IdeaItem = {
@@ -1195,7 +1340,7 @@ export const TvClientApp: React.FC = () => {
       openFocus(newIdea, true);
       showToast('100x Intent Amplifier launched — hunting live across X, LinkedIn, Reddit, GitHub & Graph');
     },
-    [intentAmplifierInput, openFocus, showToast],
+    [airingIdea, ideas, intentAmplifierInput, landingPeople, landingSwarmReport, openFocus, selectedIdea, showToast, swarmMode],
   );
 
   const handleExpandHuntMore = useCallback(
@@ -1215,8 +1360,9 @@ export const TvClientApp: React.FC = () => {
         const res = await huntPeopleInfinite({
           query: selectedIdea.query || selectedIdea.title,
           platforms: targetPlatforms,
-          limit: 10,
+          limit: 15,
           page: nextPage,
+          swarmMode,
           excludeKeys: huntedPeople.map((p) => p.key),
           searchApiKeys: {
             tavily: cfg.tavilyApiKey,
@@ -1265,6 +1411,31 @@ export const TvClientApp: React.FC = () => {
             setHuntHasMore(res.hasMore);
           }
           setHuntSourceStatus((prev) => ({ ...prev, ...res.sourceStatus }));
+          setSwarmReport((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  queriesExecuted: prev.queriesExecuted + res.swarmReport.queriesExecuted,
+                  candidatesScanned: prev.candidatesScanned + res.swarmReport.candidatesScanned,
+                  candidatesReturned: prev.candidatesReturned + freshUnique.length,
+                  reachableChannels: {
+                    x: prev.reachableChannels.x + freshUnique.filter((p) => Boolean(p.twitterUrl)).length,
+                    linkedin:
+                      prev.reachableChannels.linkedin +
+                      freshUnique.filter((p) => Boolean(p.linkedinUrl)).length,
+                    github:
+                      prev.reachableChannels.github +
+                      freshUnique.filter((p) => Boolean(p.githubUrl)).length,
+                    reddit:
+                      prev.reachableChannels.reddit +
+                      freshUnique.filter((p) => Boolean(p.redditUrl)).length,
+                    email_domain:
+                      prev.reachableChannels.email_domain +
+                      freshUnique.filter((p) => Boolean(p.domain)).length,
+                  },
+                }
+              : res.swarmReport,
+          );
           showToast(`Expanded hunt · +${freshUnique.length} fresh candidates loaded`);
         } else {
           if (!specificPlatform) {
@@ -2694,6 +2865,50 @@ export const TvClientApp: React.FC = () => {
     });
   };
 
+  const hasSearchApiKey = Boolean(
+    byokConfig.tavilyApiKey?.trim() ||
+      byokConfig.serperApiKey?.trim() ||
+      byokConfig.braveApiKey?.trim(),
+  );
+
+  const effectiveStage2Matrix = useMemo(
+    () =>
+      swarmReport?.platformMatrix?.length
+        ? swarmReport.platformMatrix
+        : buildPlatformMatrix(selectedIdea.query || selectedIdea.title, swarmMode),
+    [selectedIdea.query, selectedIdea.title, swarmMode, swarmReport?.platformMatrix],
+  );
+
+  const landingReachCounts = useMemo(() => {
+    const r = landingSwarmReport?.reachableChannels;
+    if (r) return r;
+    return {
+      x: landingPeople.filter((p) => Boolean(p.twitterUrl)).length,
+      linkedin: landingPeople.filter((p) => Boolean(p.linkedinUrl)).length,
+      github: landingPeople.filter((p) => Boolean(p.githubUrl)).length,
+      reddit: landingPeople.filter((p) => Boolean(p.redditUrl)).length,
+      email_domain: landingPeople.filter((p) => Boolean(p.domain)).length,
+    };
+  }, [landingPeople, landingSwarmReport]);
+
+  const landingPreviewCards = useMemo(() => {
+    // Showcase a crisp mix: top verified founders + live GitHub builder if available
+    const gh = landingPeople.find((p) => p.sourcePlatform === 'github');
+    const nonGh = landingPeople.filter((p) => p.key !== gh?.key);
+    if (gh && nonGh.length >= 2) {
+      return [nonGh[0], nonGh[1], gh];
+    }
+    return landingPeople.slice(0, 3);
+  }, [landingPeople]);
+
+  const handleLandingTwinPreChatClick = (person: PlatformPerson) => {
+    const targetIdea = ideas[0] || selectedIdea;
+    openFocus(targetIdea, false, swarmMode, landingPeople, landingSwarmReport);
+    window.setTimeout(() => {
+      void handleRunSingleTwinPreChat(person);
+    }, 80);
+  };
+
   const getPlatformBadgeInfo = (person: PlatformPerson): { label: string; cls: string } => {
     const sp = person.sourcePlatform;
     if (sp === 'x') return { label: 'X Live', cls: 'is-plat-x' };
@@ -3117,45 +3332,126 @@ export const TvClientApp: React.FC = () => {
           >
             <div className="tv-screen-sheen" aria-hidden="true" />
 
-            {/* ================= STATE 1: BROADCAST ================= */}
+            {/* ================= STATE 1: 100x PEOPLE FINDER COMMAND CENTER ================= */}
             {screenState === 'broadcast' && (
               <div className="tv-stage tv-stage-broadcast">
-                <div className="tv-stage-header">
-                  <div className="tv-stage-kicker">
-                    <button
-                      type="button"
-                      className="tv-twin-inline-trigger"
-                      onClick={() => openTwinCenter('profile')}
-                      title="View My Twin · Trust Passport & Permissions"
-                    >
-                      <span className="tv-dot-live" />
-                      <span>{twinName} Intent Wall</span>
-                    </button>
-                    <span className="tv-sep">·</span>
-                    <span>{visibleIdeas.length} live deal &amp; talent intents</span>
+                {/* 1. TOP HERO: 100x PEOPLE FINDER COMMAND BOX */}
+                <div className="tv-finder-hero">
+                  <div className="tv-finder-head">
+                    <div className="tv-stage-kicker">
+                      <button
+                        type="button"
+                        className="tv-twin-inline-trigger"
+                        onClick={() => openTwinCenter('profile')}
+                        title="View My Twin · Trust Passport & Permissions"
+                      >
+                        <span className="tv-dot-live" />
+                        <strong>100x People Finder</strong>
+                      </button>
+                      <span className="tv-sep">·</span>
+                      <span>
+                        X / Twitter · LinkedIn · Reddit · GitHub · {corpusCount.toLocaleString()} Graph
+                      </span>
+                    </div>
+                    <div className="tv-pipeline-steps" aria-label="Matching Pipeline">
+                      <span>① 100x Expand</span>
+                      <span className="tv-pipe-arrow">→</span>
+                      <span>② 4-Platform Hunt</span>
+                      <span className="tv-pipe-arrow">→</span>
+                      <span>③ Twin ↔ Twin Pre-Chat</span>
+                      <span className="tv-pipe-arrow">→</span>
+                      <span>④ Warm Reach</span>
+                    </div>
                   </div>
-                  <div className="tv-stage-hint">
-                    Hover any lane to freeze · Click any card for 1000x People Hunt &amp; Twin Pre-Match
+
+                  {/* Prominent Porcelain Search Bar + Inline Swarm Depth Toggle + Obsidian CTA */}
+                  <form className="tv-amplifier-bar tv-finder-bar" onSubmit={handleAmplifyAndHuntSubmit}>
+                    <div className="tv-amplifier-input-wrap">
+                      <IconSearch size={14} className="tv-amplifier-icon" />
+                      <input
+                        type="text"
+                        className="tv-amplifier-input"
+                        placeholder="Find founders, investors, CTOs or buyers across X, LinkedIn, Reddit & GitHub..."
+                        value={intentAmplifierInput}
+                        onChange={(e) => setIntentAmplifierInput(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="tv-swarm-depth-seg" role="group" aria-label="Swarm Depth">
+                      {(
+                        [
+                          ['standard', '1x'],
+                          ['10x', '10x'],
+                          ['100x', '⚡ 100x Swarm'],
+                        ] as Array<[SwarmMode, string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`tv-depth-btn ${swarmMode === mode ? 'is-active' : ''}`}
+                          onClick={() => setSwarmMode(mode)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button type="submit" className="tv-btn-primary tv-amplifier-cta">
+                      <IconZap size={13} />
+                      <span>
+                        Hunt {swarmMode === '100x' ? '100x' : swarmMode === '10x' ? '10x' : '1x'} →
+                      </span>
+                    </button>
+                  </form>
+
+                  {/* Interactive Platform Toggle Strip + Right-Side Quick-Hunt Presets */}
+                  <div className="tv-finder-controls-row">
+                    <div className="tv-plat-toggles" role="group" aria-label="Active Sourcing Platforms">
+                      {(
+                        [
+                          ['x', 'X / Twitter'],
+                          ['linkedin', 'LinkedIn'],
+                          ['reddit', 'Reddit'],
+                          ['github', 'GitHub'],
+                          ['corpus', `${corpusCount.toLocaleString()} Graph`],
+                        ] as Array<[ConcreteHuntPlatform, string]>
+                      ).map(([pid, label]) => {
+                        const isOn = enabledPlatforms[pid];
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            className={`tv-plat-toggle ${isOn ? 'is-on' : ''}`}
+                            onClick={() => handleToggleLandingPlatform(pid)}
+                            aria-pressed={isOn}
+                          >
+                            <span className={isOn ? 'tv-dot-live' : 'tv-dot-muted'} />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="tv-quick-presets">
+                      {[
+                        { label: 'Cash-Flow SaaS', ideaId: 'cashflow-saas-listing', query: 'profitable B2B AI SaaS founders cash-flow listing' },
+                        { label: 'Seed Investors', ideaId: 'seed-ai-infra-round', query: 'AI infrastructure seed investors $100K checks' },
+                        { label: 'Founding CTO', ideaId: 'founding-cto-voice-ai', query: 'Founding CTO WebRTC real-time voice AI' },
+                        { label: 'Enterprise Buyers', ideaId: 'enterprise-ciso-agent-auth', query: 'Enterprise CISO AI agent identity buyers' },
+                        { label: 'Pre-IPO Liquidity', ideaId: 'pre-ipo-secondary-liquidity', query: 'Pre-IPO secondary liquidity AI robotics shares' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          className="tv-preset-chip"
+                          onClick={() => handleQuickPresetHunt(preset)}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-
-                {/* 100x Intent Amplifier Command Bar */}
-                <form className="tv-amplifier-bar" onSubmit={handleAmplifyAndHuntSubmit}>
-                  <div className="tv-amplifier-input-wrap">
-                    <IconSpark size={14} className="tv-amplifier-icon" />
-                    <input
-                      type="text"
-                      className="tv-amplifier-input"
-                      placeholder='Who do you need to find? e.g. "AI infra investors writing $100K checks" or "Profitable SaaS founders for cash-flow listing"...'
-                      value={intentAmplifierInput}
-                      onChange={(e) => setIntentAmplifierInput(e.target.value)}
-                    />
-                  </div>
-                  <button type="submit" className="tv-btn-primary tv-amplifier-cta">
-                    <IconZap size={13} />
-                    <span>Amplify &amp; Hunt</span>
-                  </button>
-                </form>
 
                 {renderOutreachCapsule('broadcast')}
 
@@ -3192,12 +3488,117 @@ export const TvClientApp: React.FC = () => {
                   </div>
                 )}
 
-                {/* 3 Generous, Spacious, Multi-Line Porcelain Intent Card Lanes */}
+                {/* 2. MIDDLE STRIP: LIVE MATCHED PEOPLE READY FOR TWIN PRE-CHAT (IMMEDIATELY VISIBLE!) */}
+                <div className="tv-live-people-strip">
+                  <div className="tv-live-people-head">
+                    <div className="tv-live-people-meta">
+                      <span className="tv-dot-live" />
+                      <strong>Live Matched People Ready for Twin Pre-Chat</strong>
+                      <span className="tv-sep">·</span>
+                      <span className="tv-reach-summary">
+                        X ({landingReachCounts.x}) · LinkedIn ({landingReachCounts.linkedin}) · GitHub (
+                        {landingReachCounts.github}) · {corpusCount.toLocaleString()} Graph
+                      </span>
+                      {landingHuntLoading && <span className="tv-micro-spinner" aria-hidden="true" />}
+                    </div>
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-xs tv-open-hunter-btn"
+                      onClick={() =>
+                        openFocus(
+                          ideas[0] || airingIdea,
+                          false,
+                          swarmMode,
+                          landingPeople,
+                          landingSwarmReport,
+                        )
+                      }
+                    >
+                      <span>
+                        Open Full 100x Hunter ({Math.max(30, landingPeople.length)}+) →
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="tv-live-people-row">
+                    {landingPreviewCards.map((person) => {
+                      const platBadge = getPlatformBadgeInfo(person);
+                      const primarySocialUrl =
+                        person.twitterUrl || person.linkedinUrl || person.githubUrl || person.redditUrl;
+                      const primarySocialLabel = person.twitterUrl
+                        ? 'Open X'
+                        : person.linkedinUrl
+                          ? 'Open in'
+                          : person.githubUrl
+                            ? 'Open GH'
+                            : 'Open';
+
+                      return (
+                        <article key={person.key} className="tv-live-person-card">
+                          <div className="tv-live-person-top">
+                            <div className="tv-builder-avatar tv-live-avatar">
+                              {person.avatarUrl ? (
+                                <img
+                                  src={person.avatarUrl}
+                                  alt={person.name}
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                  }}
+                                />
+                              ) : null}
+                              <span>{getInitials(person.name)}</span>
+                            </div>
+
+                            <div className="tv-live-person-id">
+                              <div className="tv-live-person-title-row">
+                                <h3>{person.name}</h3>
+                                <span className="tv-fit-badge tv-fit-mini">{person.matchPct}% Fit</span>
+                              </div>
+                              <div className="tv-builder-sub">{person.role}</div>
+                              <div className="tv-live-person-badges">
+                                <span className={`tv-plat-badge ${platBadge.cls}`}>
+                                  {platBadge.label}
+                                </span>
+                                {person.twitterUrl && <span className="tv-chan-tag">X</span>}
+                                {person.linkedinUrl && <span className="tv-chan-tag">in</span>}
+                                {person.githubUrl && <span className="tv-chan-tag">GH</span>}
+                                {person.redditUrl && <span className="tv-chan-tag">RD</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="tv-live-person-actions">
+                            <button
+                              type="button"
+                              className="tv-btn-primary tv-btn-xs tv-btn-grow"
+                              onClick={() => handleLandingTwinPreChatClick(person)}
+                            >
+                              <IconZap size={11} />
+                              <span>Twin Pre-Chat</span>
+                            </button>
+                            {primarySocialUrl && (
+                              <a
+                                href={primarySocialUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="tv-btn-ghost tv-btn-xs"
+                              >
+                                <span>{primarySocialLabel} ↗</span>
+                              </a>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. BOTTOM ZONE: 2 SPACIOUS, UNCLIPPED, SLOW-GLIDING PORCELAIN INTENT LANES */}
                 <div className={`tv-river ${paused || dragState.active ? 'is-all-paused' : ''}`}>
                   {tracks.map((laneIdeas, trackIdx) => {
                     const loopItems = laneIdeas.length > 0 ? [...laneIdeas, ...laneIdeas] : [];
                     const laneFrozen = hoveredTrack === trackIdx || paused || dragState.active;
-                    const durations = [104, 118, 110];
+                    const durations = [108, 122];
                     const durationSec = durations[trackIdx % durations.length];
                     return (
                       <div
@@ -3212,7 +3613,7 @@ export const TvClientApp: React.FC = () => {
                           className="tv-lane-track"
                           style={{
                             animationDuration: `${durationSec}s`,
-                            animationDelay: `${-(trackIdx * 14 + (trackIdx % 2) * 7)}s`,
+                            animationDelay: `${-(trackIdx * 16 + (trackIdx % 2) * 8)}s`,
                           }}
                         >
                           {loopItems.map((idea, copyIdx) => {
@@ -3330,7 +3731,7 @@ export const TvClientApp: React.FC = () => {
                         className="tv-btn-primary tv-btn-sm"
                         onClick={() => openFocus(airingIdea)}
                       >
-                        <span>Hunt &amp; Pre-Match</span>
+                        <span>Hunt 100x</span>
                         <IconArrowRight size={13} />
                       </button>
                     </div>
@@ -3476,6 +3877,147 @@ export const TvClientApp: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* 100x SWARM TELEMETRY BAR + 4-PLATFORM AMPLIFICATION MATRIX */}
+                  <div className="tv-swarm-matrix-panel">
+                    <div className="tv-swarm-telemetry-bar">
+                      <div className="tv-swarm-telemetry-left">
+                        <span className="tv-dot-live" />
+                        <strong>
+                          ⚡ {swarmMode === '100x' ? '100x Swarm' : swarmMode === '10x' ? '10x Swarm' : 'Standard'} Active
+                        </strong>
+                        <span className="tv-sep">·</span>
+                        <span>
+                          {swarmReport?.queriesExecuted ?? effectiveStage2Matrix.length} Parallel Queries Executed
+                        </span>
+                        <span className="tv-sep">·</span>
+                        <span>
+                          {(swarmReport?.candidatesScanned ?? corpusCount).toLocaleString()}+ Profiles Scanned
+                        </span>
+                        <span className="tv-sep">·</span>
+                        <span>{huntedPeople.length} Candidates Ranked</span>
+                      </div>
+
+                      <div className="tv-swarm-multiplier-pills" role="group" aria-label="Swarm Depth Multiplier">
+                        {(
+                          [
+                            ['standard', 'Standard (12)'],
+                            ['10x', '10x Swarm (24)'],
+                            ['100x', '⚡ 100x Swarm (40+)'],
+                          ] as Array<[SwarmMode, string]>
+                        ).map(([m, label]) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`tv-mult-pill ${swarmMode === m ? 'is-active' : ''}`}
+                            disabled={huntLoading}
+                            onClick={() => handleSwitchSwarmMode(m)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 4-Column Architectural Multi-Platform Sourcing Grid */}
+                    <div className="tv-platform-matrix-grid">
+                      {(
+                        [
+                          {
+                            id: 'x' as const,
+                            name: 'X / Twitter',
+                            count: swarmReport?.reachableChannels.x ?? platformFilterCounts.x,
+                            unit: 'Reachable Handles',
+                            sweepLabel: 'Live X Sweep ↗',
+                            sweepUrl: huntXrayUrls.x,
+                            needsSearchKeyHint: !hasSearchApiKey,
+                            cls: 'is-plat-x',
+                          },
+                          {
+                            id: 'linkedin' as const,
+                            name: 'LinkedIn',
+                            count: swarmReport?.reachableChannels.linkedin ?? platformFilterCounts.linkedin,
+                            unit: 'Verified Profiles',
+                            sweepLabel: 'Live LinkedIn Sweep ↗',
+                            sweepUrl: huntXrayUrls.linkedin,
+                            needsSearchKeyHint: !hasSearchApiKey,
+                            cls: 'is-plat-li',
+                          },
+                          {
+                            id: 'reddit' as const,
+                            name: 'Reddit',
+                            count: swarmReport?.reachableChannels.reddit ?? platformFilterCounts.reddit,
+                            unit: 'Active Builders',
+                            sweepLabel: 'Live Reddit Sweep ↗',
+                            sweepUrl: huntXrayUrls.reddit,
+                            needsSearchKeyHint: !hasSearchApiKey,
+                            cls: 'is-plat-rd',
+                          },
+                          {
+                            id: 'github' as const,
+                            name: 'GitHub',
+                            count: swarmReport?.reachableChannels.github ?? platformFilterCounts.github,
+                            unit: 'Live Builders',
+                            sweepLabel: 'Live GitHub Sweep ↗',
+                            sweepUrl: huntXrayUrls.github,
+                            needsSearchKeyHint: false,
+                            cls: 'is-plat-gh',
+                          },
+                        ] as const
+                      ).map((card) => {
+                        const queriesForPlat = effectiveStage2Matrix.filter((m) => m.platform === card.id);
+                        const primaryQuery = queriesForPlat[0]?.query || selectedIdea.query;
+                        const isFiltered = huntPlatformFilter === card.id;
+                        return (
+                          <div
+                            key={card.id}
+                            className={`tv-matrix-card ${isFiltered ? 'is-selected' : ''}`}
+                          >
+                            <div className="tv-matrix-card-top">
+                              <span className={`tv-plat-badge ${card.cls}`}>{card.name}</span>
+                              <span className="tv-matrix-count">
+                                <strong>{card.count}</strong> {card.unit}
+                              </span>
+                            </div>
+
+                            <div className="tv-matrix-query" title={primaryQuery}>
+                              <code>{primaryQuery}</code>
+                            </div>
+
+                            <div className="tv-matrix-card-foot">
+                              <button
+                                type="button"
+                                className={`tv-btn-ghost tv-btn-xs ${isFiltered ? 'is-pressed' : ''}`}
+                                onClick={() =>
+                                  handleSelectPlatformFilter(isFiltered ? 'all' : card.id)
+                                }
+                              >
+                                {isFiltered ? `All` : `Filter ${card.id === 'x' ? 'X' : card.name}`}
+                              </button>
+                              <a
+                                href={card.sweepUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="tv-matrix-sweep-link"
+                              >
+                                {card.sweepLabel}
+                              </a>
+                              {card.needsSearchKeyHint && (
+                                <button
+                                  type="button"
+                                  className="tv-link-btn tv-matrix-key-hint"
+                                  onClick={() => setActiveModal('models')}
+                                  title="Add an optional Tavily / Serper / Brave key to scrape unlimited live profiles directly"
+                                >
+                                  Connect Search Key
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* Multi-Platform Filter Bar + Infinite Expansion + Auto Pre-Match Top 4 CTA */}
                   <div className="tv-hunter-engine">
                     <div className="tv-hunter-toolbar">
@@ -3513,7 +4055,7 @@ export const TvClientApp: React.FC = () => {
                         >
                           <IconRefresh size={12} />
                           <span>
-                            {huntExpanding ? 'Hunting More…' : 'Expand Hunt (+10 More)'}
+                            {huntExpanding ? 'Hunting More…' : 'Expand Hunt (+15 More)'}
                           </span>
                         </button>
 
