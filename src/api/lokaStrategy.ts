@@ -239,6 +239,9 @@ export interface ClaimedMiniTwin {
   claimedAt: string;
 }
 
+export type CounterpartyDecision = 'pending' | 'accepted' | 'declined';
+export type CcIntroStatus = '' | 'sent_via_resend' | 'sent_via_smtp' | 'cc_draft_ready';
+
 export interface ReceptionLink {
   token: string;
   ownerName: string;
@@ -252,6 +255,15 @@ export interface ReceptionLink {
   messages: ReceptionMessage[];
   miniTwinClaimed?: ClaimedMiniTwin;
   createdAt: string;
+  matchScore?: number;
+  sharedHighlights?: string[];
+  ownerEmail?: string;
+  candidateEmail?: string;
+  counterpartyDecision: CounterpartyDecision;
+  counterpartyRespondedAt?: string;
+  ccIntroSubject?: string;
+  ccIntroBody?: string;
+  ccIntroStatus?: CcIntroStatus;
 }
 
 // ============================================================================
@@ -1206,6 +1218,323 @@ export async function saveApprovedMaterials(
   return next;
 }
 
+function extractFirstName(name: string, fallback = 'there'): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return fallback;
+  return trimmed.split(/\s+/)[0] || fallback;
+}
+
+function sanitizeIntroPhrase(raw: string | undefined, maxLen: number): string {
+  if (!raw) return '';
+  let text = raw
+    // Never leak URLs or ?idea=... query parameters into warm intros
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\?idea=[^\s)]+/gi, '')
+    // Strip parenthesized bio dumps
+    .replace(/\([^)]{18,}\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  text = text.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+  if (text.length > maxLen) {
+    text = `${text.slice(0, maxLen - 1).trimEnd()}…`;
+  }
+  return text;
+}
+
+export function buildBoardyCcIntro(
+  link: Pick<ReceptionLink, 'ownerName' | 'candidateName' | 'intentTitle' | 'sharedHighlights'>,
+): { subject: string; body: string } {
+  const ownerFull = (link.ownerName || 'Founder').trim();
+  const candFull = (link.candidateName || 'Guest').trim();
+  const ownerFirst = extractFirstName(ownerFull, 'there');
+  const candFirst = extractFirstName(candFull, 'there');
+
+  const rawIntent = sanitizeIntroPhrase(link.intentTitle, 88).replace(/[.!?]+$/, '');
+  const shortIntent = rawIntent || 'your shared focus';
+
+  const rawHighlight = (link.sharedHighlights || [])
+    .map((h) => sanitizeIntroPhrase(h, 150))
+    .find((h) => h.length > 0);
+  const firstHighlight = rawHighlight
+    ? /[.!?]$/.test(rawHighlight)
+      ? rawHighlight
+      : `${rawHighlight}.`
+    : 'Your Twins aligned on strong complementary timing and mutual goals.';
+
+  const subject = `Intro: ${ownerFull} <> ${candFull}`;
+  const body = [
+    `Hi ${ownerFirst} and ${candFirst},`,
+    '',
+    `Happy to connect you two — you both said yes after your Twins found strong alignment around ${shortIntent}.`,
+    '',
+    firstHighlight,
+    '',
+    "I'll step back and let you two take it from here!",
+    '— LokaChat',
+  ].join('\n');
+
+  return { subject, body };
+}
+
+export function buildBoardyCcMailtoUrl(
+  link: Pick<
+    ReceptionLink,
+    | 'ownerName'
+    | 'candidateName'
+    | 'intentTitle'
+    | 'sharedHighlights'
+    | 'ownerEmail'
+    | 'candidateEmail'
+    | 'ccIntroSubject'
+    | 'ccIntroBody'
+  >,
+): string {
+  const generated = buildBoardyCcIntro(link);
+  const subject = (link.ccIntroSubject || '').trim() || generated.subject;
+  const body = (link.ccIntroBody || '').trim() || generated.body;
+  const to = (link.candidateEmail || '').trim();
+  const cc =
+    link.ownerEmail && link.ownerEmail.trim() && link.ownerEmail.trim() !== to
+      ? link.ownerEmail.trim()
+      : '';
+  const queryParts: string[] = [];
+  if (cc) queryParts.push(`cc=${encodeURIComponent(cc)}`);
+  queryParts.push(`subject=${encodeURIComponent(subject)}`);
+  queryParts.push(`body=${encodeURIComponent(body)}`);
+  return `mailto:${encodeURIComponent(to)}?${queryParts.join('&')}`;
+}
+
+function sanitizeDecision(val: unknown): CounterpartyDecision {
+  if (val === 'accepted' || val === 'declined' || val === 'pending') return val;
+  return 'pending';
+}
+
+function sanitizeCcIntroStatus(val: unknown): CcIntroStatus | undefined {
+  if (val === '' || val === 'sent_via_resend' || val === 'sent_via_smtp' || val === 'cc_draft_ready') {
+    return val;
+  }
+  return undefined;
+}
+
+function sanitizeSharedHighlights(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .filter((x): x is string => typeof x === 'string')
+    .map((x) => sanitizeIntroPhrase(x, 160))
+    .filter((x) => x.length > 0)
+    .slice(0, 3);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function normalizeReceptionMessage(raw: unknown, idx: number): ReceptionMessage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const text =
+    typeof rec.text === 'string'
+      ? rec.text
+      : typeof rec.content === 'string'
+        ? rec.content
+        : '';
+  if (!text) return null;
+  const rawRole = rec.role ?? rec.sender;
+  const role: ReceptionMessage['role'] =
+    rawRole === 'guest' || rawRole === 'visitor'
+      ? 'guest'
+      : rawRole === 'owner'
+        ? 'owner'
+        : 'twin';
+  return {
+    id:
+      typeof rec.id === 'string' && rec.id
+        ? rec.id
+        : typeof rec.msg_id === 'string' && rec.msg_id
+          ? rec.msg_id
+          : `msg_${idx}_${Date.now().toString(36)}`,
+    role,
+    text,
+    sourceCitation:
+      typeof rec.sourceCitation === 'string'
+        ? rec.sourceCitation
+        : typeof rec.source_citation === 'string' && rec.source_citation
+          ? rec.source_citation
+          : undefined,
+    escalatedToOwner: Boolean(rec.escalatedToOwner ?? rec.escalated_to_owner),
+    createdAt:
+      typeof rec.createdAt === 'string' && rec.createdAt
+        ? rec.createdAt
+        : typeof rec.created_at === 'string' && rec.created_at
+          ? rec.created_at
+          : new Date().toISOString(),
+  };
+}
+
+function normalizeMiniTwin(raw: unknown): ClaimedMiniTwin | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  const focus =
+    typeof rec.focus === 'string'
+      ? rec.focus
+      : typeof rec.focus_areas === 'string'
+        ? rec.focus_areas
+        : '';
+  if (!focus.trim()) return undefined;
+  return {
+    focus: focus.trim(),
+    avoid:
+      typeof rec.avoid === 'string'
+        ? rec.avoid
+        : typeof rec.deal_breakers === 'string'
+          ? rec.deal_breakers
+          : '',
+    meetingPreference:
+      typeof rec.meetingPreference === 'string'
+        ? rec.meetingPreference
+        : typeof rec.meeting_preference === 'string'
+          ? rec.meeting_preference
+          : '',
+    claimedAt:
+      typeof rec.claimedAt === 'string' && rec.claimedAt
+        ? rec.claimedAt
+        : typeof rec.claimed_at === 'string' && rec.claimed_at
+          ? rec.claimed_at
+          : new Date().toISOString(),
+  };
+}
+
+function normalizeReceptionLink(
+  raw: unknown,
+  fallback?: Partial<ReceptionLink>,
+): ReceptionLink | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const token =
+    typeof rec.token === 'string' && rec.token.trim()
+      ? rec.token.trim()
+      : fallback?.token || '';
+  if (!token) return null;
+
+  const ownerName =
+    (typeof rec.ownerName === 'string' && rec.ownerName.trim()) ||
+    (typeof rec.owner_name === 'string' && rec.owner_name.trim()) ||
+    fallback?.ownerName ||
+    'Owner';
+  const twinName =
+    (typeof rec.twinName === 'string' && rec.twinName.trim()) ||
+    (typeof rec.twin_name === 'string' && rec.twin_name.trim()) ||
+    fallback?.twinName ||
+    'AI Twin';
+  const candidateKey =
+    (typeof rec.candidateKey === 'string' && rec.candidateKey) ||
+    (typeof rec.candidate_key === 'string' && rec.candidate_key) ||
+    fallback?.candidateKey ||
+    'guest';
+  const candidateName =
+    (typeof rec.candidateName === 'string' && rec.candidateName.trim()) ||
+    (typeof rec.candidate_name === 'string' && rec.candidate_name.trim()) ||
+    fallback?.candidateName ||
+    'Invited Guest';
+  const candidateOrg =
+    typeof rec.candidateOrg === 'string'
+      ? rec.candidateOrg
+      : typeof rec.candidate_org === 'string'
+        ? rec.candidate_org
+        : fallback?.candidateOrg || '';
+  const intentTitle =
+    (typeof rec.intentTitle === 'string' && rec.intentTitle.trim()) ||
+    (typeof rec.intent_title === 'string' && rec.intent_title.trim()) ||
+    fallback?.intentTitle ||
+    'Private introduction';
+
+  const rawScore = rec.matchScore ?? rec.match_score ?? fallback?.matchScore;
+  const matchScore =
+    typeof rawScore === 'number' && Number.isFinite(rawScore)
+      ? Math.max(0, Math.min(100, Math.round(rawScore)))
+      : undefined;
+
+  const sharedHighlights =
+    sanitizeSharedHighlights(rec.sharedHighlights ?? rec.shared_highlights) ||
+    sanitizeSharedHighlights(fallback?.sharedHighlights);
+
+  const ownerEmailRaw = rec.ownerEmail ?? rec.owner_email ?? fallback?.ownerEmail;
+  const ownerEmail =
+    typeof ownerEmailRaw === 'string' && ownerEmailRaw.trim() ? ownerEmailRaw.trim() : undefined;
+
+  const candidateEmailRaw = rec.candidateEmail ?? rec.candidate_email ?? fallback?.candidateEmail;
+  const candidateEmail =
+    typeof candidateEmailRaw === 'string' && candidateEmailRaw.trim()
+      ? candidateEmailRaw.trim()
+      : undefined;
+
+  const counterpartyDecision = sanitizeDecision(
+    rec.counterpartyDecision ?? rec.counterparty_decision ?? fallback?.counterpartyDecision,
+  );
+
+  const respondedRaw =
+    rec.counterpartyRespondedAt ?? rec.counterparty_responded_at ?? fallback?.counterpartyRespondedAt;
+  const counterpartyRespondedAt =
+    typeof respondedRaw === 'string' && respondedRaw.trim() ? respondedRaw.trim() : undefined;
+
+  const ccSubjectRaw = rec.ccIntroSubject ?? rec.cc_intro_subject ?? fallback?.ccIntroSubject;
+  const ccBodyRaw = rec.ccIntroBody ?? rec.cc_intro_body ?? fallback?.ccIntroBody;
+  const ccStatusRaw = rec.ccIntroStatus ?? rec.cc_intro_status ?? fallback?.ccIntroStatus;
+
+  let ccIntroSubject =
+    typeof ccSubjectRaw === 'string' && ccSubjectRaw.trim() ? ccSubjectRaw.trim() : undefined;
+  let ccIntroBody =
+    typeof ccBodyRaw === 'string' && ccBodyRaw.trim() ? ccBodyRaw.trim() : undefined;
+  let ccIntroStatus = sanitizeCcIntroStatus(ccStatusRaw);
+
+  if (counterpartyDecision === 'accepted' && (!ccIntroSubject || !ccIntroBody)) {
+    const generated = buildBoardyCcIntro({
+      ownerName,
+      candidateName,
+      intentTitle,
+      sharedHighlights,
+    });
+    ccIntroSubject = ccIntroSubject || generated.subject;
+    ccIntroBody = ccIntroBody || generated.body;
+    ccIntroStatus = ccIntroStatus || 'cc_draft_ready';
+  }
+
+  const rawMessages = Array.isArray(rec.messages) ? rec.messages : fallback?.messages || [];
+  const messages = rawMessages
+    .map((m, i) => normalizeReceptionMessage(m, i))
+    .filter((m): m is ReceptionMessage => Boolean(m));
+
+  const rawMatVer = rec.materialsVersion ?? rec.materials_version ?? fallback?.materialsVersion;
+  const materialsVersion =
+    typeof rawMatVer === 'number' && Number.isFinite(rawMatVer) && rawMatVer >= 1 ? rawMatVer : 1;
+
+  const createdRaw = rec.createdAt ?? rec.created_at ?? fallback?.createdAt;
+  const createdAt =
+    typeof createdRaw === 'string' && createdRaw ? createdRaw : new Date().toISOString();
+
+  return {
+    token,
+    ownerName,
+    twinName,
+    candidateKey,
+    candidateName,
+    candidateOrg,
+    intentTitle,
+    materialsVersion,
+    active: rec.active !== false,
+    messages,
+    miniTwinClaimed:
+      normalizeMiniTwin(rec.miniTwinClaimed ?? rec.mini_twin_claimed) || fallback?.miniTwinClaimed,
+    createdAt,
+    matchScore,
+    sharedHighlights,
+    ownerEmail,
+    candidateEmail,
+    counterpartyDecision,
+    counterpartyRespondedAt,
+    ccIntroSubject,
+    ccIntroBody,
+    ccIntroStatus,
+  };
+}
+
 export function loadReceptionLinks(): ReceptionLink[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -1214,29 +1543,8 @@ export function loadReceptionLinks(): ReceptionLink[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter(
-        (item): item is Partial<ReceptionLink> =>
-          Boolean(item && typeof item === 'object' && typeof item.token === 'string' && item.token),
-      )
-      .map((item) => ({
-        token: item.token!,
-        ownerName: typeof item.ownerName === 'string' && item.ownerName ? item.ownerName : 'Owner',
-        twinName: typeof item.twinName === 'string' && item.twinName ? item.twinName : 'AI Twin',
-        candidateKey: typeof item.candidateKey === 'string' ? item.candidateKey : 'guest',
-        candidateName:
-          typeof item.candidateName === 'string' && item.candidateName ? item.candidateName : 'Invited Guest',
-        candidateOrg: typeof item.candidateOrg === 'string' ? item.candidateOrg : '',
-        intentTitle:
-          typeof item.intentTitle === 'string' && item.intentTitle
-            ? item.intentTitle
-            : 'Private introduction',
-        materialsVersion: typeof item.materialsVersion === 'number' ? item.materialsVersion : 1,
-        active: item.active !== false,
-        createdAt:
-          typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : new Date().toISOString(),
-        messages: Array.isArray(item.messages) ? item.messages : [],
-        miniTwinClaimed: item.miniTwinClaimed,
-      }));
+      .map((item) => normalizeReceptionLink(item))
+      .filter((item): item is ReceptionLink => Boolean(item));
   } catch {
     return [];
   }
@@ -1267,18 +1575,42 @@ export async function createReceptionLink(params: {
   candidateName: string;
   candidateOrg: string;
   intentTitle: string;
+  matchScore?: number;
+  sharedHighlights?: string[];
+  ownerEmail?: string;
+  candidateEmail?: string;
 }): Promise<ReceptionLink> {
   const vault = loadApprovedMaterials();
   const existing = loadReceptionLinks();
-  // Reuse active link for same candidate if present, else mint fresh per-person token
-  const foundActive = existing.find(
-    (l) => l.candidateKey === params.candidateKey && l.active,
-  );
-  if (foundActive) return foundActive;
+  const cleanHighlights = sanitizeSharedHighlights(params.sharedHighlights);
+  const cleanScore =
+    typeof params.matchScore === 'number' && Number.isFinite(params.matchScore)
+      ? Math.max(0, Math.min(100, Math.round(params.matchScore)))
+      : undefined;
 
-  const token = `rcp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const link: ReceptionLink = {
-    token,
+  // Reuse active link for same candidate if present, refreshing metadata without clobbering a decision
+  const foundIdx = existing.findIndex((l) => l.candidateKey === params.candidateKey && l.active);
+  if (foundIdx !== -1) {
+    const curr = existing[foundIdx];
+    const refreshed: ReceptionLink = {
+      ...curr,
+      ownerName: params.ownerName || curr.ownerName,
+      twinName: params.twinName || curr.twinName,
+      intentTitle: params.intentTitle || curr.intentTitle,
+      matchScore: cleanScore ?? curr.matchScore,
+      sharedHighlights: cleanHighlights ?? curr.sharedHighlights,
+      ownerEmail: params.ownerEmail?.trim() || curr.ownerEmail,
+      candidateEmail: params.candidateEmail?.trim() || curr.candidateEmail,
+    };
+    const next = [...existing];
+    next[foundIdx] = refreshed;
+    writeReceptionLinks(next);
+    return refreshed;
+  }
+
+  const localToken = `rcp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const localLink: ReceptionLink = {
+    token: localToken,
     ownerName: params.ownerName || 'Founder',
     twinName: params.twinName || 'Nora',
     candidateKey: params.candidateKey,
@@ -1289,11 +1621,52 @@ export async function createReceptionLink(params: {
     active: true,
     messages: [],
     createdAt: new Date().toISOString(),
+    matchScore: cleanScore,
+    sharedHighlights: cleanHighlights,
+    ownerEmail: params.ownerEmail?.trim() || undefined,
+    candidateEmail: params.candidateEmail?.trim() || undefined,
+    counterpartyDecision: 'pending',
   };
 
-  writeReceptionLinks([link, ...existing]);
-  await postBackendJson('/api/v1/reception/links', link);
-  return link;
+  writeReceptionLinks([localLink, ...existing]);
+
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    token?: string;
+    link?: Record<string, unknown>;
+  }>('/api/v1/reception/links', {
+    token: localLink.token,
+    owner_name: localLink.ownerName,
+    twin_name: localLink.twinName,
+    candidate_key: localLink.candidateKey,
+    candidate_name: localLink.candidateName,
+    candidate_org: localLink.candidateOrg,
+    intent_title: localLink.intentTitle,
+    materials_version: localLink.materialsVersion,
+    match_score: localLink.matchScore,
+    shared_highlights: localLink.sharedHighlights,
+    owner_email: localLink.ownerEmail,
+    candidate_email: localLink.candidateEmail,
+  });
+
+  if (remote?.ok && (remote.link || remote.token)) {
+    const merged = normalizeReceptionLink(
+      { ...(remote.link || {}), token: remote.token || remote.link?.token || localLink.token },
+      localLink,
+    );
+    if (merged) {
+      const updatedList = [
+        merged,
+        ...loadReceptionLinks().filter(
+          (l) => l.token !== localLink.token && l.token !== merged.token,
+        ),
+      ];
+      writeReceptionLinks(updatedList);
+      return merged;
+    }
+  }
+
+  return localLink;
 }
 
 export async function revokeReceptionLink(token: string): Promise<ReceptionLink[]> {
@@ -1308,16 +1681,175 @@ export async function fetchPublicReception(
   token: string,
 ): Promise<{ link: ReceptionLink | null; vault: ApprovedMaterialsVault }> {
   const vault = loadApprovedMaterials();
+  const local = loadReceptionLinks().find((l) => l.token === token) || null;
   const remote = await getBackendJson<{
     ok?: boolean;
-    link?: ReceptionLink;
+    token?: string;
+    link?: Record<string, unknown>;
     vault?: ApprovedMaterialsVault;
+    [key: string]: unknown;
   }>(`/api/v1/reception/public/${encodeURIComponent(token)}`);
-  if (remote?.ok && remote.link) {
-    return { link: remote.link, vault: remote.vault || vault };
+
+  if (remote?.ok) {
+    const rawLink = remote.link || (remote.token ? remote : null);
+    const normalized = rawLink ? normalizeReceptionLink(rawLink, local || undefined) : local;
+    if (normalized) {
+      // Preserve newer local decision if backend doesn't persist it yet
+      const finalLink: ReceptionLink =
+        local && local.counterpartyDecision !== 'pending' && normalized.counterpartyDecision === 'pending'
+          ? {
+              ...normalized,
+              counterpartyDecision: local.counterpartyDecision,
+              counterpartyRespondedAt: local.counterpartyRespondedAt,
+              ccIntroSubject: local.ccIntroSubject,
+              ccIntroBody: local.ccIntroBody,
+              ccIntroStatus: local.ccIntroStatus,
+            }
+          : normalized;
+      return { link: finalLink, vault: remote.vault || vault };
+    }
   }
-  const local = loadReceptionLinks().find((l) => l.token === token) || null;
+
   return { link: local, vault };
+}
+
+export async function respondToReceptionDecision(
+  token: string,
+  params: { decision: 'accepted' | 'declined'; guestEmail?: string },
+): Promise<{ ok: boolean; link: ReceptionLink | null }> {
+  const cleanEmail = params.guestEmail?.trim() || undefined;
+  const now = new Date().toISOString();
+
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    link?: Record<string, unknown>;
+    cc_intro_subject?: string;
+    cc_intro_body?: string;
+    cc_intro_status?: string;
+    ccIntroSubject?: string;
+    ccIntroBody?: string;
+    ccIntroStatus?: string;
+  }>(`/api/v1/reception/public/${encodeURIComponent(token)}/respond`, {
+    decision: params.decision,
+    guest_email: cleanEmail,
+    guestEmail: cleanEmail,
+  });
+
+  const existing = loadReceptionLinks();
+  const idx = existing.findIndex((l) => l.token === token);
+  const localBase = idx !== -1 ? existing[idx] : undefined;
+  const remoteNormalized = remote?.link
+    ? normalizeReceptionLink(remote.link, localBase)
+    : localBase || null;
+
+  if (!remoteNormalized) {
+    return { ok: false, link: null };
+  }
+
+  const nextLink: ReceptionLink = {
+    ...remoteNormalized,
+    candidateEmail: cleanEmail || remoteNormalized.candidateEmail,
+    counterpartyDecision: params.decision,
+    counterpartyRespondedAt: remoteNormalized.counterpartyRespondedAt || now,
+  };
+
+  if (params.decision === 'accepted') {
+    const cc = buildBoardyCcIntro(nextLink);
+    const remoteSubj = remote?.ccIntroSubject || remote?.cc_intro_subject;
+    const remoteBody = remote?.ccIntroBody || remote?.cc_intro_body;
+    const remoteStatus = sanitizeCcIntroStatus(remote?.ccIntroStatus ?? remote?.cc_intro_status);
+    nextLink.ccIntroSubject =
+      (typeof remoteSubj === 'string' && remoteSubj.trim()) ||
+      nextLink.ccIntroSubject ||
+      cc.subject;
+    nextLink.ccIntroBody =
+      (typeof remoteBody === 'string' && remoteBody.trim()) || nextLink.ccIntroBody || cc.body;
+    nextLink.ccIntroStatus = remoteStatus || nextLink.ccIntroStatus || 'cc_draft_ready';
+  }
+
+  const nextList =
+    idx !== -1
+      ? existing.map((l, i) => (i === idx ? nextLink : l))
+      : [nextLink, ...existing];
+  writeReceptionLinks(nextList);
+
+  return { ok: true, link: nextLink };
+}
+
+function pickLatestDecision(a: ReceptionLink, b: ReceptionLink): ReceptionLink {
+  const aDecided = a.counterpartyDecision !== 'pending';
+  const bDecided = b.counterpartyDecision !== 'pending';
+  let winner = a;
+  let other = b;
+  if (bDecided && !aDecided) {
+    winner = b;
+    other = a;
+  } else if (aDecided && bDecided) {
+    const aTime = a.counterpartyRespondedAt || '';
+    const bTime = b.counterpartyRespondedAt || '';
+    if (bTime > aTime) {
+      winner = b;
+      other = a;
+    }
+  }
+
+  const merged: ReceptionLink = {
+    ...other,
+    ...winner,
+    matchScore: winner.matchScore ?? other.matchScore,
+    sharedHighlights: winner.sharedHighlights ?? other.sharedHighlights,
+    ownerEmail: winner.ownerEmail || other.ownerEmail,
+    candidateEmail: winner.candidateEmail || other.candidateEmail,
+    messages: winner.messages.length >= other.messages.length ? winner.messages : other.messages,
+    miniTwinClaimed: winner.miniTwinClaimed || other.miniTwinClaimed,
+    ccIntroSubject: winner.ccIntroSubject || other.ccIntroSubject,
+    ccIntroBody: winner.ccIntroBody || other.ccIntroBody,
+    ccIntroStatus:
+      winner.ccIntroStatus === 'sent_via_resend' || winner.ccIntroStatus === 'sent_via_smtp'
+        ? winner.ccIntroStatus
+        : other.ccIntroStatus === 'sent_via_resend' || other.ccIntroStatus === 'sent_via_smtp'
+          ? other.ccIntroStatus
+          : winner.ccIntroStatus || other.ccIntroStatus,
+  };
+
+  if (merged.counterpartyDecision === 'accepted' && (!merged.ccIntroSubject || !merged.ccIntroBody)) {
+    const cc = buildBoardyCcIntro(merged);
+    merged.ccIntroSubject = merged.ccIntroSubject || cc.subject;
+    merged.ccIntroBody = merged.ccIntroBody || cc.body;
+    merged.ccIntroStatus = merged.ccIntroStatus || 'cc_draft_ready';
+  }
+
+  return merged;
+}
+
+export async function syncReceptionLinksFromBackend(): Promise<ReceptionLink[]> {
+  const local = loadReceptionLinks();
+  const remote = await getBackendJson<{
+    ok?: boolean;
+    links?: unknown[];
+  }>('/api/v1/reception/links');
+
+  if (!remote?.ok || !Array.isArray(remote.links)) {
+    return local;
+  }
+
+  const byToken = new Map<string, ReceptionLink>();
+  for (const l of local) {
+    byToken.set(l.token, l);
+  }
+
+  for (const raw of remote.links) {
+    const parsed = normalizeReceptionLink(raw);
+    if (!parsed) continue;
+    const prev = byToken.get(parsed.token);
+    byToken.set(parsed.token, prev ? pickLatestDecision(parsed, prev) : parsed);
+  }
+
+  const merged = Array.from(byToken.values()).sort((a, b) =>
+    (b.createdAt || '').localeCompare(a.createdAt || ''),
+  );
+  writeReceptionLinks(merged);
+  return merged;
 }
 
 function findMatchingApprovedMaterial(
