@@ -12520,13 +12520,152 @@ a.tv-dispatch-ext-link:hover {
   color: #B91C1C;
 }
 
+/* ============================================================================
+ * Ultra-Clean Consumer Simplification Overrides (Zero Math / Zero Jargon UI)
+ * ============================================================================ */
+.tv-ic-tip-lead {
+  font-size: 13.4px;
+  font-weight: 560;
+  line-height: 1.48;
+  color: #14161A;
+  margin: 0;
+}
+
+.tv-ic-tip-sub {
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: #6B7280;
+  margin: 0;
+}
+
+.tv-lounge-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-root .tv-lounge-liveai-link {
+  font-size: 11.6px;
+  font-weight: 560;
+  color: #7C8494;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: transparent;
+}
+.tv-root .tv-lounge-liveai-link:hover {
+  color: #111318;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.tv-lounge-tab-check {
+  font-size: 11px;
+  font-weight: 700;
+  color: #059669;
+  margin-left: 1px;
+}
+
+.tv-why-line {
+  margin: 0 22px 14px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  background: #FAF9F6;
+  border: 1px solid rgba(15, 23, 42, 0.055);
+  font-size: 13px;
+  line-height: 1.48;
+  color: #374151;
+}
+.tv-why-line strong {
+  font-weight: 640;
+  color: #111318;
+}
+
+.tv-pb-clean-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tv-pb-clean-head h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: #111318;
+}
+
+.tv-pb-clean-sub {
+  font-size: 12.8px;
+  line-height: 1.48;
+  color: #525866;
+  margin: 0;
+}
+
+.tv-lounge-takeaway-card {
+  margin: 0 22px 16px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: #FAF9F6;
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-lounge-takeaway-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tv-lounge-takeaway-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tv-ledger-stats-grid.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tv-ledger-form-row.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tv-ledger-date-pill {
+  font-size: 11.8px;
+  font-weight: 540;
+  color: #7C8494;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-redline-card.is-compact {
+  padding: 12px 16px;
+}
+.tv-redline-card.is-compact .tv-redline-head {
+  align-items: flex-start;
+  font-size: 12.6px;
+  line-height: 1.48;
+  color: #525866;
+}
+.tv-redline-card.is-compact .tv-redline-head svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: #111318;
+}
+
 @media (max-width: 720px) {
   .tv-ic-summary-grid,
   .tv-ic-edit-grid,
   .tv-fpt-evidence-grid,
   .tv-pb-facts,
   .tv-ledger-stats-grid,
+  .tv-ledger-stats-grid.is-three,
   .tv-ledger-form-row,
+  .tv-ledger-form-row.is-two,
   .tv-vault-add-row {
     grid-template-columns: 1fr;
   }

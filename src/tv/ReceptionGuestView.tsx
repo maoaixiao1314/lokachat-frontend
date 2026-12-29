@@ -61,7 +61,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [link?.messages.length]);
+  }, [link?.messages?.length]);
 
   const handleAsk = async (rawText: string) => {
     const clean = rawText.trim();
@@ -150,7 +150,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                     }}
                   >
                     <IconMail size={12.5} />
-                    <span>Skip AI · Talk to {link.ownerName} Directly</span>
+                    <span>Talk to {link.ownerName} directly</span>
                   </button>
                 )}
               </>
@@ -196,15 +196,15 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                   <h1>{link.intentTitle}</h1>
                 </div>
 
-                {/* MANDATORY FIXED DISCLOSURE CARD (Always visible, impossible to hide) */}
-                <div className="tv-rcp-disclosure" role="region" aria-label="Mandatory AI Twin Disclosure">
+                {/* Clear 2-Sentence AI Disclosure Banner */}
+                <div className="tv-rcp-disclosure" role="region" aria-label="AI Twin Disclosure">
                   <div className="tv-rcp-disclosure-icon" aria-hidden="true">
                     <IconShield size={15} />
                   </div>
                   <div className="tv-rcp-disclosure-body">
-                    <strong>Mandatory AI Twin Disclosure · Approved Materials v{vault?.version || link.materialsVersion}</strong>
+                    <strong>{link.ownerName}&apos;s AI Twin</strong>
                     <p>
-                      I am an AI Twin representing <strong>{link.ownerName}</strong>. I only share approved materials (v{vault?.version || link.materialsVersion}) — I do not quote valuations, make offers, or enter commitments. This conversation is recorded and visible to {link.ownerName}.
+                      I&apos;m {link.ownerName}&apos;s AI Twin. I only share pre-approved info — I don&apos;t discuss pricing, terms, or make commitments.
                     </p>
                   </div>
                 </div>
@@ -250,7 +250,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                 {/* Suggested Approved Topic Chips */}
                 {vault && vault.items.length > 0 && (
                   <div className="tv-rcp-topics">
-                    <span className="tv-rcp-topics-label">Approved topics you can ask right now</span>
+                    <span className="tv-rcp-topics-label">Topics you can ask about</span>
                     <div className="tv-rcp-topic-chips">
                       {vault.items.map((item) => (
                         <button
@@ -263,15 +263,6 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                           {item.topic}
                         </button>
                       ))}
-                      <button
-                        type="button"
-                        className="tv-rcp-topic-chip is-boundary-test"
-                        disabled={asking}
-                        onClick={() => void handleAsk('What is your valuation and equity terms?')}
-                        title="Try asking a red-line question to see the non-fabrication escalation guardrail"
-                      >
-                        Test red-line: Valuation &amp; terms?
-                      </button>
                     </div>
                   </div>
                 )}
@@ -282,7 +273,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                     <div className="tv-rcp-thread-welcome">
                       <div className="tv-rcp-twin-orb">{link.twinName.slice(0, 2).toUpperCase()}</div>
                       <p>
-                        Welcome, {link.candidateName.split(/\s+/)[0]}. Pick any approved topic above or ask a question below. Anything outside {link.ownerName}&apos;s Approved Materials (v{vault?.version || link.materialsVersion}) is honestly escalated to {link.ownerName}.
+                        Welcome, {link.candidateName.split(/\s+/)[0]}. Pick a topic above or ask a question below. Anything outside what {link.ownerName} pre-approved goes straight to {link.ownerName} for a personal reply.
                       </p>
                     </div>
                   ) : (
@@ -345,7 +336,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                   </form>
                 </div>
 
-                {/* Optional Collapsible Card: Claim Your 1-Minute Mini-Twin */}
+                {/* Optional Collapsible Card: Create your mini-Twin */}
                 <section className="tv-rcp-minitwin-card">
                   <button
                     type="button"
@@ -356,13 +347,13 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                     <div className="tv-rcp-minitwin-head-copy">
                       <strong>
                         {link.miniTwinClaimed
-                          ? '✓ Your 1-Minute Mini-Twin is active (Fast AI Clock)'
-                          : 'Claim Your 1-Minute Mini-Twin (Optional)'}
+                          ? '✓ Your mini-Twin is active'
+                          : 'Create your mini-Twin (Optional)'}
                       </strong>
                       <span>
                         {link.miniTwinClaimed
-                          ? 'Consented preferences saved for future mutual screening.'
-                          : 'Save 3 quick preferences so future intros respect your filters automatically.'}
+                          ? 'Your preferences are saved for future intros.'
+                          : 'Save 3 quick preferences so future intros respect your filters.'}
                       </span>
                     </div>
                     <span className="tv-rcp-minitwin-chev">{miniTwinOpen ? 'Hide' : 'Open'}</span>
@@ -381,7 +372,7 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                         />
                       </label>
                       <label className="tv-rcp-field">
-                        <span>2. What you strictly avoid</span>
+                        <span>2. What you prefer to skip</span>
                         <input
                           type="text"
                           placeholder="e.g., Unsolicited pitch decks, pre-product agencies"
@@ -400,10 +391,10 @@ export const ReceptionGuestView: React.FC<ReceptionGuestViewProps> = ({
                       </label>
                       <div className="tv-rcp-minitwin-foot">
                         <span className="tv-rcp-consent-note">
-                          Consented &amp; revocable anytime · enables AI-to-AI Fast Clock screening.
+                          Private &amp; editable anytime.
                         </span>
                         <button type="submit" className="tv-c-obsidian-sm" disabled={mtSaving || !mtFocus.trim()}>
-                          <span>{link.miniTwinClaimed ? 'Update Mini-Twin' : 'Save 1-Minute Mini-Twin'}</span>
+                          <span>{link.miniTwinClaimed ? 'Update mini-Twin' : 'Save mini-Twin'}</span>
                         </button>
                       </div>
                     </form>

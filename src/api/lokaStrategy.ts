@@ -925,13 +925,90 @@ export async function fetchPlaybooksForCandidate(
 // Immutable Bet Ledger & Calibration
 // ============================================================================
 
+function toScoreDigit(val: unknown, fallback: ScoreDigit = 2): ScoreDigit {
+  if (val === 0 || val === 1 || val === 2 || val === 3) return val;
+  return fallback;
+}
+
 export function loadLedgerBets(): LockedBet[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(BET_LEDGER_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as LockedBet[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Partial<LockedBet> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => {
+        const snap = item.factsSnapshot;
+        const safeFit = toScoreDigit(snap?.fit, 2);
+        const safePath = toScoreDigit(snap?.path, 2);
+        const safeTiming = toScoreDigit(snap?.timing, 2);
+        return {
+          betId:
+            typeof item.betId === 'string' && item.betId
+              ? item.betId
+              : `bet_legacy_${idx}_${Date.now().toString(36)}`,
+          intentId: typeof item.intentId === 'string' ? item.intentId : 'intent_default',
+          intentTitle:
+            typeof item.intentTitle === 'string' && item.intentTitle ? item.intentTitle : 'Active goal',
+          candidateKey: typeof item.candidateKey === 'string' ? item.candidateKey : `cand_${idx}`,
+          candidateName:
+            typeof item.candidateName === 'string' && item.candidateName.trim()
+              ? item.candidateName
+              : 'Selected contact',
+          candidateOrg: typeof item.candidateOrg === 'string' ? item.candidateOrg : '',
+          playbookId: typeof item.playbookId === 'string' ? item.playbookId : 'pb_default',
+          playbookTitle:
+            typeof item.playbookTitle === 'string' && item.playbookTitle.trim()
+              ? item.playbookTitle
+              : 'Warm intro approach',
+          lockedProbPct:
+            typeof item.lockedProbPct === 'number' && Number.isFinite(item.lockedProbPct)
+              ? item.lockedProbPct
+              : 35,
+          lockedProbRange:
+            Array.isArray(item.lockedProbRange) &&
+            item.lockedProbRange.length === 2 &&
+            typeof item.lockedProbRange[0] === 'number' &&
+            typeof item.lockedProbRange[1] === 'number'
+              ? [item.lockedProbRange[0], item.lockedProbRange[1]]
+              : null,
+          outcomesBasisCount:
+            typeof item.outcomesBasisCount === 'number' && Number.isFinite(item.outcomesBasisCount)
+              ? item.outcomesBasisCount
+              : 0,
+          uncertainLabel: typeof item.uncertainLabel === 'string' ? item.uncertainLabel : undefined,
+          expectedValueUsd:
+            typeof item.expectedValueUsd === 'number' && Number.isFinite(item.expectedValueUsd)
+              ? item.expectedValueUsd
+              : 100000,
+          checkInDate:
+            typeof item.checkInDate === 'string' && item.checkInDate
+              ? item.checkInDate
+              : new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
+          factsSnapshot: {
+            fit: safeFit,
+            path: safePath,
+            timing: safeTiming,
+            product:
+              typeof snap?.product === 'number' && Number.isFinite(snap.product)
+                ? snap.product
+                : safeFit * safePath * safeTiming,
+          },
+          clockType: item.clockType === 'fast_ai' ? 'fast_ai' : 'slow_human',
+          outcomeStage: item.outcomeStage,
+          outcomeReason: item.outcomeReason,
+          actorType: item.actorType,
+          auditorName: typeof item.auditorName === 'string' ? item.auditorName : undefined,
+          outcomeNote: typeof item.outcomeNote === 'string' ? item.outcomeNote : undefined,
+          lockedAt:
+            typeof item.lockedAt === 'string' && item.lockedAt.length >= 10
+              ? item.lockedAt
+              : new Date().toISOString(),
+          settledAt: typeof item.settledAt === 'string' ? item.settledAt : undefined,
+        } satisfies LockedBet;
+      });
   } catch {
     return [];
   }
@@ -1135,7 +1212,31 @@ export function loadReceptionLinks(): ReceptionLink[] {
     const raw = window.localStorage.getItem(RECEPTION_LINKS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ReceptionLink[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is Partial<ReceptionLink> =>
+          Boolean(item && typeof item === 'object' && typeof item.token === 'string' && item.token),
+      )
+      .map((item) => ({
+        token: item.token!,
+        ownerName: typeof item.ownerName === 'string' && item.ownerName ? item.ownerName : 'Owner',
+        twinName: typeof item.twinName === 'string' && item.twinName ? item.twinName : 'AI Twin',
+        candidateKey: typeof item.candidateKey === 'string' ? item.candidateKey : 'guest',
+        candidateName:
+          typeof item.candidateName === 'string' && item.candidateName ? item.candidateName : 'Invited Guest',
+        candidateOrg: typeof item.candidateOrg === 'string' ? item.candidateOrg : '',
+        intentTitle:
+          typeof item.intentTitle === 'string' && item.intentTitle
+            ? item.intentTitle
+            : 'Private introduction',
+        materialsVersion: typeof item.materialsVersion === 'number' ? item.materialsVersion : 1,
+        active: item.active !== false,
+        createdAt:
+          typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : new Date().toISOString(),
+        messages: Array.isArray(item.messages) ? item.messages : [],
+        miniTwinClaimed: item.miniTwinClaimed,
+      }));
   } catch {
     return [];
   }
