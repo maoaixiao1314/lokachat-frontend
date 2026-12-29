@@ -3044,6 +3044,39 @@ export const TvClientApp: React.FC = () => {
     };
   }, [dragState.active, dragState.targetIdeaId, ideas, showToast, startCallSession]);
 
+  // Virtual Twin Lounge Spotlight Derivations (must remain above early OnboardingGate return per Rules of Hooks)
+  const peopleByKeyMap = useMemo(() => {
+    const m = new Map<string, PlatformPerson>();
+    for (const p of huntedPeople) m.set(p.key, p);
+    return m;
+  }, [huntedPeople]);
+
+  const loungeTabsPeople = useMemo<PlatformPerson[]>(() => {
+    const ordered: PlatformPerson[] = [];
+    const seen = new Set<string>();
+    const pushPerson = (p?: PlatformPerson) => {
+      if (!p || seen.has(p.key)) return;
+      seen.add(p.key);
+      ordered.push(p);
+    };
+    for (const k of loungeCandidateKeys) {
+      pushPerson(peopleByKeyMap.get(k));
+    }
+    for (const p of visibleHuntedPeople.slice(0, 3)) {
+      if (ordered.length >= 3) break;
+      pushPerson(p);
+    }
+    return ordered.slice(0, 5);
+  }, [loungeCandidateKeys, peopleByKeyMap, visibleHuntedPeople]);
+
+  const activeLoungePerson: PlatformPerson | null = useMemo(() => {
+    if (activeLoungeKey) {
+      const direct = peopleByKeyMap.get(activeLoungeKey);
+      if (direct) return direct;
+    }
+    return loungeTabsPeople[0] || visibleHuntedPeople[0] || null;
+  }, [activeLoungeKey, loungeTabsPeople, peopleByKeyMap, visibleHuntedPeople]);
+
   if (!journeyProfile) {
     return (
       <OnboardingGate
@@ -3394,38 +3427,7 @@ export const TvClientApp: React.FC = () => {
       : []),
   ];
 
-  // Virtual Twin Lounge Spotlight Derivations
-  const peopleByKeyMap = useMemo(() => {
-    const m = new Map<string, PlatformPerson>();
-    for (const p of huntedPeople) m.set(p.key, p);
-    return m;
-  }, [huntedPeople]);
-
-  const loungeTabsPeople = useMemo<PlatformPerson[]>(() => {
-    const ordered: PlatformPerson[] = [];
-    const seen = new Set<string>();
-    const pushPerson = (p?: PlatformPerson) => {
-      if (!p || seen.has(p.key)) return;
-      seen.add(p.key);
-      ordered.push(p);
-    };
-    for (const k of loungeCandidateKeys) {
-      pushPerson(peopleByKeyMap.get(k));
-    }
-    for (const p of visibleHuntedPeople.slice(0, 3)) {
-      if (ordered.length >= 3) break;
-      pushPerson(p);
-    }
-    return ordered.slice(0, 5);
-  }, [loungeCandidateKeys, peopleByKeyMap, visibleHuntedPeople]);
-
-  const activeLoungePerson: PlatformPerson | null = useMemo(() => {
-    if (activeLoungeKey) {
-      const direct = peopleByKeyMap.get(activeLoungeKey);
-      if (direct) return direct;
-    }
-    return loungeTabsPeople[0] || visibleHuntedPeople[0] || null;
-  }, [activeLoungeKey, loungeTabsPeople, peopleByKeyMap, visibleHuntedPeople]);
+  // Virtual Twin Lounge runtime flags (memos hoisted above OnboardingGate return)
 
   const activeLoungePrechat = activeLoungePerson ? prechatByKey[activeLoungePerson.key] : undefined;
   const isLoungeActiveNegotiating = Boolean(
