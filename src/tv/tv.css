@@ -12657,6 +12657,719 @@ a.tv-dispatch-ext-link:hover {
   color: #111318;
 }
 
+/* ============================================================================
+ * 1. Quiet Studio Capabilities Bar (Home Bottom — Voice Room / 46 Experts / Memory / Nostr E2E)
+ * ============================================================================ */
+.tv-c-cap-bar {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  max-width: 780px;
+}
+
+.tv-root .tv-c-cap-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(17, 19, 24, 0.09);
+  color: #4E5058;
+  font-size: 12.5px;
+  font-weight: 520;
+  letter-spacing: -0.01em;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.tv-root .tv-stage-nav {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  column-gap: 12px;
+  height: auto;
+  min-height: 52px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.tv-root .tv-call-left-meta {
+  min-width: 0;
+  max-width: 340px;
+}
+
+.tv-root .tv-call-left-meta strong {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-root .tv-call-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tv-root .tv-stage-nav .tv-btn-ghost.tv-btn-sm,
+.tv-root .tv-stage-nav .tv-e2ee-badge,
+.tv-root .tv-stage-nav .tv-btn-danger,
+.tv-root .tv-stage-nav .tv-call-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  padding: 0 11px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.tv-root .tv-c-cap-pill:hover {
+  background: #FFFFFF;
+  border-color: rgba(17, 19, 24, 0.2);
+  color: #111318;
+  transform: translateY(-0.5px);
+}
+
+.tv-c-cap-icon {
+  font-size: 12.5px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+/* ============================================================================
+ * 2. Muted Warm-Grey 100x Web Scan Card (Auto-hides completely once matching finishes)
+ * ============================================================================ */
+.tv-scan-card {
+  background: #F2F1EC;
+  border: 1px solid rgba(17, 19, 24, 0.075);
+  border-radius: 20px;
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #6B6A65;
+  animation: tv-scan-fade-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes tv-scan-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tv-scan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tv-scan-head-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tv-scan-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #7A7972;
+  flex-shrink: 0;
+  animation: tv-scan-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes tv-scan-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 0 rgba(107, 106, 101, 0.28);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 0 5px rgba(107, 106, 101, 0);
+  }
+}
+
+.tv-scan-title {
+  font-size: 13.6px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #4F4E49;
+}
+
+.tv-scan-step-counter {
+  font-size: 11.8px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  color: #8A8982;
+  white-space: nowrap;
+}
+
+.tv-scan-progress-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(107, 106, 101, 0.14);
+  overflow: hidden;
+}
+
+.tv-scan-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8A8982 0%, #575650 100%);
+  transition: width 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-scan-log-window {
+  height: 92px;
+  overflow: hidden;
+  position: relative;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+}
+
+.tv-scan-log-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-scan-log-row {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.8px;
+  color: #8E8D87;
+  transition: color 240ms ease, opacity 240ms ease;
+}
+
+.tv-scan-log-row.is-done {
+  color: #6B6A65;
+  opacity: 0.78;
+}
+
+.tv-scan-log-row.is-current {
+  color: #3E3D39;
+  font-weight: 560;
+  opacity: 1;
+}
+
+.tv-scan-log-row.is-upcoming {
+  opacity: 0.45;
+}
+
+.tv-scan-row-marker {
+  width: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+  color: #6B6A65;
+}
+
+.tv-scan-row-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-scan-platforms {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.tv-scan-plat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(107, 106, 101, 0.14);
+  font-size: 11.8px;
+  font-weight: 540;
+  color: #8A8982;
+  transition: background 220ms ease, border-color 220ms ease, color 220ms ease;
+}
+
+.tv-scan-plat-pill.is-current {
+  background: #FFFFFF;
+  border-color: rgba(87, 86, 80, 0.28);
+  color: #44433F;
+}
+
+.tv-scan-plat-pill.is-done {
+  background: rgba(87, 86, 80, 0.09);
+  border-color: rgba(87, 86, 80, 0.2);
+  color: #4A4944;
+}
+
+.tv-scan-plat-check {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #4A4944;
+}
+
+.tv-scan-plat-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 999px;
+  background: #6B6A65;
+  animation: tv-scan-pulse 1.2s ease-in-out infinite;
+}
+
+/* ============================================================================
+ * 3. Virtual Twin Lounge: 100-Point Mutual Fit + 4-Dimension Scorecard
+ * ============================================================================ */
+.tv-lounge-tab-score {
+  font-size: 11px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.tv-seg-sub-count {
+  font-size: 11px;
+  font-weight: 560;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  color: inherit;
+  opacity: 0.8;
+}
+
+.tv-lounge-scorecard {
+  margin: 0 22px 16px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #FAF9F6;
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tv-scorecard-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tv-scorecard-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 7px 13px;
+  border-radius: 13px;
+  background: #14161A;
+  color: #FFFFFF;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-scorecard-num {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.tv-scorecard-denom {
+  font-size: 11.5px;
+  font-weight: 520;
+  opacity: 0.72;
+}
+
+.tv-scorecard-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tv-scorecard-verdict {
+  font-size: 13.8px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  color: #111318;
+}
+
+.tv-scorecard-why {
+  font-size: 12.6px;
+  line-height: 1.45;
+  color: #525866;
+}
+
+.tv-scorecard-dims {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.tv-scorecard-dim {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tv-scorecard-dim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.tv-scorecard-dim-label {
+  color: #525866;
+  font-weight: 540;
+}
+
+.tv-scorecard-dim-val {
+  color: #111318;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-scorecard-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.075);
+  overflow: hidden;
+}
+
+.tv-scorecard-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #374151 0%, #059669 100%);
+  transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-lounge-takeaway-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tv-lounge-resolved-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.tv-lounge-resolved-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.075);
+  font-size: 11.4px;
+  font-weight: 520;
+  color: #4B5563;
+}
+
+.tv-lounge-resolved-chip svg {
+  color: #059669;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+ * 4. Double Opt-In Intro Panel (Clear 3-State Flow + Warm Intro Kit)
+ * ============================================================================ */
+.tv-doi-panel {
+  padding: 16px 22px 20px;
+  background: #FCFBF8;
+  border-top: 1px solid rgba(15, 23, 42, 0.065);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tv-doi-stepper {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 11.8px;
+  font-weight: 560;
+  color: #8A8F9A;
+}
+
+.tv-doi-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.04);
+  color: #7C8494;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.tv-doi-step.is-current {
+  background: #14161A;
+  color: #FFFFFF;
+}
+
+.tv-doi-step.is-done {
+  background: rgba(16, 185, 129, 0.11);
+  color: #047857;
+}
+
+.tv-doi-step.is-unlocked {
+  background: #059669;
+  color: #FFFFFF;
+}
+
+.tv-doi-arrow {
+  color: #B6BAC4;
+  font-size: 11px;
+}
+
+.tv-doi-state-a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-prompt {
+  font-size: 13px;
+  line-height: 1.48;
+  color: #374151;
+  max-width: 440px;
+}
+
+.tv-doi-decision-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-passed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.8px;
+  color: #6B7280;
+}
+
+.tv-doi-state-b,
+.tv-doi-state-c {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-doi-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.4px;
+  font-weight: 600;
+}
+
+.tv-doi-badge.is-waiting {
+  background: rgba(217, 119, 6, 0.11);
+  border: 1px solid rgba(217, 119, 6, 0.22);
+  color: #92400E;
+}
+
+.tv-doi-badge.is-mutual {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #065F46;
+}
+
+.tv-doi-sub-hint {
+  font-size: 12.4px;
+  color: #525866;
+}
+
+.tv-root .tv-doi-confirm-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.26);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.tv-root .tv-doi-confirm-btn:hover {
+  background: #059669;
+  border-color: #059669;
+  color: #FFFFFF;
+}
+
+.tv-doi-kit {
+  background: #FFFFFF;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 15px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-doi-kit-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tv-doi-kit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-kit-note-btns {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-note-preview {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #FAF9F6;
+  border: 1px solid rgba(15, 23, 42, 0.055);
+  font-size: 12.6px;
+  line-height: 1.52;
+  color: #374151;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.tv-doi-kit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid rgba(15, 23, 42, 0.055);
+}
+
+.tv-doi-kit-invite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-channel-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-chan-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #F4F3EE;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #374151;
+  font-size: 11.8px;
+  font-weight: 560;
+  text-decoration: none;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.tv-doi-chan-pill:hover {
+  background: #14161A;
+  border-color: #14161A;
+  color: #FFFFFF;
+}
+
+.tv-doi-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.tv-doi-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Voice Room Back Button */
+.tv-root .tv-call-back-btn {
+  padding: 0 10px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.8);
+  color: #111318;
+  font-size: 12.2px;
+  font-weight: 560;
+  flex-shrink: 0;
+}
+.tv-root .tv-call-back-btn:hover {
+  background: #FFFFFF;
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
 @media (max-width: 720px) {
   .tv-ic-summary-grid,
   .tv-ic-edit-grid,
@@ -12666,11 +13379,18 @@ a.tv-dispatch-ext-link:hover {
   .tv-ledger-stats-grid.is-three,
   .tv-ledger-form-row,
   .tv-ledger-form-row.is-two,
-  .tv-vault-add-row {
+  .tv-vault-add-row,
+  .tv-scorecard-dims {
     grid-template-columns: 1fr;
   }
   .tv-ic-line {
     grid-template-columns: 1fr;
     gap: 2px;
+  }
+  .tv-lounge-scorecard {
+    margin: 0 14px 14px;
+  }
+  .tv-doi-panel {
+    padding: 14px 16px 18px;
   }
 }

@@ -435,6 +435,7 @@ export const TvClientApp: React.FC = () => {
   const [sseConnected, setSseConnected] = useState(false);
   const [corpusCount, setCorpusCount] = useState(2174);
   const [sealedCount, setSealedCount] = useState(() => nostrClient.getStats().totalEvents);
+  const [nostrShortNpub, setNostrShortNpub] = useState<string>(() => nostrClient.getIdentity().shortNpub);
 
   // Real SQLite-persisted Twin permissions
   const [scopes, setScopes] = useState<Record<string, boolean>>({});
@@ -487,8 +488,9 @@ export const TvClientApp: React.FC = () => {
     loadLatestCalibration(),
   );
 
-  // Capability 2: Multiplicative Scoring (Fit × Path × Timing) + Playbook Cards + Immutable Bet Ledger
-  const [spotlightTab, setSpotlightTab] = useState<'playbooks' | 'rehearsal'>('playbooks');
+  // Capability 2: Virtual Twin Lounge (default first tab) + Outreach Approaches
+  const [spotlightTab, setSpotlightTab] = useState<'lounge' | 'playbooks'>('lounge');
+  const [mutualAgreedKeys, setMutualAgreedKeys] = useState<Record<string, boolean>>({});
   const [playbookSort, setPlaybookSort] = useState<'ev' | 'prob'>('ev');
   const [expandedSkeletonId, setExpandedSkeletonId] = useState<string | null>(null);
   const [playbooksByKey, setPlaybooksByKey] = useState<
@@ -540,6 +542,9 @@ export const TvClientApp: React.FC = () => {
   );
   const [huntPage, setHuntPage] = useState(1);
   const [huntLoading, setHuntLoading] = useState(false);
+  const [huntScanActive, setHuntScanActive] = useState(false);
+  const [huntScanStep, setHuntScanStep] = useState(0);
+  const huntScanTimersRef = useRef<number[]>([]);
   const [huntExpanding, setHuntExpanding] = useState(false);
   const [huntHasMore, setHuntHasMore] = useState(true);
   const [huntFromBackend, setHuntFromBackend] = useState(false);
@@ -899,7 +904,10 @@ export const TvClientApp: React.FC = () => {
   // Subscribe to Nostr vault stats
   useEffect(() => {
     void nostrClient.ensureReady();
-    const updateCount = () => setSealedCount(nostrClient.getStats().totalEvents);
+    const updateCount = () => {
+      setSealedCount(nostrClient.getStats().totalEvents);
+      setNostrShortNpub(nostrClient.getIdentity().shortNpub);
+    };
     updateCount();
     return nostrClient.subscribe(updateCount);
   }, []);
@@ -1362,6 +1370,13 @@ export const TvClientApp: React.FC = () => {
     loungeRevealTimersRef.current = [];
   }, []);
 
+  const clearHuntScanTimers = useCallback(() => {
+    for (const tid of huntScanTimersRef.current) {
+      window.clearTimeout(tid);
+    }
+    huntScanTimersRef.current = [];
+  }, []);
+
   const triggerLoungeRoundReveal = useCallback(
     (totalRounds = 4) => {
       clearLoungeRevealTimers();
@@ -1382,8 +1397,9 @@ export const TvClientApp: React.FC = () => {
   useEffect(() => {
     return () => {
       clearLoungeRevealTimers();
+      clearHuntScanTimers();
     };
-  }, [clearLoungeRevealTimers]);
+  }, [clearLoungeRevealTimers, clearHuntScanTimers]);
 
   useEffect(() => {
     if (!loungeChatCollapsed && loungeChatScrollRef.current) {
@@ -1409,7 +1425,25 @@ export const TvClientApp: React.FC = () => {
       const effectiveLimit = effectiveMode === '100x' ? 40 : effectiveMode === '10x' ? 24 : 12;
 
       clearLoungeRevealTimers();
-      setHuntLoading(!(seedPeople && seedPeople.length > 0));
+      clearHuntScanTimers();
+      const shouldRunScanAnimation = !(seedPeople && seedPeople.length > 0);
+      const scanStartedAt = Date.now();
+      setHuntLoading(shouldRunScanAnimation);
+      if (shouldRunScanAnimation) {
+        setHuntScanActive(true);
+        setHuntScanStep(0);
+        const stepDelays = [440, 880, 1340, 1820];
+        stepDelays.forEach((delay, idx) => {
+          const tid = window.setTimeout(() => {
+            if (huntSessionIdRef.current !== reqId) return;
+            setHuntScanStep(idx + 1);
+          }, delay);
+          huntScanTimersRef.current.push(tid);
+        });
+      } else {
+        setHuntScanActive(false);
+        setHuntScanStep(5);
+      }
       setHuntExpanding(false);
       setHuntPlatformFilter('all');
       setHuntPage(1);
@@ -1549,11 +1583,29 @@ export const TvClientApp: React.FC = () => {
         }
       }
 
+      if (shouldRunScanAnimation) {
+        const elapsed = Date.now() - scanStartedAt;
+        const minScanMs = 2400;
+        const remainingMs = Math.max(0, minScanMs - elapsed);
+        const completeTid = window.setTimeout(() => {
+          if (huntSessionIdRef.current !== reqId) return;
+          setHuntScanStep(5);
+          const hideTid = window.setTimeout(() => {
+            if (huntSessionIdRef.current !== reqId) return;
+            setHuntScanActive(false);
+            triggerLoungeRoundReveal(4);
+          }, 180);
+          huntScanTimersRef.current.push(hideTid);
+        }, remainingMs);
+        huntScanTimersRef.current.push(completeTid);
+      }
+
       void amplifyPromise;
     },
     [
       activePlatformList,
       apiConnected,
+      clearHuntScanTimers,
       clearLoungeRevealTimers,
       dossierByIdeaId,
       journeyProfile?.email,
@@ -1649,6 +1701,7 @@ export const TvClientApp: React.FC = () => {
       setHasSearched(true);
       setScreenState('broadcast');
       setViewMode('results');
+      setSpotlightTab('lounge');
       setVisibleResultLimit(6);
       setExpandedPersonKey(null);
       setQuickReachOpenKey(null);
@@ -3251,6 +3304,31 @@ export const TvClientApp: React.FC = () => {
     });
   }, [activeQueryLabel]);
 
+  // Ensure Virtual Twin Lounge always has 4-round chat + 4D 100-point scorecard whenever visible on Results
+  useEffect(() => {
+    if (
+      screenState !== 'broadcast' ||
+      viewMode !== 'results' ||
+      huntScanActive ||
+      huntLoading ||
+      !activeLoungePerson
+    ) {
+      return;
+    }
+    if (!prechatByKey[activeLoungePerson.key] && !prechatRunningKeys[activeLoungePerson.key]) {
+      void handleRunSingleTwinPreChat(activeLoungePerson, { spotlightInLounge: true });
+    }
+  }, [
+    activeLoungePerson,
+    handleRunSingleTwinPreChat,
+    huntLoading,
+    huntScanActive,
+    prechatByKey,
+    prechatRunningKeys,
+    screenState,
+    viewMode,
+  ]);
+
   // Public Invite-Only Reception Route (?reception=<token>) bypasses owner signup gate!
   if (activeReceptionToken) {
     return (
@@ -3662,6 +3740,146 @@ export const TvClientApp: React.FC = () => {
 
     setExpandedSkeletonId(playbook.id);
     showToast(`Approach saved for ${person.name} — ready to reach out`);
+  };
+
+  // Direct Voice Room launcher (enters live call screen immediately)
+  const handleOpenVoiceRoom = (
+    specificPerson?: PlatformPerson,
+    prechat?: TwinPreChatResult,
+  ) => {
+    const target = specificPerson || activeLoungePerson || matchedBuilders[0];
+    if (target) {
+      const effectivePrechat = prechat || prechatByKey[target.key];
+      handleLaunchRoomWithHandshake(target, effectivePrechat);
+    } else {
+      void startCallSession(selectedIdea, []);
+    }
+  };
+
+  // Safe exit from Voice Room back to workspace (stops active audio cleanly)
+  const handleLeaveCallView = () => {
+    stopAllActiveAudio();
+    stopSpeechCapture();
+    setDispatchPopoverOpen(false);
+    setScreenState('broadcast');
+  };
+
+  // Pull an external expert/agent or founder into the active room (or start a new room if not in call)
+  const handlePullPersonIntoCall = (person: PlatformPerson) => {
+    if (screenState === 'call') {
+      const exists = callParticipants.some((p) => p.key === person.key);
+      if (exists) {
+        setAddressedParticipantKey(person.key);
+        showToast(`${person.name} is already in this Voice Room`);
+        return;
+      }
+      setCallParticipants((prev) => [...prev, person]);
+      setAddressedParticipantKey(person.key);
+      if (person.upstreamSkillUrl) {
+        void fetchUpstreamAgentSkill(person.upstreamSkillUrl).then((fetched) => {
+          if (fetched.ok) {
+            setRoomLoadedSkills((prev) => ({ ...prev, [person.key]: fetched }));
+          }
+        });
+      }
+      showToast(`Added ${person.name} to live Voice Room`);
+      return;
+    }
+    void startCallSession(selectedIdea, [person]);
+  };
+
+  // Double Opt-In Step 1: User approves warm intro (silently locks recommended approach + moves to State B)
+  const handleDoubleOptInApprove = async (
+    person: PlatformPerson,
+    recommendedPlaybook: PlaybookCard | undefined,
+    fptScore: FitPathTimingScore,
+    existingSession?: TwinPreChatResult,
+  ) => {
+    if (recommendedPlaybook && !ledgerBets.some((b) => b.candidateKey === person.key)) {
+      const locked = await lockBet({
+        intentId: intentCard.id,
+        intentTitle: intentCard.want,
+        candidateKey: person.key,
+        candidateName: person.name,
+        candidateOrg: person.org,
+        playbookId: recommendedPlaybook.id,
+        playbookTitle: recommendedPlaybook.title,
+        lockedProbPct: recommendedPlaybook.probabilityPct,
+        lockedProbRange: recommendedPlaybook.probabilityRange,
+        outcomesBasisCount: recommendedPlaybook.outcomesBasisCount,
+        uncertainLabel: recommendedPlaybook.uncertainLabel,
+        expectedValueUsd: recommendedPlaybook.expectedValueUsd,
+        checkInDate: recommendedPlaybook.checkInDate,
+        factsSnapshot: {
+          fit: fptScore.fit.score,
+          path: fptScore.path.score,
+          timing: fptScore.timing.score,
+          product: fptScore.product,
+        },
+        clockType: 'slow_human',
+      });
+      setLedgerBets((prev) => [locked, ...prev]);
+    }
+
+    if (existingSession) {
+      await savePreChatDecision(
+        existingSession.intentId,
+        existingSession.candidateKey,
+        existingSession.sessionId,
+        'approved',
+        existingSession.recommendedChannel || 'email',
+      );
+      refreshSavedSessions(selectedIdea.id);
+    } else {
+      const roomUrl = `${window.location.origin}${window.location.pathname}?idea=${encodeURIComponent(selectedIdea.id)}`;
+      createQuickReachConnection({
+        intentId: selectedIdea.id,
+        intent: intentCard.want || selectedIdea.title,
+        myTwinName: twinName,
+        ownerName: ownerDisplayName,
+        candidate: person,
+        channel: 'email',
+        roomUrl,
+      });
+      refreshSavedSessions(selectedIdea.id);
+    }
+
+    showToast(`You approved · Warm intro kit ready for ${firstNameOf(person.name)}`);
+  };
+
+  // Double Opt-In Step 2 -> 3: Counterparty opts in -> unlock live Voice Room & warm intro
+  const handleMarkMutualAgreed = async (
+    person: PlatformPerson,
+    existingSession?: TwinPreChatResult,
+  ) => {
+    setMutualAgreedKeys((prev) => ({ ...prev, [person.key]: true }));
+    if (existingSession) {
+      await savePreChatDecision(
+        existingSession.intentId,
+        existingSession.candidateKey,
+        existingSession.sessionId,
+        'connected',
+        existingSession.approvedChannel || existingSession.recommendedChannel || 'email',
+      );
+      refreshSavedSessions(selectedIdea.id);
+    }
+    showToast(`Both sides agreed · Warm intro & Voice Room unlocked with ${firstNameOf(person.name)}`);
+  };
+
+  // Pass candidate cleanly (works even if prechat session hasn't finished yet)
+  const handlePassCandidate = async (
+    person: PlatformPerson,
+    existingSession?: TwinPreChatResult,
+  ) => {
+    if (existingSession) {
+      await handlePassMatchSilent(existingSession);
+      return;
+    }
+    const nextCandidateKey = loungeCandidateKeys.find((k) => k !== person.key);
+    if (nextCandidateKey) {
+      setActiveLoungeKey(nextCandidateKey);
+    }
+    showToast(`Passed silently · ${person.name} was never notified`);
   };
 
   const handleGenerateReceptionLinkForPerson = async (person: PlatformPerson) => {
@@ -4236,6 +4454,34 @@ export const TvClientApp: React.FC = () => {
 
             <button
               type="button"
+              className={`tv-c-intros-pill ${screenState === 'call' ? 'is-active' : ''}`}
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setOpenWebMenuOpen(false);
+                handleOpenVoiceRoom(activeLoungePerson || matchedBuilders[0] || undefined);
+              }}
+              title="Enter full-duplex live Voice Room"
+            >
+              <IconMic size={13.5} />
+              <span>Voice Room</span>
+            </button>
+
+            <button
+              type="button"
+              className={`tv-c-intros-pill ${activeModal === 'directory' ? 'is-active' : ''}`}
+              onClick={() => {
+                setProfileMenuOpen(false);
+                setOpenWebMenuOpen(false);
+                setActiveModal('directory');
+              }}
+              title="Browse 46 external experts & agents plus 2,174 founders"
+            >
+              <IconSpark size={13} />
+              <span>Experts · 46</span>
+            </button>
+
+            <button
+              type="button"
               className={`tv-c-intros-pill ${screenState === 'broadcast' && viewMode === 'ledger' ? 'is-active' : ''}`}
               onClick={() => {
                 setScreenState('broadcast');
@@ -4279,12 +4525,58 @@ export const TvClientApp: React.FC = () => {
                     className="tv-c-popover-item"
                     onClick={() => {
                       setProfileMenuOpen(false);
+                      openTwinCenter('training');
+                    }}
+                  >
+                    <IconBook size={14} />
+                    <span>Twin Memory ({trainingEntries.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-c-popover-item"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setActiveModal('nostr');
+                    }}
+                  >
+                    <IconLock size={14} />
+                    <span>Nostr E2E ({sealedCount} sealed)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-c-popover-item"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setActiveModal('models');
+                    }}
+                  >
+                    <IconZap size={14} />
+                    <span>AI Models &amp; Keys</span>
+                    {llmReadyForPreChat ? (
+                      <span className="tv-c-menu-dot" aria-label="Ready" />
+                    ) : (
+                      <span className="tv-c-menu-badge">Setup</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-c-popover-item"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
                       openTwinCenter('profile');
                     }}
                   >
                     <IconSettings size={14} />
-                    <span>My Twin &amp; Account</span>
+                    <span>Account &amp; Profile</span>
                   </button>
+
+                  <div className="tv-c-popover-sep" role="separator" />
 
                   <button
                     type="button"
@@ -4324,42 +4616,11 @@ export const TvClientApp: React.FC = () => {
                     className="tv-c-popover-item"
                     onClick={() => {
                       setProfileMenuOpen(false);
-                      setActiveModal('models');
-                    }}
-                  >
-                    <IconZap size={14} />
-                    <span>AI Model &amp; Search Keys</span>
-                    {llmReadyForPreChat ? (
-                      <span className="tv-c-menu-dot" aria-label="Ready" />
-                    ) : (
-                      <span className="tv-c-menu-badge">Setup</span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tv-c-popover-item"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
                       setActiveModal('directory');
                     }}
                   >
                     <IconUsers size={14} />
-                    <span>Advisors &amp; Directory ({corpusCount.toLocaleString()})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="tv-c-popover-item"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      setActiveModal('nostr');
-                    }}
-                  >
-                    <IconLock size={14} />
-                    <span>Nostr E2EE Security</span>
+                    <span>46 Experts &amp; Directory ({corpusCount.toLocaleString()})</span>
                   </button>
 
                   <button
@@ -4387,7 +4648,7 @@ export const TvClientApp: React.FC = () => {
                     }}
                   >
                     <IconX size={14} />
-                    <span>Sign Out</span>
+                    <span>Sign out</span>
                   </button>
                 </div>
               )}
@@ -4764,6 +5025,45 @@ export const TvClientApp: React.FC = () => {
                         })()}
                       </section>
 
+                      {/* Quiet Studio Capabilities Bar — 1-click access to Voice Room, 46 Experts, Twin Memory & Nostr E2E */}
+                      <nav className="tv-c-cap-bar" aria-label="Studio capabilities">
+                        <button
+                          type="button"
+                          className="tv-c-cap-pill"
+                          onClick={() =>
+                            handleOpenVoiceRoom(activeLoungePerson || matchedBuilders[0] || undefined)
+                          }
+                        >
+                          <span className="tv-c-cap-icon" aria-hidden="true">🎙</span>
+                          <span>Voice Room</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-c-cap-pill"
+                          onClick={() => setActiveModal('directory')}
+                        >
+                          <span className="tv-c-cap-icon" aria-hidden="true">✦</span>
+                          <span>46 Experts &amp; Agents</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-c-cap-pill"
+                          onClick={() => openTwinCenter('training')}
+                        >
+                          <span className="tv-c-cap-icon" aria-hidden="true">🧠</span>
+                          <span>Twin Memory · {trainingEntries.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-c-cap-pill"
+                          onClick={() => setActiveModal('nostr')}
+                          title={`Nostr BIP-340 E2E Identity · ${nostrShortNpub}`}
+                        >
+                          <span className="tv-c-cap-icon" aria-hidden="true">🔐</span>
+                          <span>Nostr E2E · {nostrShortNpub.slice(0, 10)}…</span>
+                        </button>
+                      </nav>
+
                       {hasSearched && activeQueryLabel && (
                         <button
                           type="button"
@@ -4792,14 +5092,18 @@ export const TvClientApp: React.FC = () => {
 
                         {/* 2. Ultra-Quiet 3-Step Progress Bar */}
                         <div className="tv-c-progress-bar" role="status" aria-label="Progress">
-                          <span className="tv-c-step-pill is-done">
-                            <span className="tv-c-step-icon" aria-hidden="true">✓</span>
-                            <span>1. Found top 3</span>
+                          <span className={`tv-c-step-pill ${huntScanActive || huntLoading ? 'is-live' : 'is-done'}`}>
+                            {huntScanActive || huntLoading ? (
+                              <span className="tv-c-step-dot is-pulsing" aria-hidden="true" />
+                            ) : (
+                              <span className="tv-c-step-icon" aria-hidden="true">✓</span>
+                            )}
+                            <span>1. 100x Web Scan</span>
                           </span>
                           <span className="tv-c-step-sep" aria-hidden="true">→</span>
-                          <span className={`tv-c-step-pill ${isAnyLoungeNegotiating ? 'is-live' : screenedCountForIntent > 0 ? 'is-done' : ''}`}>
-                            <span className={`tv-c-step-dot ${isAnyLoungeNegotiating ? 'is-pulsing' : ''}`} aria-hidden="true" />
-                            <span>2. Ways to reach out</span>
+                          <span className={`tv-c-step-pill ${!huntScanActive && !huntLoading && isAnyLoungeNegotiating ? 'is-live' : !huntScanActive && !huntLoading && screenedCountForIntent > 0 ? 'is-done' : ''}`}>
+                            <span className={`tv-c-step-dot ${!huntScanActive && !huntLoading && isAnyLoungeNegotiating ? 'is-pulsing' : ''}`} aria-hidden="true" />
+                            <span>2. Twin Lounge</span>
                           </span>
                           <span className="tv-c-step-sep" aria-hidden="true">→</span>
                           <button
@@ -4810,12 +5114,106 @@ export const TvClientApp: React.FC = () => {
                               setViewMode('intros');
                             }}
                           >
-                            <span>3. Invite &amp; meet</span>
+                            <span>3. Double Opt-In Intro</span>
                           </button>
                         </div>
 
-                        {/* 3. THE CENTERPIECE: Top 3 Spotlight (All scoring & strategy runs silently in background) */}
-                        {!huntLoading && activeLoungePerson && (() => {
+                        {/* 2.5. Muted Warm-Grey 100x Web Scan Card — Auto-hides completely once matching finishes */}
+                        {(huntScanActive || huntLoading) && (() => {
+                          const scanLogItems = [
+                            'Scanning X (Twitter) live threads & founder replies…',
+                            'Cross-checking LinkedIn operators & recent role signals…',
+                            'Scanning Reddit niche communities & technical AMAs…',
+                            'Inspecting GitHub repos, maintainers & shipping velocity…',
+                            `Matching across ${corpusCount.toLocaleString()} curated founders & screening Top 3 via Twin…`,
+                          ];
+                          const scanPlatformCapsules = [
+                            { id: 'x', label: 'X' },
+                            { id: 'linkedin', label: 'LinkedIn' },
+                            { id: 'reddit', label: 'Reddit' },
+                            { id: 'github', label: 'GitHub' },
+                            { id: 'corpus', label: `${corpusCount.toLocaleString()} Founders` },
+                          ];
+                          const clampedStep = Math.min(huntScanStep, scanLogItems.length);
+                          const progressPct = Math.min(100, Math.round(((clampedStep + 0.4) / scanLogItems.length) * 100));
+
+                          return (
+                            <section
+                              className="tv-scan-card"
+                              role="status"
+                              aria-live="polite"
+                              aria-label="Scanning open web and curated founder directory"
+                            >
+                              <div className="tv-scan-head">
+                                <div className="tv-scan-head-left">
+                                  <span className="tv-scan-pulse-dot" aria-hidden="true" />
+                                  <strong className="tv-scan-title">
+                                    {twinName} is running a 100x live scan across 5 sources…
+                                  </strong>
+                                </div>
+                                <span className="tv-scan-step-counter">
+                                  {Math.min(clampedStep + 1, scanLogItems.length)} / {scanLogItems.length}
+                                </span>
+                              </div>
+
+                              <div className="tv-scan-progress-track" aria-hidden="true">
+                                <div
+                                  className="tv-scan-progress-fill"
+                                  style={{ width: `${progressPct}%` }}
+                                />
+                              </div>
+
+                              <div className="tv-scan-log-window">
+                                <div
+                                  className="tv-scan-log-rail"
+                                  style={{
+                                    transform: `translateY(-${Math.max(0, Math.min(clampedStep, scanLogItems.length - 1) - 1) * 30}px)`,
+                                  }}
+                                >
+                                  {scanLogItems.map((line, idx) => {
+                                    const isDone = idx < clampedStep;
+                                    const isCurrent = idx === clampedStep || (clampedStep >= scanLogItems.length && idx === scanLogItems.length - 1);
+                                    const isUpcoming = idx > clampedStep;
+                                    return (
+                                      <div
+                                        key={line}
+                                        className={`tv-scan-log-row ${isDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''} ${isUpcoming ? 'is-upcoming' : ''}`}
+                                      >
+                                        <span className="tv-scan-row-marker" aria-hidden="true">
+                                          {isDone ? '✓' : isCurrent ? '•' : '·'}
+                                        </span>
+                                        <span className="tv-scan-row-text">{line}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="tv-scan-platforms" aria-label="Source scan progress">
+                                {scanPlatformCapsules.map((plat, idx) => {
+                                  const isDone = idx < clampedStep;
+                                  const isCurrent = idx === clampedStep;
+                                  return (
+                                    <span
+                                      key={plat.id}
+                                      className={`tv-scan-plat-pill ${isDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}`}
+                                    >
+                                      {isDone ? (
+                                        <span className="tv-scan-plat-check" aria-hidden="true">✓</span>
+                                      ) : isCurrent ? (
+                                        <span className="tv-scan-plat-dot" aria-hidden="true" />
+                                      ) : null}
+                                      <span>{plat.label}</span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                          );
+                        })()}
+
+                        {/* 3. THE CENTERPIECE: Virtual Twin Lounge (4-Round Deep-Chat + 4D 100-Point Scorecard + Double Opt-In) */}
+                        {!huntScanActive && !huntLoading && activeLoungePerson && (() => {
                           const lp = activeLoungePerson;
                           const lpc = activeLoungePrechat;
                           const lDecision = lpc?.decisionStatus;
@@ -4841,17 +5239,65 @@ export const TvClientApp: React.FC = () => {
                             (r) => r.candidateKey === lp.key && r.active,
                           );
                           const precisionTop3Tabs = loungeTabsPeople.slice(0, 3);
-                          const primaryFirstMsg =
-                            sortedPlaybooks[0]?.firstMessageSkeleton || lpc?.warmIntroEmail || '';
-                          const isChosenOrConnected = Boolean(
-                            lockedBetForCandidate || lDecision === 'approved' || lDecision === 'connected',
+                          const introNoteText =
+                            lpc?.warmIntroEmail ||
+                            sortedPlaybooks[0]?.firstMessageSkeleton ||
+                            `Hi ${firstNameOf(lp.name)}, our AI Twins just compared notes on ${intentCard.want || selectedIdea.title} and found strong alignment with your work at ${lp.org}. Would love to connect for a brief intro if you're open.`;
+                          const mailtoUrl = lpc
+                            ? buildPreChatMailtoUrl(lp, lpc)
+                            : `mailto:?subject=${encodeURIComponent(`Warm intro via LokaChat · ${intentCard.want || selectedIdea.title}`)}&body=${encodeURIComponent(introNoteText)}`;
+
+                          // 100-Point Consumer Scorecard (4 clean dimensions, zero backend formulas)
+                          const totalScore = Math.max(
+                            62,
+                            Math.min(99, Math.round(lpc?.mutualFitScore ?? lp.matchPct ?? 86)),
                           );
+                          const scoreLabel =
+                            totalScore >= 86
+                              ? 'Strong Match'
+                              : totalScore >= 75
+                                ? 'Good Fit'
+                                : 'Worth Exploring';
+                          const rawDims = lpc?.dimensions;
+                          const scoreDimensions = [
+                            {
+                              id: 'domain',
+                              label: 'Domain Fit',
+                              value: Math.max(55, Math.min(99, Math.round(rawDims?.domainFit ?? Math.min(98, totalScore + 3)))),
+                            },
+                            {
+                              id: 'stage',
+                              label: 'Stage Fit',
+                              value: Math.max(55, Math.min(99, Math.round(rawDims?.stageAlignment ?? Math.max(68, totalScore - 2)))),
+                            },
+                            {
+                              id: 'urgency',
+                              label: 'Timing & Urgency',
+                              value: Math.max(55, Math.min(99, Math.round(rawDims?.dealUrgency ?? Math.max(66, totalScore - 4)))),
+                            },
+                            {
+                              id: 'warmPath',
+                              label: 'Warm Path',
+                              value: Math.max(55, Math.min(99, Math.round(rawDims?.warmPath ?? Math.max(64, totalScore - 1)))),
+                            },
+                          ];
+
+                          // Clear 3-State Double Opt-In Machine
+                          const isMutualAgreed = Boolean(
+                            lDecision === 'connected' || mutualAgreedKeys[lp.key],
+                          );
+                          const isUserApproved = Boolean(
+                            !isMutualAgreed &&
+                              (lDecision === 'approved' || Boolean(lockedBetForCandidate)),
+                          );
+                          const isPassed = Boolean(!isMutualAgreed && !isUserApproved && lDecision === 'passed');
+                          const lpFirstName = firstNameOf(lp.name);
 
                           return (
                             <section
                               ref={loungeCardRef}
                               className="tv-lounge-card"
-                              aria-label="Top 3 Spotlight"
+                              aria-label="Virtual Twin Lounge"
                             >
                               {/* Whisper-Clean Header */}
                               <div className="tv-lounge-topbar">
@@ -4860,8 +5306,8 @@ export const TvClientApp: React.FC = () => {
                                     className={`tv-lounge-live-dot ${isLoungeActiveNegotiating || lRevealing ? 'is-pulsing' : ''}`}
                                     aria-hidden="true"
                                   />
-                                  <span className="tv-lounge-title">Private prep</span>
-                                  <span className="tv-lounge-rehearsal-sub">· Only visible to you</span>
+                                  <span className="tv-lounge-title">Virtual Twin Lounge</span>
+                                  <span className="tv-lounge-rehearsal-sub">· Private 4-round screening</span>
                                 </div>
 
                                 <div className="tv-lounge-top-right">
@@ -4881,10 +5327,13 @@ export const TvClientApp: React.FC = () => {
                                       {precisionTop3Tabs.map((tabP) => {
                                         const tabPc = prechatByKey[tabP.key];
                                         const isSelected = tabP.key === lp.key;
+                                        const tabMutual =
+                                          tabPc?.decisionStatus === 'connected' ||
+                                          Boolean(mutualAgreedKeys[tabP.key]);
                                         const tabChosen =
+                                          tabMutual ||
                                           ledgerBets.some((b) => b.candidateKey === tabP.key) ||
-                                          tabPc?.decisionStatus === 'approved' ||
-                                          tabPc?.decisionStatus === 'connected';
+                                          tabPc?.decisionStatus === 'approved';
                                         return (
                                           <button
                                             key={tabP.key}
@@ -4909,8 +5358,13 @@ export const TvClientApp: React.FC = () => {
                                             <span className="tv-lounge-tab-name">
                                               {firstNameOf(tabP.name)}
                                             </span>
+                                            {tabPc?.mutualFitScore ? (
+                                              <span className="tv-lounge-tab-score">
+                                                {tabPc.mutualFitScore}
+                                              </span>
+                                            ) : null}
                                             {tabChosen && (
-                                              <span className="tv-lounge-tab-check" aria-label="Chosen">
+                                              <span className="tv-lounge-tab-check" aria-label={tabMutual ? 'Mutual match' : 'Approved'}>
                                                 ✓
                                               </span>
                                             )}
@@ -4946,8 +5400,8 @@ export const TvClientApp: React.FC = () => {
                                   </div>
                                   <span className="tv-lounge-round-status">
                                     {isLoungeActiveNegotiating || lRevealing
-                                      ? 'Preparing approaches…'
-                                      : 'Best match for your goal'}
+                                      ? `Twin chat · Round ${Math.min(lShownCount + 1, lTotalTurns)}/${lTotalTurns}…`
+                                      : `${lTotalTurns}-round Twin chat complete`}
                                   </span>
                                 </div>
 
@@ -5004,15 +5458,50 @@ export const TvClientApp: React.FC = () => {
                                 </div>
                               </div>
 
-                              {/* Plain-English Why Sentence (replaces all math / formula strips) */}
-                              <div className="tv-why-line">
-                                <strong>Why {firstNameOf(lp.name)}:</strong>{' '}
-                                <span>{buildPlainWhyLine(lp)}</span>
+                              {/* 100-Point Mutual Fit + 4-Dimension Scorecard (Always Visible Above Fold) */}
+                              <div className="tv-lounge-scorecard" aria-label="Match scorecard">
+                                <div className="tv-scorecard-hero">
+                                  <div className="tv-scorecard-badge">
+                                    <span className="tv-scorecard-num">{totalScore}</span>
+                                    <span className="tv-scorecard-denom">/ 100</span>
+                                  </div>
+                                  <div className="tv-scorecard-meta">
+                                    <strong className="tv-scorecard-verdict">{scoreLabel}</strong>
+                                    <span className="tv-scorecard-why">{buildPlainWhyLine(lp)}</span>
+                                  </div>
+                                </div>
+
+                                <div className="tv-scorecard-dims">
+                                  {scoreDimensions.map((dim) => (
+                                    <div key={dim.id} className="tv-scorecard-dim">
+                                      <div className="tv-scorecard-dim-head">
+                                        <span className="tv-scorecard-dim-label">{dim.label}</span>
+                                        <span className="tv-scorecard-dim-val">{dim.value}</span>
+                                      </div>
+                                      <div className="tv-scorecard-bar-track" aria-hidden="true">
+                                        <div
+                                          className="tv-scorecard-bar-fill"
+                                          style={{ width: `${dim.value}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
 
-                              {/* Dual-Tab Switcher inside Spotlight Card */}
+                              {/* Dual-Tab Switcher inside Spotlight Card — Twin Lounge is Default First Tab */}
                               <div className="tv-spot-tabs-bar">
                                 <div className="tv-c-segmented" role="tablist" aria-label="Spotlight view">
+                                  <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={spotlightTab === 'lounge'}
+                                    className={`tv-c-seg-btn ${spotlightTab === 'lounge' ? 'is-active' : ''}`}
+                                    onClick={() => setSpotlightTab('lounge')}
+                                  >
+                                    <span>Twin Lounge</span>
+                                    <span className="tv-seg-sub-count">4 rounds</span>
+                                  </button>
                                   <button
                                     type="button"
                                     role="tab"
@@ -5022,18 +5511,9 @@ export const TvClientApp: React.FC = () => {
                                   >
                                     <span>Ways to reach out</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={spotlightTab === 'rehearsal'}
-                                    className={`tv-c-seg-btn ${spotlightTab === 'rehearsal' ? 'is-active' : ''}`}
-                                    onClick={() => setSpotlightTab('rehearsal')}
-                                  >
-                                    <span>Twin preview chat</span>
-                                  </button>
                                 </div>
 
-                                {spotlightTab === 'playbooks' && (
+                                {spotlightTab === 'playbooks' ? (
                                   <div className="tv-pb-sort-toggle" role="group" aria-label="Sort approaches">
                                     <button
                                       type="button"
@@ -5050,10 +5530,150 @@ export const TvClientApp: React.FC = () => {
                                       Easiest yes
                                     </button>
                                   </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="tv-c-text-action"
+                                    disabled={Boolean(isLoungeActiveNegotiating)}
+                                    onClick={() =>
+                                      void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })
+                                    }
+                                    title="Re-run the 4-round Twin conversation"
+                                  >
+                                    <IconRefresh size={12} />
+                                    <span>
+                                      {isLoungeActiveNegotiating ? 'Screening…' : 'Re-run Twin chat'}
+                                    </span>
+                                  </button>
                                 )}
                               </div>
 
-                              {/* TAB A: WAYS TO REACH OUT (lockBet runs silently in background) */}
+                              {/* TAB 1 (DEFAULT): TWIN LOUNGE — 4-ROUND DEEP CHAT + KEY TAKEAWAY */}
+                              {spotlightTab === 'lounge' && (
+                                <>
+                                  <div className="tv-lounge-chat-section">
+                                    <div className="tv-lounge-chat-head">
+                                      <span className="tv-lounge-chat-kicker">
+                                        <IconTranscript size={12.5} />
+                                        <span>
+                                          {isLoungeActiveNegotiating
+                                            ? `${twinName} (Your Twin) & ${lpFirstName}'s Twin are talking…`
+                                            : `${twinName} (Your Twin) ↔ ${lpFirstName}'s Twin · 4-round deep chat`}
+                                        </span>
+                                      </span>
+                                      {lpc && lpc.turns.length > 0 && (
+                                        <button
+                                          type="button"
+                                          className="tv-lounge-collapse-btn"
+                                          onClick={() => setLoungeChatCollapsed((c) => !c)}
+                                        >
+                                          {loungeChatCollapsed ? 'Expand chat' : 'Collapse'}
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {!loungeChatCollapsed && (
+                                      <div className="tv-lounge-chat-well" ref={loungeChatScrollRef}>
+                                        {isLoungeActiveNegotiating && !lpc ? (
+                                          <div className="tv-lounge-typing-row">
+                                            <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                              <i />
+                                              <i />
+                                              <i />
+                                            </span>
+                                            <span>
+                                              {twinName} (Your Twin) is talking with {lpFirstName}&apos;s Twin across 4 rounds…
+                                            </span>
+                                          </div>
+                                        ) : lpc && lVisibleTurns.length > 0 ? (
+                                          <div className="tv-lounge-bubbles">
+                                            {lVisibleTurns.map((turn, idx) => {
+                                              const isMine = turn.speaker === 'my_twin';
+                                              const speakerLabel = isMine
+                                                ? `${twinName} (Your Twin)`
+                                                : `${lpFirstName}'s Twin`;
+                                              return (
+                                                <div
+                                                  key={`${lpc.sessionId}-r${turn.round}-${idx}`}
+                                                  className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
+                                                >
+                                                  <div className={`tv-lounge-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                                    <div className="tv-lounge-bubble-meta">
+                                                      <span className="tv-lounge-round-tag">
+                                                        Round {turn.round}/{lTotalTurns}
+                                                      </span>
+                                                      <strong>{speakerLabel}</strong>
+                                                    </div>
+                                                    <p>{turn.message}</p>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                            {lRevealing && (
+                                              <div className="tv-lounge-bubble-row is-theirs">
+                                                <div className="tv-lounge-typing-pill">
+                                                  <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                                    <i />
+                                                    <i />
+                                                    <i />
+                                                  </span>
+                                                  <span>{lNextSpeaker} is replying…</span>
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div className="tv-lounge-idle-prompt">
+                                            <p>
+                                              Let {twinName} (Your Twin) run a private 4-round chat with {lpFirstName}&apos;s Twin to verify fit before you decide.
+                                            </p>
+                                            <button
+                                              type="button"
+                                              className="tv-c-obsidian-sm"
+                                              onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
+                                            >
+                                              <span>Start 4-round Twin chat</span>
+                                              <IconArrowRight size={12.5} />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {lpc && (
+                                    <div className="tv-lounge-takeaway-card">
+                                      <div className="tv-lounge-takeaway-head">
+                                        <span className="tv-c-micro-label">Key takeaway</span>
+                                        <button
+                                          type="button"
+                                          className="tv-c-text-action"
+                                          disabled={Boolean(isLoungeActiveNegotiating)}
+                                          onClick={() =>
+                                            void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })
+                                          }
+                                        >
+                                          <IconRefresh size={11.5} />
+                                          <span>Re-run Twin chat</span>
+                                        </button>
+                                      </div>
+                                      <p className="tv-lounge-summary">{lpc.synergySummary}</p>
+                                      {lpc.objectionsResolved && lpc.objectionsResolved.length > 0 && (
+                                        <div className="tv-lounge-resolved-chips">
+                                          {lpc.objectionsResolved.slice(0, 3).map((item) => (
+                                            <span key={item} className="tv-lounge-resolved-chip">
+                                              <IconCheck size={10.5} />
+                                              <span>{item}</span>
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+
+                              {/* TAB 2: WAYS TO REACH OUT (lockBet runs silently in background) */}
                               {spotlightTab === 'playbooks' && (
                                 <div className="tv-pb-section">
                                   <div className="tv-pb-list">
@@ -5150,208 +5770,35 @@ export const TvClientApp: React.FC = () => {
                                 </div>
                               )}
 
-                              {/* TAB B: TWIN PREVIEW CHAT */}
-                              {spotlightTab === 'rehearsal' && (
-                                <>
-                                  <div className="tv-lounge-chat-section">
-                                    <div className="tv-lounge-chat-head">
-                                      <span className="tv-lounge-chat-kicker">
-                                        <IconTranscript size={12.5} />
-                                        <span>
-                                          {isLoungeActiveNegotiating
-                                            ? `${twinName} & ${firstNameOf(lp.name)}'s Twin are chatting…`
-                                            : `Private Twin preview chat`}
-                                        </span>
-                                      </span>
-                                      {lpc && lpc.turns.length > 0 && (
-                                        <button
-                                          type="button"
-                                          className="tv-lounge-collapse-btn"
-                                          onClick={() => setLoungeChatCollapsed((c) => !c)}
-                                        >
-                                          {loungeChatCollapsed ? 'Show chat' : 'Collapse'}
-                                        </button>
-                                      )}
-                                    </div>
+                              {/* DOUBLE OPT-IN INTRO PANEL (Always visible at bottom of spotlight card) */}
+                              <div className="tv-doi-panel" aria-label="Double Opt-In Introduction">
+                                {/* 3-Step Status Indicator */}
+                                <div className="tv-doi-stepper" role="list" aria-label="Double opt-in progress">
+                                  <span
+                                    role="listitem"
+                                    className={`tv-doi-step ${isUserApproved || isMutualAgreed ? 'is-done' : !isPassed ? 'is-current' : ''}`}
+                                  >
+                                    {isUserApproved || isMutualAgreed ? '✓ ' : ''}1. You approve
+                                  </span>
+                                  <span className="tv-doi-arrow" aria-hidden="true">→</span>
+                                  <span
+                                    role="listitem"
+                                    className={`tv-doi-step ${isMutualAgreed ? 'is-done' : isUserApproved ? 'is-current' : ''}`}
+                                  >
+                                    {isMutualAgreed ? '✓ ' : ''}2. {lpFirstName} opts in
+                                  </span>
+                                  <span className="tv-doi-arrow" aria-hidden="true">→</span>
+                                  <span
+                                    role="listitem"
+                                    className={`tv-doi-step ${isMutualAgreed ? 'is-done is-unlocked' : ''}`}
+                                  >
+                                    {isMutualAgreed ? '✓ ' : ''}3. Warm intro &amp; voice room
+                                  </span>
+                                </div>
 
-                                    {!loungeChatCollapsed && (
-                                      <div className="tv-lounge-chat-well" ref={loungeChatScrollRef}>
-                                        {isLoungeActiveNegotiating && !lpc ? (
-                                          <div className="tv-lounge-typing-row">
-                                            <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                              <i />
-                                              <i />
-                                              <i />
-                                            </span>
-                                            <span>
-                                              {twinName} is chatting privately with {firstNameOf(lp.name)}&apos;s Twin…
-                                            </span>
-                                          </div>
-                                        ) : lpc && lVisibleTurns.length > 0 ? (
-                                          <div className="tv-lounge-bubbles">
-                                            {lVisibleTurns.map((turn, idx) => {
-                                              const isMine = turn.speaker === 'my_twin';
-                                              return (
-                                                <div
-                                                  key={`${lpc.sessionId}-r${turn.round}-${idx}`}
-                                                  className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
-                                                >
-                                                  <div className={`tv-lounge-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}>
-                                                    <div className="tv-lounge-bubble-meta">
-                                                      <span className="tv-lounge-round-tag">R{turn.round}</span>
-                                                      <strong>{turn.speakerName}</strong>
-                                                    </div>
-                                                    <p>{turn.message}</p>
-                                                  </div>
-                                                </div>
-                                              );
-                                            })}
-                                            {lRevealing && (
-                                              <div className="tv-lounge-bubble-row is-theirs">
-                                                <div className="tv-lounge-typing-pill">
-                                                  <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                                    <i />
-                                                    <i />
-                                                    <i />
-                                                  </span>
-                                                  <span>{lNextSpeaker} is replying…</span>
-                                                </div>
-                                              </div>
-                                            )}
-                                          </div>
-                                        ) : (
-                                          <div className="tv-lounge-idle-prompt">
-                                            <p>
-                                              Preview how your Twin and {firstNameOf(lp.name)}&apos;s Twin talk through your goal before you reach out.
-                                            </p>
-                                            <button
-                                              type="button"
-                                              className="tv-c-obsidian-sm"
-                                              onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
-                                            >
-                                              <span>Start preview chat</span>
-                                              <IconArrowRight size={12.5} />
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  {lpc && (
-                                    <div className="tv-lounge-takeaway-card">
-                                      <div className="tv-lounge-takeaway-body">
-                                        <span className="tv-c-micro-label">Takeaway</span>
-                                        <p className="tv-lounge-summary">{lpc.synergySummary}</p>
-                                      </div>
-                                      {!isChosenOrConnected && lDecision !== 'passed' && (
-                                        <div className="tv-lounge-takeaway-actions">
-                                          <button
-                                            type="button"
-                                            className="tv-c-hairline-btn"
-                                            onClick={() => void handlePassMatchSilent(lpc)}
-                                          >
-                                            Pass
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="tv-c-obsidian-sm"
-                                            onClick={() =>
-                                              sortedPlaybooks[0]
-                                                ? void handleLockBetForPlaybook(
-                                                    lp,
-                                                    sortedPlaybooks[0],
-                                                    fptScore,
-                                                    lpc,
-                                                  )
-                                                : void handleApproveMatch(lpc)
-                                            }
-                                          >
-                                            <span>Approve intro</span>
-                                            <IconArrowRight size={12.5} />
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </>
-                              )}
-
-                              {/* Clean Post-Choose / Ready Footer */}
-                              <div className="tv-lounge-footer">
-                                {isChosenOrConnected ? (
-                                  <div className="tv-lounge-approved-bar">
-                                    <span className="tv-lounge-approved-pill">
-                                      <IconCheck size={12.5} />
-                                      <span>Ready to reach out</span>
-                                    </span>
-                                    <div className="tv-lounge-outreach-actions">
-                                      {primaryFirstMsg && (
-                                        <button
-                                          type="button"
-                                          className="tv-c-hairline-btn"
-                                          onClick={() => {
-                                            navigator.clipboard?.writeText(primaryFirstMsg);
-                                            showToast(`Copied message for ${lp.name}`);
-                                          }}
-                                        >
-                                          <IconCopy size={12.5} />
-                                          <span>Copy message</span>
-                                        </button>
-                                      )}
-
-                                      {activeReceptionForCandidate ? (
-                                        <>
-                                          <button
-                                            type="button"
-                                            className="tv-c-hairline-btn"
-                                            onClick={() => {
-                                              const url = buildReceptionUrl(activeReceptionForCandidate.token);
-                                              void navigator.clipboard?.writeText(url).catch(() => {});
-                                              showToast(`Copied invite link for ${lp.name}`);
-                                            }}
-                                          >
-                                            <IconCopy size={12.5} />
-                                            <span>Copy invite link</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="tv-c-obsidian-sm"
-                                            onClick={() =>
-                                              handlePreviewReceptionToken(activeReceptionForCandidate.token)
-                                            }
-                                          >
-                                            <span>Preview invite ↗</span>
-                                          </button>
-                                        </>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          className="tv-c-obsidian-sm"
-                                          onClick={() => void handleGenerateReceptionLinkForPerson(lp)}
-                                        >
-                                          <IconLock size={12} />
-                                          <span>Create invite page</span>
-                                        </button>
-                                      )}
-
-                                      <button
-                                        type="button"
-                                        className="tv-c-hairline-btn"
-                                        onClick={() =>
-                                          lpc
-                                            ? handleEnterRoomFromSession(lpc)
-                                            : handleLaunchRoomWithHandshake(lp)
-                                        }
-                                      >
-                                        <IconPhone size={12.5} />
-                                        <span>Voice Room</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : lDecision === 'passed' && lpc ? (
-                                  <div className="tv-lounge-passed-bar">
-                                    <span>Passed — they were never notified</span>
+                                {isPassed && lpc ? (
+                                  <div className="tv-doi-passed-row">
+                                    <span>Passed silently — {lpFirstName} was never notified.</span>
                                     <button
                                       type="button"
                                       className="tv-c-hairline-btn"
@@ -5360,47 +5807,197 @@ export const TvClientApp: React.FC = () => {
                                       Undo
                                     </button>
                                   </div>
-                                ) : (
-                                  <div className="tv-lounge-decision-bar">
-                                    <span className="tv-lounge-privacy-note">
-                                      <IconLock size={12} />
-                                      <span>Private until you choose an approach · never auto-sent</span>
-                                    </span>
-                                    <div className="tv-lounge-decision-btns">
-                                      {lpc && (
+                                ) : isMutualAgreed ? (
+                                  /* STATE C: Mutual Opt-In Unlocked */
+                                  <div className="tv-doi-state-c">
+                                    <div className="tv-doi-status-row">
+                                      <span className="tv-doi-badge is-mutual">
+                                        <IconCheck size={12.5} />
+                                        <span>Both sides agreed · Warm intro unlocked</span>
+                                      </span>
+                                      <span className="tv-doi-sub-hint">
+                                        Jump straight into a live voice room or send the warm intro email.
+                                      </span>
+                                    </div>
+                                    <div className="tv-doi-actions-row">
+                                      <button
+                                        type="button"
+                                        className="tv-c-obsidian-btn"
+                                        onClick={() => handleOpenVoiceRoom(lp, lpc)}
+                                      >
+                                        <IconMic size={13.5} />
+                                        <span>Enter Live Voice Room</span>
+                                      </button>
+                                      <a
+                                        href={mailtoUrl}
+                                        className="tv-c-hairline-btn tv-doi-link-btn"
+                                      >
+                                        <IconMail size={13} />
+                                        <span>Send intro email ↗</span>
+                                      </a>
+                                      {activeReceptionForCandidate && (
                                         <button
                                           type="button"
-                                          className="tv-c-hairline-btn"
-                                          onClick={() => void handlePassMatchSilent(lpc)}
+                                          className="tv-c-text-action"
+                                          onClick={() =>
+                                            handlePreviewReceptionToken(activeReceptionForCandidate.token)
+                                          }
                                         >
-                                          Pass
+                                          Preview guest page ↗
                                         </button>
                                       )}
+                                    </div>
+                                  </div>
+                                ) : isUserApproved ? (
+                                  /* STATE B: User Approved -> Waiting for Counterparty Opt-In + Warm Intro Kit */
+                                  <div className="tv-doi-state-b">
+                                    <div className="tv-doi-status-row">
+                                      <span className="tv-doi-badge is-waiting">
+                                        <IconCheck size={12} />
+                                        <span>You approved · Waiting for {lpFirstName} to opt in</span>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="tv-doi-confirm-btn"
+                                        onClick={() => void handleMarkMutualAgreed(lp, lpc)}
+                                      >
+                                        <span>Mark {lpFirstName} agreed ✓</span>
+                                      </button>
+                                    </div>
+
+                                    {/* Warm Intro Kit */}
+                                    <div className="tv-doi-kit">
+                                      <div className="tv-doi-kit-note">
+                                        <div className="tv-doi-kit-head">
+                                          <span className="tv-c-micro-label">Tailored warm intro note</span>
+                                          <div className="tv-doi-kit-note-btns">
+                                            <button
+                                              type="button"
+                                              className="tv-c-hairline-btn"
+                                              onClick={() => {
+                                                void navigator.clipboard?.writeText(introNoteText).catch(() => {});
+                                                showToast(`Copied warm intro note for ${lpFirstName}`);
+                                              }}
+                                            >
+                                              <IconCopy size={12} />
+                                              <span>Copy intro note</span>
+                                            </button>
+                                            <a
+                                              href={mailtoUrl}
+                                              className="tv-c-hairline-btn tv-doi-link-btn"
+                                            >
+                                              <IconMail size={12} />
+                                              <span>Open Mail App ↗</span>
+                                            </a>
+                                          </div>
+                                        </div>
+                                        <p className="tv-doi-note-preview">{introNoteText}</p>
+                                      </div>
+
+                                      <div className="tv-doi-kit-bar">
+                                        <div className="tv-doi-kit-invite">
+                                          {activeReceptionForCandidate ? (
+                                            <>
+                                              <button
+                                                type="button"
+                                                className="tv-c-obsidian-sm"
+                                                onClick={() =>
+                                                  handlePreviewReceptionToken(activeReceptionForCandidate.token)
+                                                }
+                                              >
+                                                <span>Preview guest page ↗</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="tv-c-hairline-btn"
+                                                onClick={() => {
+                                                  const url = buildReceptionUrl(activeReceptionForCandidate.token);
+                                                  void navigator.clipboard?.writeText(url).catch(() => {});
+                                                  showToast(`Copied invite link for ${lpFirstName}`);
+                                                }}
+                                              >
+                                                <IconCopy size={12} />
+                                                <span>Copy invite link</span>
+                                              </button>
+                                            </>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className="tv-c-obsidian-sm"
+                                              onClick={() => void handleGenerateReceptionLinkForPerson(lp)}
+                                            >
+                                              <IconLock size={12} />
+                                              <span>Create &amp; copy invite page</span>
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        {(lp.twitterUrl || lp.linkedinUrl || lp.githubUrl) && (
+                                          <div className="tv-doi-channel-links">
+                                            {lp.twitterUrl && (
+                                              <a
+                                                href={lp.twitterUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="tv-doi-chan-pill"
+                                              >
+                                                X ↗
+                                              </a>
+                                            )}
+                                            {lp.linkedinUrl && (
+                                              <a
+                                                href={lp.linkedinUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="tv-doi-chan-pill"
+                                              >
+                                                LinkedIn ↗
+                                              </a>
+                                            )}
+                                            {lp.githubUrl && (
+                                              <a
+                                                href={lp.githubUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="tv-doi-chan-pill"
+                                              >
+                                                GitHub ↗
+                                              </a>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  /* STATE A: Not Yet Approved */
+                                  <div className="tv-doi-state-a">
+                                    <p className="tv-doi-prompt">
+                                      Like what your Twins discussed? Give your greenlight — we only introduce once {lpFirstName} also says yes.
+                                    </p>
+                                    <div className="tv-doi-decision-btns">
                                       <button
                                         type="button"
                                         className="tv-c-hairline-btn"
-                                        onClick={() => void handleGenerateReceptionLinkForPerson(lp)}
+                                        onClick={() => void handlePassCandidate(lp, lpc)}
                                       >
-                                        <IconShield size={12} />
-                                        <span>Create invite page</span>
+                                        Pass
                                       </button>
-                                      {sortedPlaybooks[0] && (
-                                        <button
-                                          type="button"
-                                          className="tv-c-obsidian-btn"
-                                          onClick={() =>
-                                            void handleLockBetForPlaybook(
-                                              lp,
-                                              sortedPlaybooks[0],
-                                              fptScore,
-                                              lpc,
-                                            )
-                                          }
-                                        >
-                                          <span>Choose recommended</span>
-                                          <IconArrowRight size={13.5} />
-                                        </button>
-                                      )}
+                                      <button
+                                        type="button"
+                                        className="tv-c-obsidian-btn"
+                                        onClick={() =>
+                                          void handleDoubleOptInApprove(
+                                            lp,
+                                            sortedPlaybooks[0],
+                                            fptScore,
+                                            lpc,
+                                          )
+                                        }
+                                      >
+                                        <span>Yes, request warm intro</span>
+                                        <IconArrowRight size={13.5} />
+                                      </button>
                                     </div>
                                   </div>
                                 )}
@@ -5410,6 +6007,7 @@ export const TvClientApp: React.FC = () => {
                         })()}
 
                         {/* 4. Quiet Collapsed Toggle for More People */}
+                        {!huntScanActive && !huntLoading && (
                         <div className="tv-pool-toggle-row">
                           <button
                             type="button"
@@ -5434,8 +6032,9 @@ export const TvClientApp: React.FC = () => {
                             <span>Open Tracker{ledgerBets.length > 0 ? ` (${ledgerBets.length})` : ''} →</span>
                           </button>
                         </div>
+                        )}
 
-                        {fullPoolExpanded && (
+                        {!huntScanActive && !huntLoading && fullPoolExpanded && (
                         <>
                         {/* Compact "All matches" Section Header + Happenstance "Searched" Filters */}
                         <div className="tv-c-searched-row">
@@ -7773,16 +8372,18 @@ export const TvClientApp: React.FC = () => {
               <div className="tv-stage tv-stage-call">
                 <div className="tv-stage-nav">
                   <div className="tv-call-left-meta">
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-sm tv-call-back-btn"
+                      onClick={handleLeaveCallView}
+                      title="Return to workspace"
+                    >
+                      <IconArrowLeft size={13} />
+                      <span>Back</span>
+                    </button>
                     <span className="tv-dot-live" />
                     <strong>{selectedIdea.title}</strong>
                     <span className="tv-call-timer">{formatElapsed(callElapsedSec)}</span>
-
-                    {/* Real Compiled World Model W(q,t) Manifest Hash Pill */}
-                    {worldManifestHash && (
-                      <span className="tv-wqt-badge" title={wqtTooltip}>
-                        W(q,t) · {worldManifestHash.slice(0, 8)}
-                      </span>
-                    )}
 
                     {/* Authentic Upstream Agent Provenance Pill (GitHub SKILL.md / External Endpoint / HF Weights) */}
                     {(() => {
@@ -7931,12 +8532,35 @@ export const TvClientApp: React.FC = () => {
 
                     <button
                       type="button"
+                      className="tv-btn-ghost tv-btn-sm"
+                      onClick={() => setActiveModal('directory')}
+                      title="Pull any of 46 external experts & agents or 2,174 founders into this Voice Room"
+                    >
+                      <IconPlus size={12.5} />
+                      <span>Add Expert (46)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="tv-btn-ghost tv-btn-sm"
+                      onClick={() => openTwinCenter('training')}
+                      title="Inspect & train Twin long-term memory"
+                    >
+                      <IconBook size={12.5} />
+                      <span>Twin Memory</span>
+                      {trainingEntries.length > 0 && (
+                        <span className="tv-pill-count">{trainingEntries.length}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       className="tv-e2ee-badge"
                       onClick={() => setActiveModal('nostr')}
-                      title="Inspect AES-256-GCM Ciphertext Stream"
+                      title="Inspect Nostr BIP-340 & AES-256-GCM E2E Encryption"
                     >
                       <IconLock size={12} />
-                      <span>E2EE · {sealedCount}</span>
+                      <span>Nostr E2E · {sealedCount}</span>
                     </button>
 
                     <button
@@ -8177,10 +8801,10 @@ export const TvClientApp: React.FC = () => {
                       ) : (
                         <p className="tv-live-caption-text is-idle">
                           {worldManifestHash
-                            ? `SQLite room active · W(q,t) ${worldManifestHash.slice(0, 8)} compiled. Speak or type below to start a real LLM turn.`
+                            ? `Voice room ready · Speak or type below to talk with ${twinName} and invited guests.`
                             : hasConfiguredDirectLlm(byokConfig)
-                              ? `Standalone Direct API ready (${byokConfig.provider}${byokConfig.model ? ` · ${byokConfig.model}` : ''}). Speak or type below to start live.`
-                              : 'Standalone room open — connect your API key in Models & API (OpenAI / OpenRouter / DeepSeek / Anthropic / Gemini / Ollama) to chat live.'}
+                              ? `Voice room ready · Speak or type below to talk live with ${twinName}.`
+                              : 'Voice room open — connect an AI key in Models & API to chat live.'}
                         </p>
                       )}
                     </div>
@@ -8353,7 +8977,7 @@ export const TvClientApp: React.FC = () => {
         onUpdatePermissions={handleUpdatePermissions}
         corpusCount={corpusCount}
         apiConnected={apiConnected}
-        onPullPersonIntoCall={(person) => void startCallSession(selectedIdea, [person])}
+        onPullPersonIntoCall={handlePullPersonIntoCall}
         onByokUpdated={(cfg) => {
           setByokConfig(cfg);
           setLlmError(null);
