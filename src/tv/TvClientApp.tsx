@@ -103,9 +103,45 @@ import { IncomingCallModal } from './IncomingCallModal';
 import { StudioModals, type ActiveModalType, type SourcesTab } from './Modals';
 import { ParticleOrb } from './ParticleOrb';
 import { usePrivyBridge } from './PrivyStudioBridge';
+import { ReceptionGuestView } from './ReceptionGuestView';
 import { realtimeVoiceClient, type RealtimeVoiceState } from './realtimeVoiceClient';
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
 import { webrtcClient, type WebRtcConnectionState } from './webrtcClient';
+import {
+  PERMANENT_RED_LINES,
+  applyInterventionToCard,
+  buildDefaultIntentCard,
+  buildReceptionUrl,
+  computeFitPathTiming,
+  computeLedgerStats,
+  createReceptionLink,
+  fetchInterventions,
+  fetchPlaybooksForCandidate,
+  loadApprovedMaterials,
+  loadIntentCard,
+  loadLatestCalibration,
+  loadLedgerBets,
+  loadReceptionLinks,
+  lockBet,
+  revokeReceptionLink,
+  saveApprovedMaterials,
+  saveCalibrationTrial,
+  saveIntentCard,
+  settleBetOutcome,
+  type ApprovedMaterialItem,
+  type ApprovedMaterialsVault,
+  type CalibrationRejectReason,
+  type CalibrationTrialResult,
+  type FitPathTimingScore,
+  type IntentCard,
+  type InterventionCategory,
+  type InterventionPoint,
+  type LockedBet,
+  type OutcomeReason,
+  type OutcomeStage,
+  type PlaybookCard,
+  type ReceptionLink,
+} from '../api/lokaStrategy';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -123,12 +159,15 @@ import {
   IconPhone,
   IconPhoneOff,
   IconPlay,
+  IconPlus,
   IconRefresh,
   IconSearch,
   IconSend,
   IconSettings,
+  IconShield,
   IconSpark,
   IconTranscript,
+  IconTrash,
   IconUsers,
   IconVolume,
   IconVolumeMute,
@@ -422,8 +461,63 @@ export const TvClientApp: React.FC = () => {
     github: true,
     corpus: true,
   });
-  const [viewMode, setViewMode] = useState<'home' | 'results' | 'intros'>('home');
+  const [viewMode, setViewMode] = useState<'home' | 'results' | 'intros' | 'ledger'>('home');
   const [introsTab, setIntrosTab] = useState<'waiting' | 'connected'>('waiting');
+  const [ledgerTab, setLedgerTab] = useState<'bets' | 'reception'>('bets');
+
+  // Public Invite-Only Reception Route (?reception=<token>) — accessible even without owner signup!
+  const [activeReceptionToken, setActiveReceptionToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('reception');
+  });
+  const [isOwnerPreviewingReception, setIsOwnerPreviewingReception] = useState(false);
+
+  // Capability 1: AI-Guessed Intent Card + One-at-a-Time Axiom Intervention + 5-Person Calibration
+  const [intentCard, setIntentCard] = useState<IntentCard>(() => loadIntentCard());
+  const [intentCardEditing, setIntentCardEditing] = useState(false);
+  const [activeIntervention, setActiveIntervention] = useState<InterventionPoint | null>(null);
+  const [interventionLoading, setInterventionLoading] = useState(false);
+  const [rejectedInterventionCategories, setRejectedInterventionCategories] = useState<
+    InterventionCategory[]
+  >([]);
+  const [seenInterventionIds, setSeenInterventionIds] = useState<string[]>([]);
+  const [interventionsReviewed, setInterventionsReviewed] = useState(0);
+  const [interventionsAccepted, setInterventionsAccepted] = useState(0);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [calibrationVerdicts, setCalibrationVerdicts] = useState<
+    Record<string, { verdict: 'right' | 'wrong'; reason?: CalibrationRejectReason }>
+  >({});
+  const [latestCalibration, setLatestCalibration] = useState<CalibrationTrialResult | null>(() =>
+    loadLatestCalibration(),
+  );
+
+  // Capability 2: Multiplicative Scoring (Fit × Path × Timing) + Playbook Cards + Immutable Bet Ledger
+  const [spotlightTab, setSpotlightTab] = useState<'playbooks' | 'rehearsal'>('playbooks');
+  const [playbookSort, setPlaybookSort] = useState<'ev' | 'prob'>('ev');
+  const [expandedSkeletonId, setExpandedSkeletonId] = useState<string | null>(null);
+  const [playbooksByKey, setPlaybooksByKey] = useState<
+    Record<string, { score: FitPathTimingScore; playbooks: PlaybookCard[] }>
+  >({});
+  const [ledgerBets, setLedgerBets] = useState<LockedBet[]>(() => loadLedgerBets());
+  const [settlingBetId, setSettlingBetId] = useState<string | null>(null);
+  const [settleStage, setSettleStage] = useState<OutcomeStage>('met');
+  const [settleReason, setSettleReason] = useState<OutcomeReason>('trust');
+  const [settleActor, setSettleActor] = useState<'human' | 'their_ai'>('human');
+  const [settleAuditor, setSettleAuditor] = useState('Owner');
+  const [settleNote, setSettleNote] = useState('');
+  const [fullPoolExpanded, setFullPoolExpanded] = useState(false);
+
+  // Capability 3: Approved Materials Vault + Per-Person Invite-Only Reception Links
+  const [approvedVault, setApprovedVault] = useState<ApprovedMaterialsVault>(() =>
+    loadApprovedMaterials(),
+  );
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
+  const [newMatTopic, setNewMatTopic] = useState('');
+  const [newMatAnswer, setNewMatAnswer] = useState('');
+  const [newMatSource, setNewMatSource] = useState('');
+  const [receptionLinks, setReceptionLinks] = useState<ReceptionLink[]>(() =>
+    loadReceptionLinks(),
+  );
   const [hasSearched, setHasSearched] = useState(false);
   const [activeQueryLabel, setActiveQueryLabel] = useState('');
   const [expandedPersonKey, setExpandedPersonKey] = useState<string | null>(null);
@@ -3077,6 +3171,105 @@ export const TvClientApp: React.FC = () => {
     return loungeTabsPeople[0] || visibleHuntedPeople[0] || null;
   }, [activeLoungeKey, loungeTabsPeople, peopleByKeyMap, visibleHuntedPeople]);
 
+  // Strategy Hooks (strictly above early returns per React Rules of Hooks)
+  const ledgerStats = useMemo(() => computeLedgerStats(ledgerBets), [ledgerBets]);
+
+  const calibrationCandidates = useMemo(() => {
+    const basePool = huntedPeople.length >= 4 ? huntedPeople : FEATURED_FOUNDERS.map(founderToPlatformPerson);
+    const primary4 = basePool.slice(0, 4).map((p) => ({ person: p, isWildcard: false }));
+    const used = new Set(primary4.map((x) => x.person.key));
+    const wildcardSource = ALL_LOCAL_FOUNDERS.find((f) => !used.has(f.key));
+    const wildcardPerson = wildcardSource
+      ? founderToPlatformPerson(wildcardSource)
+      : basePool[4] || basePool[0];
+    return [
+      ...primary4,
+      ...(wildcardPerson ? [{ person: wildcardPerson, isWildcard: true }] : []),
+    ].slice(0, 5);
+  }, [huntedPeople]);
+
+  // Boot initial one-at-a-time Axiom Intervention card on Home
+  useEffect(() => {
+    if (activeIntervention) return;
+    let mounted = true;
+    setInterventionLoading(true);
+    void fetchInterventions(intentCard, [], [], 0).then((pt) => {
+      if (!mounted) return;
+      setActiveIntervention(pt);
+      setSeenInterventionIds([pt.id.replace(/_\d+$/, '')]);
+      setInterventionLoading(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeIntervention, intentCard]);
+
+  // Compute / fetch Playbook Cards + Multiplicative Fit × Path × Timing for the active Precision Top 3 candidate
+  useEffect(() => {
+    if (!activeLoungePerson) return;
+    let cancelled = false;
+    const owner = journeyProfile?.username || journeyProfile?.email?.split('@')[0] || twinName || 'Founder';
+    void fetchPlaybooksForCandidate(
+      activeLoungePerson,
+      intentCard,
+      ledgerStats.settledCount,
+      owner,
+    ).then((res) => {
+      if (cancelled) return;
+      setPlaybooksByKey((prev) => ({
+        ...prev,
+        [activeLoungePerson.key]: res,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeLoungePerson,
+    intentCard,
+    journeyProfile?.email,
+    journeyProfile?.username,
+    ledgerStats.settledCount,
+    twinName,
+  ]);
+
+  // Keep Guessed Intent Card aligned when user submits a fresh search query
+  useEffect(() => {
+    const q = activeQueryLabel.trim();
+    if (!q) return;
+    setIntentCard((curr) => {
+      if (curr.want.toLowerCase() === q.toLowerCase()) return curr;
+      const next = saveIntentCard({
+        ...curr,
+        want: q,
+        version: curr.version + 1,
+      });
+      return next;
+    });
+  }, [activeQueryLabel]);
+
+  // Public Invite-Only Reception Route (?reception=<token>) bypasses owner signup gate!
+  if (activeReceptionToken) {
+    return (
+      <ReceptionGuestView
+        token={activeReceptionToken}
+        isOwnerPreview={isOwnerPreviewingReception}
+        onExitPreview={() => {
+          setActiveReceptionToken(null);
+          setIsOwnerPreviewingReception(false);
+          setReceptionLinks(loadReceptionLinks());
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('reception')) {
+              url.searchParams.delete('reception');
+              window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+            }
+          }
+        }}
+      />
+    );
+  }
+
   if (!journeyProfile) {
     return (
       <OnboardingGate
@@ -3336,6 +3529,220 @@ export const TvClientApp: React.FC = () => {
       session.approvedChannel || session.recommendedChannel,
     ).then(() => refreshSavedSessions(selectedIdea.id));
     handleLaunchRoomWithHandshake(person, session);
+  };
+
+  // ---------------- Strategy Leap Handlers (No Hooks Below Early Return) ----------------
+  const ownerDisplayName =
+    journeyProfile?.username || journeyProfile?.email?.split('@')[0] || twinName || 'Founder';
+
+  const handleInterventionAction = async (action: 'accept' | 'reject' | 'different') => {
+    if (!activeIntervention || interventionLoading) return;
+    setInterventionLoading(true);
+    const nextReviewed = interventionsReviewed + 1;
+    let nextCard = intentCard;
+    let nextRejected = rejectedInterventionCategories;
+
+    if (action === 'accept') {
+      nextCard = applyInterventionToCard(intentCard, activeIntervention, 'accept');
+      setIntentCard(nextCard);
+      setInterventionsAccepted((n) => n + 1);
+      showToast(`Applied "${activeIntervention.categoryLabel}" to Intent Card (v${nextCard.version})`);
+    } else if (action === 'reject') {
+      nextCard = applyInterventionToCard(intentCard, activeIntervention, 'reject');
+      setIntentCard(nextCard);
+      nextRejected = Array.from(new Set([...rejectedInterventionCategories, activeIntervention.category]));
+      setRejectedInterventionCategories(nextRejected);
+      showToast(`Recorded preference · deprioritizing "${activeIntervention.categoryLabel}"`);
+    } else {
+      nextRejected = Array.from(new Set([...rejectedInterventionCategories, activeIntervention.category]));
+    }
+
+    setInterventionsReviewed(nextReviewed);
+    const baseKey = activeIntervention.id.replace(/_\d+$/, '');
+    const nextSeen = Array.from(new Set([...seenInterventionIds, baseKey]));
+    setSeenInterventionIds(nextSeen);
+
+    try {
+      const nextPt = await fetchInterventions(nextCard, nextRejected, nextSeen, nextReviewed);
+      setActiveIntervention(nextPt);
+    } finally {
+      setInterventionLoading(false);
+    }
+  };
+
+  const handleSaveCalibrationAndHunt = async () => {
+    const verdicts = calibrationCandidates.map(({ person, isWildcard }) => {
+      const entry = calibrationVerdicts[person.key];
+      return {
+        candidateKey: person.key,
+        candidateName: person.name,
+        candidateOrg: person.org,
+        verdict: entry?.verdict || 'right',
+        reason: entry?.verdict === 'wrong' ? entry.reason : undefined,
+        isWildcard,
+      };
+    });
+    const res = await saveCalibrationTrial(intentCard.id, verdicts);
+    setLatestCalibration(res);
+    setCalibrationOpen(false);
+
+    // Re-rank candidates based on calibration: prioritize marked 'right' into Precision Top 3
+    const rightKeys = verdicts.filter((v) => v.verdict === 'right').map((v) => v.candidateKey);
+    const wrongKeys = new Set(verdicts.filter((v) => v.verdict === 'wrong').map((v) => v.candidateKey));
+    if (rightKeys.length > 0) {
+      setLoungeCandidateKeys(rightKeys.slice(0, 3));
+      setActiveLoungeKey(rightKeys[0]);
+      setHuntedPeople((prev) => {
+        const prioritized = prev.filter((p) => rightKeys.includes(p.key));
+        const middle = prev.filter((p) => !rightKeys.includes(p.key) && !wrongKeys.has(p.key));
+        const demoted = prev.filter((p) => wrongKeys.has(p.key));
+        return [...prioritized, ...middle, ...demoted];
+      });
+    }
+
+    showToast(
+      `Calibration saved · Understand Score ${res.agreedCount}/${res.totalCount} (${res.passed ? 'Passed ≥4/5' : 'Refining filters'})`,
+    );
+    launchConsumerSearch(intentCard.want, null, intentCard.want);
+  };
+
+  const handleLockBetForPlaybook = async (
+    person: PlatformPerson,
+    playbook: PlaybookCard,
+    score: FitPathTimingScore,
+    existingSession?: TwinPreChatResult,
+  ) => {
+    const locked = await lockBet({
+      intentId: intentCard.id,
+      intentTitle: intentCard.want,
+      candidateKey: person.key,
+      candidateName: person.name,
+      candidateOrg: person.org,
+      playbookId: playbook.id,
+      playbookTitle: playbook.title,
+      lockedProbPct: playbook.probabilityPct,
+      lockedProbRange: playbook.probabilityRange,
+      outcomesBasisCount: playbook.outcomesBasisCount,
+      uncertainLabel: playbook.uncertainLabel,
+      expectedValueUsd: playbook.expectedValueUsd,
+      checkInDate: playbook.checkInDate,
+      factsSnapshot: {
+        fit: score.fit.score,
+        path: score.path.score,
+        timing: score.timing.score,
+        product: score.product,
+      },
+      clockType: 'slow_human',
+    });
+    setLedgerBets((prev) => [locked, ...prev]);
+
+    // Also approve / record warm intro in orderbook so Intros stays synced
+    if (existingSession) {
+      await savePreChatDecision(
+        existingSession.intentId,
+        existingSession.candidateKey,
+        existingSession.sessionId,
+        'approved',
+        existingSession.recommendedChannel || 'email',
+      );
+      refreshSavedSessions(selectedIdea.id);
+    } else {
+      const roomUrl = `${window.location.origin}${window.location.pathname}?idea=${encodeURIComponent(selectedIdea.id)}`;
+      createQuickReachConnection({
+        intentId: selectedIdea.id,
+        intent: intentCard.want || selectedIdea.title,
+        myTwinName: twinName,
+        ownerName: ownerDisplayName,
+        candidate: person,
+        channel: 'email',
+        roomUrl,
+      });
+      refreshSavedSessions(selectedIdea.id);
+    }
+
+    setExpandedSkeletonId(playbook.id);
+    showToast(`Bet locked in Ledger (${playbook.probabilityPct}% immutable) · Intro prepared for ${person.name}`);
+  };
+
+  const handleGenerateReceptionLinkForPerson = async (person: PlatformPerson) => {
+    const link = await createReceptionLink({
+      ownerName: ownerDisplayName,
+      twinName,
+      candidateKey: person.key,
+      candidateName: person.name,
+      candidateOrg: person.org,
+      intentTitle: intentCard.want || selectedIdea.title,
+    });
+    setReceptionLinks(loadReceptionLinks());
+    const url = buildReceptionUrl(link.token);
+    void navigator.clipboard?.writeText(url).catch(() => {});
+    showToast(`Private Reception Link created & copied for ${person.name}`);
+  };
+
+  const handlePreviewReceptionToken = (token: string) => {
+    setIsOwnerPreviewingReception(true);
+    setActiveReceptionToken(token);
+  };
+
+  const handleRevokeReceptionLink = async (token: string) => {
+    const updated = await revokeReceptionLink(token);
+    setReceptionLinks(updated);
+    showToast('Reception link revoked — guest access closed immediately');
+  };
+
+  const handleSettleBetSubmit = async (betId: string) => {
+    const updated = await settleBetOutcome(betId, {
+      outcomeStage: settleStage,
+      outcomeReason: settleReason,
+      actorType: settleActor,
+      auditorName: settleAuditor || ownerDisplayName,
+      outcomeNote: settleNote,
+    });
+    setLedgerBets(updated);
+    setSettlingBetId(null);
+    setSettleNote('');
+    showToast('Real outcome settled in immutable Ledger — calibration updated');
+  };
+
+  const handleSaveMaterialItem = async (itemId: string, patch: Partial<ApprovedMaterialItem>) => {
+    const now = new Date().toISOString();
+    const nextItems = approvedVault.items.map((it) =>
+      it.id === itemId ? { ...it, ...patch, updatedAt: now } : it,
+    );
+    const updatedVault = await saveApprovedMaterials(nextItems);
+    setApprovedVault(updatedVault);
+    setEditingMaterialId(null);
+    showToast(`Approved Materials updated to v${updatedVault.version}`);
+  };
+
+  const handleAddMaterialItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMatTopic.trim() || !newMatAnswer.trim()) return;
+    const now = new Date().toISOString();
+    const nextItem: ApprovedMaterialItem = {
+      id: `mat_${Date.now().toString(36)}`,
+      topic: newMatTopic.trim(),
+      approvedAnswer: newMatAnswer.trim(),
+      sourceRef: newMatSource.trim() || 'Owner Brief',
+      updatedAt: now,
+    };
+    const updatedVault = await saveApprovedMaterials([...approvedVault.items, nextItem]);
+    setApprovedVault(updatedVault);
+    setNewMatTopic('');
+    setNewMatAnswer('');
+    setNewMatSource('');
+    showToast(`Added approved topic · Vault now v${updatedVault.version}`);
+  };
+
+  const handleDeleteMaterialItem = async (itemId: string) => {
+    if (approvedVault.items.length <= 1) {
+      showToast('Keep at least one approved material item in your vault.');
+      return;
+    }
+    const nextItems = approvedVault.items.filter((it) => it.id !== itemId);
+    const updatedVault = await saveApprovedMaterials(nextItems);
+    setApprovedVault(updatedVault);
+    showToast(`Removed topic · Vault now v${updatedVault.version}`);
   };
 
   const awaitingDecisionList = savedSessions.awaiting_decision;
@@ -3835,6 +4242,22 @@ export const TvClientApp: React.FC = () => {
               {introsTotalCount > 0 && <span className="tv-c-intros-count">{introsTotalCount}</span>}
             </button>
 
+            <button
+              type="button"
+              className={`tv-c-intros-pill ${screenState === 'broadcast' && viewMode === 'ledger' ? 'is-active' : ''}`}
+              onClick={() => {
+                setScreenState('broadcast');
+                setViewMode('ledger');
+                setLedgerTab('bets');
+                setReceptionLinks(loadReceptionLinks());
+                setProfileMenuOpen(false);
+                setOpenWebMenuOpen(false);
+              }}
+            >
+              <span>Ledger</span>
+              {ledgerBets.length > 0 && <span className="tv-c-intros-count">{ledgerBets.length}</span>}
+            </button>
+
             <div className="tv-c-menu-wrap" ref={profileMenuRef}>
               <button
                 type="button"
@@ -3869,6 +4292,38 @@ export const TvClientApp: React.FC = () => {
                   >
                     <IconSettings size={14} />
                     <span>My Twin &amp; Account</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-c-popover-item"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setScreenState('broadcast');
+                      setViewMode('ledger');
+                      setLedgerTab('reception');
+                      setReceptionLinks(loadReceptionLinks());
+                    }}
+                  >
+                    <IconShield size={14} />
+                    <span>Approved Materials Vault (v{approvedVault.version})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-c-popover-item"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      setScreenState('broadcast');
+                      setViewMode('ledger');
+                      setLedgerTab('reception');
+                      setReceptionLinks(loadReceptionLinks());
+                    }}
+                  >
+                    <IconMail size={14} />
+                    <span>Reception Links ({receptionLinks.filter((l) => l.active).length})</span>
                   </button>
 
                   <button
@@ -4018,26 +4473,361 @@ export const TvClientApp: React.FC = () => {
                         ))}
                       </div>
 
-                      <div className="tv-c-arch-strip" aria-label="How LokaChat 3-step AI matchmaking works">
-                        <div className="tv-c-arch-step">
-                          <span className="tv-c-arch-title">01 · Scout Open Web</span>
-                          <span className="tv-c-arch-desc">
-                            X, LinkedIn, Reddit, GitHub &amp; {corpusCount.toLocaleString()} founders
-                          </span>
+                      {/* Capability 1: AI-Guessed Intent Card + One-at-a-Time Axiom Intervention */}
+                      <section className="tv-ic-shell" aria-label="Guessed Intent Card and Live Intervention">
+                        <div className="tv-ic-card">
+                          <div className="tv-ic-head">
+                            <div className="tv-ic-head-left">
+                              <span className="tv-dot-live" aria-hidden="true" />
+                              <strong className="tv-ic-title">
+                                Guessed Intent Card · v{intentCard.version}
+                              </strong>
+                              <button
+                                type="button"
+                                className="tv-c-text-action"
+                                onClick={() => setIntentCardEditing((e) => !e)}
+                              >
+                                {intentCardEditing ? 'Done editing' : 'Edit card'}
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-c-text-action"
+                                onClick={() => setCalibrationOpen((o) => !o)}
+                              >
+                                {latestCalibration
+                                  ? `5-Person Trial (${latestCalibration.agreedCount}/5)`
+                                  : '5-Person Trial'}
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="tv-c-obsidian-sm"
+                              onClick={() =>
+                                launchConsumerSearch(intentCard.want, null, intentCard.want)
+                              }
+                            >
+                              <span>Find Precision Top 3</span>
+                              <IconArrowRight size={13} />
+                            </button>
+                          </div>
+
+                          {intentCardEditing ? (
+                            <div className="tv-ic-edit-grid">
+                              <label className="tv-ic-edit-field is-full">
+                                <span>Want</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.want}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, want: e.target.value, version: c.version + 1 }),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="tv-ic-edit-field">
+                                <span>For whom</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.forWhom}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, forWhom: e.target.value }),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="tv-ic-edit-field">
+                                <span>Success looks like</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.successLooksLike}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, successLooksLike: e.target.value }),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="tv-ic-edit-field">
+                                <span>Avoid</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.avoid}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, avoid: e.target.value }),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="tv-ic-edit-field">
+                                <span>Timeline</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.timeline}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, timeline: e.target.value }),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="tv-ic-edit-field">
+                                <span>Budget / Scope</span>
+                                <input
+                                  type="text"
+                                  value={intentCard.budgetTier}
+                                  onChange={(e) =>
+                                    setIntentCard((c) =>
+                                      saveIntentCard({ ...c, budgetTier: e.target.value }),
+                                    )
+                                  }
+                                />
+                              </label>
+                            </div>
+                          ) : (
+                            <div className="tv-ic-summary-grid">
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">Want</span>
+                                <p>{intentCard.want}</p>
+                              </div>
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">Success</span>
+                                <p>{intentCard.successLooksLike}</p>
+                              </div>
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">Avoid</span>
+                                <p>{intentCard.avoid}</p>
+                              </div>
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">Levers to Move</span>
+                                <p>
+                                  {intentCard.leversToMove.length > 0
+                                    ? intentCard.leversToMove.slice(0, 2).join(' · ')
+                                    : 'No levers locked yet'}
+                                </p>
+                              </div>
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">For whom</span>
+                                <p>{intentCard.forWhom}</p>
+                              </div>
+                              <div className="tv-ic-cell">
+                                <span className="tv-ic-label">Timeline</span>
+                                <p>
+                                  {intentCard.timeline} · {intentCard.budgetTier}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* One-at-a-Time Axiom Intervention Card */}
+                          {activeIntervention && (
+                            <div className="tv-ic-intervention">
+                              <div className="tv-ic-int-top">
+                                <div className="tv-ic-int-pills">
+                                  <span className="tv-ic-cat-pill">
+                                    {activeIntervention.categoryLabel}
+                                  </span>
+                                  {activeIntervention.isFarDirection && (
+                                    <span className="tv-ic-far-pill">Far direction</span>
+                                  )}
+                                  <span className="tv-ic-evidence-hint">
+                                    {activeIntervention.evidenceBasis}
+                                  </span>
+                                </div>
+                                <span className="tv-ic-counter">
+                                  Reviewed {interventionsReviewed} · Accepted {interventionsAccepted}
+                                </span>
+                              </div>
+
+                              <div className="tv-ic-four-lines">
+                                <div className="tv-ic-line">
+                                  <strong>Move</strong>
+                                  <span>{activeIntervention.whereToMove}</span>
+                                </div>
+                                <div className="tv-ic-line">
+                                  <strong>Changes</strong>
+                                  <span>{activeIntervention.whatChanges}</span>
+                                </div>
+                                <div className="tv-ic-line">
+                                  <strong>Cost</strong>
+                                  <span>{activeIntervention.cost}</span>
+                                </div>
+                                <div className="tv-ic-line">
+                                  <strong>Wrong if</strong>
+                                  <span>{activeIntervention.wrongIf}</span>
+                                </div>
+                              </div>
+
+                              <div className="tv-ic-int-actions">
+                                <button
+                                  type="button"
+                                  className="tv-c-hairline-btn is-accept"
+                                  disabled={interventionLoading}
+                                  onClick={() => void handleInterventionAction('accept')}
+                                >
+                                  <IconCheck size={12.5} />
+                                  <span>Accept into card</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="tv-c-hairline-btn"
+                                  disabled={interventionLoading}
+                                  onClick={() => void handleInterventionAction('reject')}
+                                >
+                                  <IconX size={12} />
+                                  <span>Reject</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="tv-c-text-action"
+                                  disabled={interventionLoading}
+                                  onClick={() => void handleInterventionAction('different')}
+                                >
+                                  <IconRefresh size={12} />
+                                  <span>Different angle</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        <div className="tv-c-arch-step">
-                          <span className="tv-c-arch-title">02 · Twin Lounge Deep-Chat</span>
-                          <span className="tv-c-arch-desc">
-                            {twinName} talks 4 rounds with their Twin &amp; scores 0–100
-                          </span>
-                        </div>
-                        <div className="tv-c-arch-step">
-                          <span className="tv-c-arch-title">03 · Double Opt-In Intro</span>
-                          <span className="tv-c-arch-desc">
-                            Only introduces once you both say yes
-                          </span>
-                        </div>
-                      </div>
+
+                        {/* Inline 5-Person Calibration Trial Panel */}
+                        {calibrationOpen && (() => {
+                          const markedCount = Object.keys(calibrationVerdicts).length;
+                          const agreedCount = calibrationCandidates.filter(
+                            ({ person }) => (calibrationVerdicts[person.key]?.verdict || 'right') === 'right',
+                          ).length;
+                          const rejectReasons: CalibrationRejectReason[] = [
+                            'Wrong stage',
+                            'Wrong sector',
+                            'No path',
+                            'Already know',
+                          ];
+
+                          return (
+                            <div className="tv-cal-drawer" role="region" aria-label="5-Person Calibration Trial">
+                              <div className="tv-cal-head">
+                                <div>
+                                  <strong>5-Person Calibration Trial</strong>
+                                  <p>
+                                    Mark whether each candidate matches your real bar (includes 1 exploratory wildcard).
+                                  </p>
+                                </div>
+                                <div className="tv-cal-score-pill">
+                                  <span>Understand Score:</span>
+                                  <strong className={agreedCount >= 4 ? 'is-pass' : ''}>
+                                    {agreedCount} / {calibrationCandidates.length}
+                                  </strong>
+                                  <span className="tv-cal-target">
+                                    {agreedCount >= 4 ? '· Target met' : '· Target 4/5'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="tv-cal-list">
+                                {calibrationCandidates.map(({ person, isWildcard }) => {
+                                  const state = calibrationVerdicts[person.key];
+                                  const verdict = state?.verdict || 'right';
+                                  const whyLine =
+                                    person.reasons?.[0] || person.evidenceSnippet || person.bio || `${person.role} at ${person.org}`;
+
+                                  return (
+                                    <div key={person.key} className="tv-cal-row">
+                                      <div className="tv-cal-person">
+                                        <div className="tv-cal-name-row">
+                                          <strong>{person.name}</strong>
+                                          <span>{getSubtleRoleSuffix(person)}</span>
+                                          {isWildcard && (
+                                            <span className="tv-ic-far-pill">Exploratory</span>
+                                          )}
+                                        </div>
+                                        <p>{whyLine}</p>
+                                        {verdict === 'wrong' && (
+                                          <div className="tv-cal-reasons">
+                                            {rejectReasons.map((r) => (
+                                              <button
+                                                key={r}
+                                                type="button"
+                                                className={`tv-cal-reason-chip ${state?.reason === r ? 'is-selected' : ''}`}
+                                                onClick={() =>
+                                                  setCalibrationVerdicts((prev) => ({
+                                                    ...prev,
+                                                    [person.key]: { verdict: 'wrong', reason: r },
+                                                  }))
+                                                }
+                                              >
+                                                {r}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="tv-cal-toggle">
+                                        <button
+                                          type="button"
+                                          className={`tv-cal-btn ${verdict === 'right' ? 'is-right' : ''}`}
+                                          onClick={() =>
+                                            setCalibrationVerdicts((prev) => ({
+                                              ...prev,
+                                              [person.key]: { verdict: 'right' },
+                                            }))
+                                          }
+                                        >
+                                          ✓ Right
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`tv-cal-btn ${verdict === 'wrong' ? 'is-wrong' : ''}`}
+                                          onClick={() =>
+                                            setCalibrationVerdicts((prev) => ({
+                                              ...prev,
+                                              [person.key]: {
+                                                verdict: 'wrong',
+                                                reason: prev[person.key]?.reason || 'Wrong stage',
+                                              },
+                                            }))
+                                          }
+                                        >
+                                          ✕ Wrong
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="tv-cal-foot">
+                                <span className="tv-cal-foot-hint">
+                                  {markedCount > 0
+                                    ? `${markedCount} verdicts adjusted · Precision Top 3 will re-rank immediately.`
+                                    : 'Toggle any mismatches, then save to lock your Precision Top 3.'}
+                                </span>
+                                <div className="tv-cal-foot-btns">
+                                  <button
+                                    type="button"
+                                    className="tv-c-hairline-btn"
+                                    onClick={() => setCalibrationOpen(false)}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="tv-c-obsidian-sm"
+                                    onClick={() => void handleSaveCalibrationAndHunt()}
+                                  >
+                                    <span>Save &amp; Launch Precision Top 3</span>
+                                    <IconArrowRight size={13} />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </section>
 
                       {hasSearched && activeQueryLabel && (
                         <button
@@ -4095,7 +4885,7 @@ export const TvClientApp: React.FC = () => {
                           </button>
                         </div>
 
-                        {/* 3. THE CENTERPIECE: Virtual Twin Lounge Hero Card */}
+                        {/* 3. THE CENTERPIECE: Precision Top 3 Spotlight (Fit × Path × Timing + Playbook Cards + Internal Rehearsal) */}
                         {!huntLoading && activeLoungePerson && (() => {
                           const lp = activeLoungePerson;
                           const lpc = activeLoungePrechat;
@@ -4124,32 +4914,59 @@ export const TvClientApp: React.FC = () => {
                               ? lpc.turns[lShownCount].speakerName
                               : `${firstNameOf(lp.name)}'s Proxy Twin`;
 
+                          const pbPack = playbooksByKey[lp.key];
+                          const fptScore = pbPack?.score || computeFitPathTiming(lp, intentCard);
+                          const rawPlaybooks = pbPack?.playbooks || [];
+                          const sortedPlaybooks = [...rawPlaybooks].sort((a, b) =>
+                            playbookSort === 'ev'
+                              ? b.expectedWeightedUsd - a.expectedWeightedUsd
+                              : b.probabilityPct - a.probabilityPct,
+                          );
+                          const lockedBetForCandidate = ledgerBets.find((b) => b.candidateKey === lp.key);
+                          const activeReceptionForCandidate = receptionLinks.find(
+                            (r) => r.candidateKey === lp.key && r.active,
+                          );
+                          const precisionTop3Tabs = loungeTabsPeople.slice(0, 3);
+                          const primaryFirstMsg =
+                            sortedPlaybooks[0]?.firstMessageSkeleton || lpc?.warmIntroEmail || '';
+
                           return (
                             <section
                               ref={loungeCardRef}
                               className="tv-lounge-card"
-                              aria-label="Virtual Twin Lounge"
+                              aria-label="Precision Top 3 Spotlight and Internal Rehearsal"
                             >
-                              {/* Lounge Top Bar */}
+                              {/* Lounge Top Bar — Clearly Labeled Internal Rehearsal */}
                               <div className="tv-lounge-topbar">
-                                <div className="tv-lounge-brand">
+                                <div className="tv-lounge-brand-stack">
+                                  <div className="tv-lounge-brand">
+                                    <span
+                                      className={`tv-lounge-live-dot ${isLoungeActiveNegotiating || lRevealing ? 'is-pulsing' : ''}`}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="tv-lounge-title">
+                                      Internal Rehearsal · Private to You
+                                    </span>
+                                    {renderEngineBadge(lpc)}
+                                  </div>
                                   <span
-                                    className={`tv-lounge-live-dot ${isLoungeActiveNegotiating || lRevealing ? 'is-pulsing' : ''}`}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="tv-lounge-title">Virtual Twin Lounge</span>
-                                  {renderEngineBadge(lpc)}
+                                    className="tv-lounge-rehearsal-sub"
+                                    title="Simulated privately for strategy prep — never sent externally and never written to real comms"
+                                  >
+                                    Simulated privately for strategy prep — never sent externally and never written to real comms
+                                  </span>
                                 </div>
 
-                                {loungeTabsPeople.length > 0 && (
-                                  <div className="tv-lounge-tabs" role="tablist" aria-label="Screened lounge candidates">
-                                    {loungeTabsPeople.map((tabP) => {
+                                {precisionTop3Tabs.length > 0 && (
+                                  <div className="tv-lounge-tabs" role="tablist" aria-label="Precision Top 3 candidates">
+                                    {precisionTop3Tabs.map((tabP, tabIdx) => {
                                       const tabPc = prechatByKey[tabP.key];
                                       const tabBusy = Boolean(prechatRunningKeys[tabP.key]);
                                       const isSelected = tabP.key === lp.key;
-                                      const tabApproved =
-                                        tabPc?.decisionStatus === 'approved' ||
-                                        tabPc?.decisionStatus === 'connected';
+                                      const tabLocked = ledgerBets.some((b) => b.candidateKey === tabP.key);
+                                      const tabScore =
+                                        playbooksByKey[tabP.key]?.score ||
+                                        computeFitPathTiming(tabP, intentCard);
                                       return (
                                         <button
                                           key={tabP.key}
@@ -4172,17 +4989,17 @@ export const TvClientApp: React.FC = () => {
                                             <span>{getInitials(tabP.name)}</span>
                                           </span>
                                           <span className="tv-lounge-tab-name">
-                                            {firstNameOf(tabP.name)}
+                                            #{tabIdx + 1} {firstNameOf(tabP.name)}
                                           </span>
                                           {tabBusy ? (
                                             <span className="tv-lounge-tab-score is-busy">…</span>
-                                          ) : tabApproved ? (
-                                            <span className="tv-lounge-tab-score is-approved">✓</span>
-                                          ) : tabPc ? (
+                                          ) : tabLocked ? (
+                                            <span className="tv-lounge-tab-score is-approved">Locked</span>
+                                          ) : (
                                             <span className="tv-lounge-tab-score">
-                                              {tabPc.mutualFitScore}
+                                              {tabScore.product}/27
                                             </span>
-                                          ) : null}
+                                          )}
                                         </button>
                                       );
                                     })}
@@ -4198,7 +5015,7 @@ export const TvClientApp: React.FC = () => {
                                   </div>
                                   <div className="tv-lounge-side-meta">
                                     <strong>{twinName}</strong>
-                                    <span>Your Twin</span>
+                                    <span>Your Strategy Twin</span>
                                   </div>
                                 </div>
 
@@ -4213,19 +5030,15 @@ export const TvClientApp: React.FC = () => {
                                     <span className="tv-lounge-line-bar" />
                                   </div>
                                   <span className="tv-lounge-round-status">
-                                    {isLoungeActiveNegotiating
-                                      ? 'Opening 4-round screening…'
-                                      : lRevealing
-                                        ? `Round ${lShownCount} of ${lTotalTurns} · Live`
-                                        : lpc
-                                          ? '4-Round Private Screening'
-                                          : 'Ready for 4-round deep-chat'}
+                                    {fptScore.product === 0
+                                      ? '0 / 27 · Disqualified'
+                                      : `Fit ${fptScore.fit.score} × Path ${fptScore.path.score} × Timing ${fptScore.timing.score} = ${fptScore.product}/27`}
                                   </span>
                                 </div>
 
                                 <div className="tv-lounge-side is-target">
                                   <div className="tv-lounge-side-meta is-right">
-                                    <strong>{firstNameOf(lp.name)}&apos;s Twin</strong>
+                                    <strong>{lp.name}</strong>
                                     <span className="tv-lounge-target-role">
                                       {getSubtleRoleSuffix(lp)}
                                     </span>
@@ -4276,213 +5089,471 @@ export const TvClientApp: React.FC = () => {
                                 </div>
                               </div>
 
-                              {/* 4-Round Live Deep-Chat Transcript */}
-                              <div className="tv-lounge-chat-section">
-                                <div className="tv-lounge-chat-head">
-                                  <span className="tv-lounge-chat-kicker">
-                                    <IconTranscript size={12.5} />
-                                    <span>
-                                      {isLoungeActiveNegotiating
-                                        ? `${twinName} & ${firstNameOf(lp.name)}'s Twin are exchanging diligence notes…`
-                                        : `Twin-to-Twin Private Transcript (${lShownCount}/${lTotalTurns} rounds)`}
+                              {/* 3-Gate + Multiplicative Score Strip (Fit × Path × Timing) */}
+                              <div className="tv-fpt-strip">
+                                <div className="tv-fpt-eq-bar">
+                                  <div className="tv-fpt-eq">
+                                    <span className={`tv-fpt-factor ${fptScore.fit.score === 0 ? 'is-zero' : ''}`}>
+                                      Fit <strong>{fptScore.fit.score}</strong>
                                     </span>
-                                  </span>
-                                  {lpc && lpc.turns.length > 0 && (
-                                    <button
-                                      type="button"
-                                      className="tv-lounge-collapse-btn"
-                                      onClick={() => setLoungeChatCollapsed((c) => !c)}
-                                    >
-                                      {loungeChatCollapsed ? 'Show 4-round chat' : 'Collapse chat'}
-                                    </button>
-                                  )}
+                                    <span className="tv-fpt-mul">×</span>
+                                    <span className={`tv-fpt-factor ${fptScore.path.score === 0 ? 'is-zero' : ''}`}>
+                                      Path <strong>{fptScore.path.score}</strong>
+                                    </span>
+                                    <span className="tv-fpt-mul">×</span>
+                                    <span className={`tv-fpt-factor ${fptScore.timing.score === 0 ? 'is-zero' : ''}`}>
+                                      Timing <strong>{fptScore.timing.score}</strong>
+                                    </span>
+                                    <span className="tv-fpt-mul">=</span>
+                                    <span className={`tv-fpt-total ${fptScore.product === 0 ? 'is-zero' : fptScore.product >= 18 ? 'is-strong' : ''}`}>
+                                      {fptScore.product} / 27
+                                      {fptScore.product === 0 ? ' · Disqualified' : ''}
+                                    </span>
+                                  </div>
+
+                                  <div className="tv-fpt-gates">
+                                    <span className={`tv-fpt-gate ${fptScore.gates.hardConstraintsPassed ? 'is-ok' : 'is-fail'}`}>
+                                      {fptScore.gates.hardConstraintsPassed ? '✓' : '✕'} Constraints
+                                    </span>
+                                    <span className="tv-fpt-gate is-ok">
+                                      ✓ {fptScore.gates.independentSourcesCount} sources
+                                    </span>
+                                    <span className="tv-fpt-gate is-ok">✓ Dedup</span>
+                                  </div>
                                 </div>
 
-                                {!loungeChatCollapsed && (
-                                  <div className="tv-lounge-chat-well" ref={loungeChatScrollRef}>
-                                    {isLoungeActiveNegotiating && !lpc ? (
-                                      <div className="tv-lounge-typing-row">
-                                        <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                          <i />
-                                          <i />
-                                          <i />
-                                        </span>
-                                        <span>
-                                          {twinName} is initiating private screening with {firstNameOf(lp.name)}&apos;s Proxy Twin…
-                                        </span>
-                                      </div>
-                                    ) : lpc && lVisibleTurns.length > 0 ? (
-                                      <div className="tv-lounge-bubbles">
-                                        {lVisibleTurns.map((turn, idx) => {
-                                          const isMine = turn.speaker === 'my_twin';
-                                          return (
-                                            <div
-                                              key={`${lpc.sessionId}-r${turn.round}-${idx}`}
-                                              className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
-                                            >
-                                              <div className={`tv-lounge-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}>
-                                                <div className="tv-lounge-bubble-meta">
-                                                  <span className="tv-lounge-round-tag">R{turn.round}</span>
-                                                  <strong>{turn.speakerName}</strong>
-                                                </div>
-                                                <p>{turn.message}</p>
-                                              </div>
-                                            </div>
-                                          );
-                                        })}
-                                        {lRevealing && (
-                                          <div className="tv-lounge-bubble-row is-theirs">
-                                            <div className="tv-lounge-typing-pill">
-                                              <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                                <i />
-                                                <i />
-                                                <i />
-                                              </span>
-                                              <span>{lNextSpeaker} is replying…</span>
-                                            </div>
-                                          </div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <div className="tv-lounge-idle-prompt">
-                                        <p>
-                                          Launch a private 4-round Twin-to-Twin deep-chat to score mutual fit before sending any intro.
-                                        </p>
-                                        <button
-                                          type="button"
-                                          className="tv-c-obsidian-sm"
-                                          onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
-                                        >
-                                          <span>Start 4-round deep-chat</span>
-                                          <IconArrowRight size={12.5} />
-                                        </button>
-                                      </div>
-                                    )}
+                                <div className="tv-fpt-evidence-grid">
+                                  <div className="tv-fpt-ev-card">
+                                    <div className="tv-fpt-ev-head">
+                                      <span>Fit ({fptScore.fit.score}/3)</span>
+                                      <span>{fptScore.fit.sourcesCount} sources</span>
+                                    </div>
+                                    <p>{fptScore.fit.evidence}</p>
+                                  </div>
+                                  <div className="tv-fpt-ev-card">
+                                    <div className="tv-fpt-ev-head">
+                                      <span>Path ({fptScore.path.score}/3)</span>
+                                      <span>{fptScore.path.hops}-hop</span>
+                                    </div>
+                                    <p>{fptScore.path.evidence}</p>
+                                  </div>
+                                  <div className="tv-fpt-ev-card">
+                                    <div className="tv-fpt-ev-head">
+                                      <span>Timing ({fptScore.timing.score}/3)</span>
+                                      <span>{intentCard.timeline}</span>
+                                    </div>
+                                    <p>{fptScore.timing.evidence}</p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Dual-Tab Switcher inside Spotlight Card */}
+                              <div className="tv-spot-tabs-bar">
+                                <div className="tv-c-segmented" role="tablist" aria-label="Spotlight view">
+                                  <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={spotlightTab === 'playbooks'}
+                                    className={`tv-c-seg-btn ${spotlightTab === 'playbooks' ? 'is-active' : ''}`}
+                                    onClick={() => setSpotlightTab('playbooks')}
+                                  >
+                                    <span>Playbook Cards ({sortedPlaybooks.length || 4})</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={spotlightTab === 'rehearsal'}
+                                    className={`tv-c-seg-btn ${spotlightTab === 'rehearsal' ? 'is-active' : ''}`}
+                                    onClick={() => setSpotlightTab('rehearsal')}
+                                  >
+                                    <span>Internal 4-Round Rehearsal</span>
+                                  </button>
+                                </div>
+
+                                {spotlightTab === 'playbooks' && (
+                                  <div className="tv-pb-sort-toggle" role="group" aria-label="Sort playbooks">
+                                    <span>Sort:</span>
+                                    <button
+                                      type="button"
+                                      className={`tv-pb-sort-btn ${playbookSort === 'ev' ? 'is-active' : ''}`}
+                                      onClick={() => setPlaybookSort('ev')}
+                                    >
+                                      Expected Value (P × V)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`tv-pb-sort-btn ${playbookSort === 'prob' ? 'is-active' : ''}`}
+                                      onClick={() => setPlaybookSort('prob')}
+                                    >
+                                      Probability
+                                    </button>
                                   </div>
                                 )}
                               </div>
 
-                              {/* 100-Point Chemistry Scorecard + 4-Dimension Breakdown */}
-                              {lpc && lDims && (
-                                <div className="tv-lounge-scorecard">
-                                  <div className="tv-lounge-score-header">
-                                    <div className="tv-lounge-why-col">
-                                      <span className="tv-c-micro-label">Why you should meet</span>
-                                      <p className="tv-lounge-summary">{lpc.synergySummary}</p>
-                                      {lpc.objectionsResolved.length > 0 && (
-                                        <div className="tv-lounge-check-pills">
-                                          {lpc.objectionsResolved.slice(0, 3).map((ob, oi) => (
-                                            <span key={oi} className="tv-lounge-check-pill">
-                                              <IconCheck size={11.5} />
-                                              <span>{ob}</span>
-                                            </span>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
+                              {/* TAB A: PLAYBOOK CARDS */}
+                              {spotlightTab === 'playbooks' && (
+                                <div className="tv-pb-section">
+                                  <div className="tv-pb-list">
+                                    {sortedPlaybooks.map((pb, pbIdx) => {
+                                      const isSkeletonOpen = expandedSkeletonId === pb.id;
+                                      const isThisLocked = ledgerBets.some(
+                                        (b) => b.candidateKey === lp.key && b.playbookId === pb.id,
+                                      );
+                                      const isTopRec = pbIdx === 0;
+                                      return (
+                                        <article
+                                          key={pb.id}
+                                          className={`tv-pb-card ${isThisLocked ? 'is-locked' : ''}`}
+                                        >
+                                          <div className="tv-pb-top">
+                                            <div className="tv-pb-title-col">
+                                              <div className="tv-pb-badges">
+                                                <span className="tv-pb-strat-tag">
+                                                  {pb.strategyType === 'warm_connector'
+                                                    ? 'Warm Connector'
+                                                    : pb.strategyType === 'give_first'
+                                                      ? 'Give First'
+                                                      : pb.strategyType === 'reception_invite'
+                                                        ? 'Reception Link'
+                                                        : 'Proof Sprint'}
+                                                </span>
+                                                <span className="tv-pb-trust-tag">
+                                                  Trust: {pb.trustLevelRequired}
+                                                </span>
+                                                {pb.uncertainLabel && (
+                                                  <span className="tv-pb-uncertain-pill">
+                                                    {pb.uncertainLabel}
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <h4>{pb.title}</h4>
+                                            </div>
 
-                                    <div className="tv-lounge-score-badge">
-                                      <div className="tv-lounge-score-num-row">
-                                        <strong className="tv-lounge-score-num">
-                                          {lpc.mutualFitScore}
-                                        </strong>
-                                        <span className="tv-lounge-score-denom">/ 100</span>
-                                      </div>
-                                      <span
-                                        className={`tv-c-verdict ${lpc.verdict === 'strong_match' ? 'is-strong' : ''}`}
-                                      >
-                                        {lVerdictLabel}
-                                      </span>
-                                      <span className="tv-lounge-best-route">
-                                        Best route: {lChannelLabel}
-                                      </span>
-                                    </div>
+                                            <div className="tv-pb-metrics-col">
+                                              <div className="tv-pb-prob">
+                                                <strong>{pb.probabilityPct}%</strong>
+                                                {pb.probabilityRange && (
+                                                  <span>
+                                                    [{pb.probabilityRange[0]}%–{pb.probabilityRange[1]}%]
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <span className="tv-pb-basis">
+                                                {pb.outcomesBasisCount} settled outcomes
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div className="tv-pb-facts">
+                                            <div>
+                                              <span>Expected Value</span>
+                                              <strong>{pb.expectedValueLabel}</strong>
+                                            </div>
+                                            <div>
+                                              <span>Downside</span>
+                                              <p>{pb.downside}</p>
+                                            </div>
+                                            <div>
+                                              <span>Check-in Date</span>
+                                              <strong>{pb.checkInDate}</strong>
+                                            </div>
+                                          </div>
+
+                                          <div className="tv-pb-boost">
+                                            <strong>Boost lever:</strong> {pb.boostLever}
+                                          </div>
+
+                                          <div className="tv-pb-actions-row">
+                                            <button
+                                              type="button"
+                                              className="tv-c-text-action"
+                                              onClick={() =>
+                                                setExpandedSkeletonId((curr) =>
+                                                  curr === pb.id ? null : pb.id,
+                                                )
+                                              }
+                                            >
+                                              <IconTranscript size={12} />
+                                              <span>
+                                                {isSkeletonOpen
+                                                  ? 'Hide first-message skeleton'
+                                                  : 'First-message skeleton'}
+                                              </span>
+                                            </button>
+
+                                            {isThisLocked ? (
+                                              <span className="tv-pb-locked-pill">
+                                                <IconCheck size={12} />
+                                                <span>Bet Locked in Ledger</span>
+                                              </span>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                className={isTopRec ? 'tv-c-obsidian-sm' : 'tv-c-hairline-btn'}
+                                                onClick={() =>
+                                                  void handleLockBetForPlaybook(lp, pb, fptScore, lpc)
+                                                }
+                                              >
+                                                <span>Lock Bet &amp; Prepare Intro</span>
+                                                <IconArrowRight size={12.5} />
+                                              </button>
+                                            )}
+                                          </div>
+
+                                          {isSkeletonOpen && (
+                                            <div className="tv-pb-skeleton-box">
+                                              <div className="tv-pb-skeleton-head">
+                                                <span>
+                                                  You or your connector send the first word — never auto-sent
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  className="tv-c-hairline-btn"
+                                                  onClick={() => {
+                                                    navigator.clipboard?.writeText(pb.firstMessageSkeleton);
+                                                    showToast('Copied first-message skeleton to clipboard');
+                                                  }}
+                                                >
+                                                  <IconCopy size={11.5} />
+                                                  <span>Copy</span>
+                                                </button>
+                                              </div>
+                                              <p>{pb.firstMessageSkeleton}</p>
+                                            </div>
+                                          )}
+                                        </article>
+                                      );
+                                    })}
                                   </div>
-
-                                  {renderDimensionsGrid(lDims)}
                                 </div>
                               )}
 
-                              {/* Boardy / Biseoting Double Opt-In Decision Footer */}
-                              {lpc && (
-                                <div className="tv-lounge-footer">
-                                  {lDecision === 'approved' || lDecision === 'connected' ? (
-                                    <div className="tv-lounge-approved-bar">
-                                      <span className="tv-lounge-approved-pill">
-                                        <IconCheck size={12.5} />
-                                        <span>Approved · Warm intro unlocked</span>
+                              {/* TAB B: INTERNAL 4-ROUND REHEARSAL */}
+                              {spotlightTab === 'rehearsal' && (
+                                <>
+                                  <div className="tv-lounge-chat-section">
+                                    <div className="tv-lounge-chat-head">
+                                      <span className="tv-lounge-chat-kicker">
+                                        <IconTranscript size={12.5} />
+                                        <span>
+                                          {isLoungeActiveNegotiating
+                                            ? `${twinName} & ${firstNameOf(lp.name)}'s Proxy Twin are rehearsing privately…`
+                                            : `Internal 4-Round Rehearsal (${lShownCount}/${lTotalTurns} rounds · private simulation)`}
+                                        </span>
                                       </span>
-                                      <div className="tv-lounge-outreach-actions">
-                                        <a
-                                          className="tv-c-hairline-btn"
-                                          href={buildPreChatMailtoUrl(lp, lpc)}
-                                          onClick={() =>
-                                            showToast(`Opened warm intro email for ${lp.name}`)
-                                          }
+                                      {lpc && lpc.turns.length > 0 && (
+                                        <button
+                                          type="button"
+                                          className="tv-lounge-collapse-btn"
+                                          onClick={() => setLoungeChatCollapsed((c) => !c)}
                                         >
-                                          <IconMail size={12.5} />
-                                          <span>Send Email</span>
-                                        </a>
+                                          {loungeChatCollapsed ? 'Show 4-round rehearsal' : 'Collapse'}
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {!loungeChatCollapsed && (
+                                      <div className="tv-lounge-chat-well" ref={loungeChatScrollRef}>
+                                        {isLoungeActiveNegotiating && !lpc ? (
+                                          <div className="tv-lounge-typing-row">
+                                            <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                              <i />
+                                              <i />
+                                              <i />
+                                            </span>
+                                            <span>
+                                              {twinName} is running private strategy rehearsal with {firstNameOf(lp.name)}&apos;s Proxy Twin…
+                                            </span>
+                                          </div>
+                                        ) : lpc && lVisibleTurns.length > 0 ? (
+                                          <div className="tv-lounge-bubbles">
+                                            {lVisibleTurns.map((turn, idx) => {
+                                              const isMine = turn.speaker === 'my_twin';
+                                              return (
+                                                <div
+                                                  key={`${lpc.sessionId}-r${turn.round}-${idx}`}
+                                                  className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
+                                                >
+                                                  <div className={`tv-lounge-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                                    <div className="tv-lounge-bubble-meta">
+                                                      <span className="tv-lounge-round-tag">R{turn.round}</span>
+                                                      <strong>{turn.speakerName}</strong>
+                                                    </div>
+                                                    <p>{turn.message}</p>
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                            {lRevealing && (
+                                              <div className="tv-lounge-bubble-row is-theirs">
+                                                <div className="tv-lounge-typing-pill">
+                                                  <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                                    <i />
+                                                    <i />
+                                                    <i />
+                                                  </span>
+                                                  <span>{lNextSpeaker} is replying…</span>
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div className="tv-lounge-idle-prompt">
+                                            <p>
+                                              Run a private 4-round internal rehearsal to surface objections before you ever send a real message.
+                                            </p>
+                                            <button
+                                              type="button"
+                                              className="tv-c-obsidian-sm"
+                                              onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
+                                            >
+                                              <span>Start internal 4-round rehearsal</span>
+                                              <IconArrowRight size={12.5} />
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {lpc && lDims && (
+                                    <div className="tv-lounge-scorecard">
+                                      <div className="tv-lounge-score-header">
+                                        <div className="tv-lounge-why-col">
+                                          <span className="tv-c-micro-label">Rehearsal synthesis</span>
+                                          <p className="tv-lounge-summary">{lpc.synergySummary}</p>
+                                          {lpc.objectionsResolved.length > 0 && (
+                                            <div className="tv-lounge-check-pills">
+                                              {lpc.objectionsResolved.slice(0, 3).map((ob, oi) => (
+                                                <span key={oi} className="tv-lounge-check-pill">
+                                                  <IconCheck size={11.5} />
+                                                  <span>{ob}</span>
+                                                </span>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        <div className="tv-lounge-score-badge">
+                                          <div className="tv-lounge-score-num-row">
+                                            <strong className="tv-lounge-score-num">
+                                              {lpc.mutualFitScore}
+                                            </strong>
+                                            <span className="tv-lounge-score-denom">/ 100</span>
+                                          </div>
+                                          <span
+                                            className={`tv-c-verdict ${lpc.verdict === 'strong_match' ? 'is-strong' : ''}`}
+                                          >
+                                            {lVerdictLabel}
+                                          </span>
+                                          <span className="tv-lounge-best-route">
+                                            Best route: {lChannelLabel}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {renderDimensionsGrid(lDims)}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+
+                              {/* Post-Lock / Approved / Reception Footer */}
+                              <div className="tv-lounge-footer">
+                                {lockedBetForCandidate || lDecision === 'approved' || lDecision === 'connected' ? (
+                                  <div className="tv-lounge-approved-bar">
+                                    <span className="tv-lounge-approved-pill">
+                                      <IconCheck size={12.5} />
+                                      <span>
+                                        {lockedBetForCandidate
+                                          ? `✓ Bet Locked in Ledger (${lockedBetForCandidate.lockedProbPct}%)`
+                                          : 'Approved · Warm intro ready'}
+                                      </span>
+                                    </span>
+                                    <div className="tv-lounge-outreach-actions">
+                                      {primaryFirstMsg && (
                                         <button
                                           type="button"
                                           className="tv-c-hairline-btn"
                                           onClick={() => {
-                                            navigator.clipboard?.writeText(lpc.warmIntroXDm);
-                                            window.open(
-                                              lp.twitterUrl || huntXrayUrls.x,
-                                              '_blank',
-                                              'noopener,noreferrer',
-                                            );
-                                            showToast(`Copied X DM & opened ${lp.name}'s X`);
+                                            navigator.clipboard?.writeText(primaryFirstMsg);
+                                            showToast(`Copied first message for ${lp.name} — you send the first word`);
                                           }}
                                         >
                                           <IconCopy size={12.5} />
-                                          <span>X DM</span>
+                                          <span>Copy First Message</span>
                                         </button>
-                                        <button
-                                          type="button"
-                                          className="tv-c-hairline-btn"
-                                          onClick={() => {
-                                            navigator.clipboard?.writeText(lpc.warmIntroLinkedinDm);
-                                            window.open(
-                                              lp.linkedinUrl || huntXrayUrls.linkedin,
-                                              '_blank',
-                                              'noopener,noreferrer',
-                                            );
-                                            showToast(`Copied LinkedIn note & opened profile`);
-                                          }}
-                                        >
-                                          <IconCopy size={12.5} />
-                                          <span>LinkedIn DM</span>
-                                        </button>
+                                      )}
+
+                                      {activeReceptionForCandidate ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            className="tv-c-hairline-btn"
+                                            onClick={() => {
+                                              const url = buildReceptionUrl(activeReceptionForCandidate.token);
+                                              void navigator.clipboard?.writeText(url).catch(() => {});
+                                              showToast(`Copied private Reception link for ${lp.name}`);
+                                            }}
+                                          >
+                                            <IconCopy size={12.5} />
+                                            <span>Copy Invite Link</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="tv-c-obsidian-sm"
+                                            onClick={() =>
+                                              handlePreviewReceptionToken(activeReceptionForCandidate.token)
+                                            }
+                                          >
+                                            <span>Preview Reception Page ↗</span>
+                                          </button>
+                                        </>
+                                      ) : (
                                         <button
                                           type="button"
                                           className="tv-c-obsidian-sm"
-                                          onClick={() => handleEnterRoomFromSession(lpc)}
+                                          onClick={() => void handleGenerateReceptionLinkForPerson(lp)}
                                         >
-                                          <IconPhone size={12.5} />
-                                          <span>Voice Room</span>
+                                          <IconLock size={12} />
+                                          <span>Generate Reception Link</span>
                                         </button>
-                                      </div>
-                                    </div>
-                                  ) : lDecision === 'passed' ? (
-                                    <div className="tv-lounge-passed-bar">
-                                      <span>Passed silently — they were never notified</span>
+                                      )}
+
                                       <button
                                         type="button"
                                         className="tv-c-hairline-btn"
-                                        onClick={() => void handleUndoPassMatch(lpc)}
+                                        onClick={() =>
+                                          lpc
+                                            ? handleEnterRoomFromSession(lpc)
+                                            : handleLaunchRoomWithHandshake(lp)
+                                        }
                                       >
-                                        Undo
+                                        <IconPhone size={12.5} />
+                                        <span>Voice Room</span>
                                       </button>
                                     </div>
-                                  ) : (
-                                    <div className="tv-lounge-decision-bar">
-                                      <span className="tv-lounge-privacy-note">
-                                        <IconLock size={12} />
-                                        <span>Private until you approve · zero cold spam</span>
-                                      </span>
-                                      <div className="tv-lounge-decision-btns">
+                                  </div>
+                                ) : lDecision === 'passed' && lpc ? (
+                                  <div className="tv-lounge-passed-bar">
+                                    <span>Passed silently — they were never notified</span>
+                                    <button
+                                      type="button"
+                                      className="tv-c-hairline-btn"
+                                      onClick={() => void handleUndoPassMatch(lpc)}
+                                    >
+                                      Undo
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="tv-lounge-decision-bar">
+                                    <span className="tv-lounge-privacy-note">
+                                      <IconLock size={12} />
+                                      <span>Private until you lock a bet · zero cold auto-send</span>
+                                    </span>
+                                    <div className="tv-lounge-decision-btns">
+                                      {lpc && (
                                         <button
                                           type="button"
                                           className="tv-c-hairline-btn"
@@ -4490,24 +5561,69 @@ export const TvClientApp: React.FC = () => {
                                         >
                                           Pass silently
                                         </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="tv-c-hairline-btn"
+                                        onClick={() => void handleGenerateReceptionLinkForPerson(lp)}
+                                      >
+                                        <IconShield size={12} />
+                                        <span>Generate Reception Link</span>
+                                      </button>
+                                      {sortedPlaybooks[0] && (
                                         <button
                                           type="button"
                                           className="tv-c-obsidian-btn"
-                                          onClick={() => void handleApproveMatch(lpc)}
+                                          onClick={() =>
+                                            void handleLockBetForPlaybook(
+                                              lp,
+                                              sortedPlaybooks[0],
+                                              fptScore,
+                                              lpc,
+                                            )
+                                          }
                                         >
-                                          <span>Approve &amp; Unlock Warm Intro</span>
+                                          <span>Lock Bet &amp; Prepare Intro</span>
                                           <IconArrowRight size={13.5} />
                                         </button>
-                                      </div>
+                                      )}
                                     </div>
-                                  )}
-                                </div>
-                              )}
+                                  </div>
+                                )}
+                              </div>
                             </section>
                           );
                         })()}
 
-                        {/* 4. Compact "All matches" Section Header + Happenstance "Searched" Filters */}
+                        {/* 4. Quiet Collapsed Toggle for Full Scanned Pool (Honoring Precision Top 3 Default) */}
+                        <div className="tv-pool-toggle-row">
+                          <button
+                            type="button"
+                            className="tv-pool-toggle-btn"
+                            aria-expanded={fullPoolExpanded}
+                            onClick={() => setFullPoolExpanded((e) => !e)}
+                          >
+                            <span>
+                              Full scanned pool ({huntLoading ? '…' : visibleHuntedPeople.length} candidates)
+                            </span>
+                            <span aria-hidden="true">{fullPoolExpanded ? '▴' : '▾'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="tv-c-text-action"
+                            onClick={() => {
+                              setScreenState('broadcast');
+                              setViewMode('ledger');
+                              setLedgerTab('bets');
+                            }}
+                          >
+                            <span>Open Bet Ledger ({ledgerBets.length}) →</span>
+                          </button>
+                        </div>
+
+                        {fullPoolExpanded && (
+                        <>
+                        {/* Compact "All matches" Section Header + Happenstance "Searched" Filters */}
                         <div className="tv-c-searched-row">
                           <div className="tv-c-searched-left">
                             <span className="tv-c-searched-label">
@@ -5241,6 +6357,8 @@ export const TvClientApp: React.FC = () => {
                               </div>
                             )}
                         </div>
+                        </>
+                        )}
                       </div>
                     </div>
 
@@ -5708,6 +6826,498 @@ export const TvClientApp: React.FC = () => {
                             </div>
                           )}
                         </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* -------- STATE D: IMMUTABLE PREDICTION LEDGER & RECEPTION STUDIO -------- */}
+                {viewMode === 'ledger' && (
+                  <div className="tv-c-intros-scroll">
+                    <div className="tv-c-intros-col">
+                      <div className="tv-c-intros-head">
+                        <div className="tv-c-intros-title-row">
+                          <button
+                            type="button"
+                            className="tv-c-back-link"
+                            onClick={() => setViewMode(hasSearched ? 'results' : 'home')}
+                          >
+                            <IconArrowLeft size={14} />
+                            <span>Back</span>
+                          </button>
+                          <h1>Ledger</h1>
+                        </div>
+
+                        <div className="tv-c-segmented" role="tablist" aria-label="Ledger sections">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={ledgerTab === 'bets'}
+                            className={`tv-c-seg-btn ${ledgerTab === 'bets' ? 'is-active' : ''}`}
+                            onClick={() => setLedgerTab('bets')}
+                          >
+                            <span>Prediction Ledger</span>
+                            {ledgerBets.length > 0 && (
+                              <span className="tv-c-seg-count">{ledgerBets.length}</span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={ledgerTab === 'reception'}
+                            className={`tv-c-seg-btn ${ledgerTab === 'reception' ? 'is-active' : ''}`}
+                            onClick={() => {
+                              setLedgerTab('reception');
+                              setReceptionLinks(loadReceptionLinks());
+                            }}
+                          >
+                            <span>Reception &amp; Materials</span>
+                            <span className="tv-c-seg-count">v{approvedVault.version}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {ledgerTab === 'bets' && (
+                        <>
+                          {/* Calibration Summary Strip */}
+                          <div className="tv-ledger-stats-grid">
+                            <div className="tv-ledger-stat">
+                              <span>Locked Bets</span>
+                              <strong>{ledgerStats.totalBets}</strong>
+                            </div>
+                            <div className="tv-ledger-stat">
+                              <span>Settled</span>
+                              <strong>
+                                {ledgerStats.settledCount}
+                                {ledgerStats.settledCount > 0
+                                  ? ` (${ledgerStats.metCount} hit)`
+                                  : ''}
+                              </strong>
+                            </div>
+                            <div className="tv-ledger-stat">
+                              <span>Hit Rate vs Avg Pred</span>
+                              <strong>
+                                {ledgerStats.actualHitRate !== null
+                                  ? `${ledgerStats.actualHitRate}% vs ${ledgerStats.avgLockedProb}%`
+                                  : ledgerStats.avgLockedProb !== null
+                                    ? `— vs ${ledgerStats.avgLockedProb}%`
+                                    : 'No bets yet'}
+                              </strong>
+                            </div>
+                            <div className="tv-ledger-stat">
+                              <span>Brier Score</span>
+                              <strong>
+                                {ledgerStats.brierScore !== null
+                                  ? ledgerStats.brierScore.toFixed(3)
+                                  : 'Needs ≥1'}
+                              </strong>
+                            </div>
+                            <div className="tv-ledger-stat">
+                              <span>Clocks</span>
+                              <strong>
+                                {ledgerStats.fastClockCount} AI · {ledgerStats.slowClockCount} Human
+                              </strong>
+                            </div>
+                          </div>
+
+                          {ledgerBets.length === 0 ? (
+                            <div className="tv-c-intros-empty">
+                              <div className="tv-c-empty-orb">0</div>
+                              <h2>No locked bets in your ledger yet</h2>
+                              <p>
+                                Every time you lock a Playbook Card for a Precision Top 3 candidate, its predicted probability is recorded immutably here so you can measure true calibration against real outcomes.
+                              </p>
+                              <div className="tv-c-empty-actions">
+                                <button
+                                  type="button"
+                                  className="tv-c-obsidian-btn"
+                                  onClick={() => setViewMode(hasSearched ? 'results' : 'home')}
+                                >
+                                  <span>Review Precision Top 3</span>
+                                  <IconArrowRight size={13.5} />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="tv-c-intros-list">
+                              {ledgerBets.map((bet) => {
+                                const isSettling = settlingBetId === bet.betId;
+                                const isSettled = Boolean(bet.outcomeStage);
+                                return (
+                                  <article key={bet.betId} className="tv-ledger-bet-card">
+                                    <div className="tv-ledger-bet-top">
+                                      <div>
+                                        <div className="tv-ledger-bet-title-row">
+                                          <h3>{bet.candidateName}</h3>
+                                          {bet.candidateOrg && (
+                                            <span className="tv-ledger-org">· {bet.candidateOrg}</span>
+                                          )}
+                                          <span className={`tv-ledger-clock-pill ${bet.clockType === 'fast_ai' ? 'is-fast' : ''}`}>
+                                            {bet.clockType === 'fast_ai' ? 'Fast Clock (AI)' : 'Slow Clock (Human)'}
+                                          </span>
+                                        </div>
+                                        <p className="tv-ledger-playbook-name">{bet.playbookTitle}</p>
+                                        <span className="tv-ledger-meta">
+                                          Fit {bet.factsSnapshot.fit} × Path {bet.factsSnapshot.path} × Timing {bet.factsSnapshot.timing} = {bet.factsSnapshot.product}/27 · Check-in {bet.checkInDate}
+                                        </span>
+                                      </div>
+
+                                      <div className="tv-ledger-prob-box">
+                                        <span className="tv-ledger-immutable-tag">
+                                          <IconLock size={10.5} />
+                                          <span>Locked Immutable</span>
+                                        </span>
+                                        <strong>{bet.lockedProbPct}%</strong>
+                                        {bet.uncertainLabel && (
+                                          <span className="tv-ledger-uncertain">{bet.uncertainLabel}</span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {isSettled ? (
+                                      <div className="tv-ledger-settled-strip">
+                                        <div className="tv-ledger-settled-info">
+                                          <span className={`tv-ledger-outcome-pill is-${bet.outcomeStage}`}>
+                                            Outcome: {bet.outcomeStage?.replace('_', ' ')}
+                                          </span>
+                                          {bet.outcomeReason && (
+                                            <span>Reason: {bet.outcomeReason}</span>
+                                          )}
+                                          {bet.auditorName && (
+                                            <span>Auditor: {bet.auditorName}</span>
+                                          )}
+                                        </div>
+                                        {bet.outcomeNote && (
+                                          <p className="tv-ledger-outcome-note">{bet.outcomeNote}</p>
+                                        )}
+                                      </div>
+                                    ) : isSettling ? (
+                                      <div className="tv-ledger-settle-form">
+                                        <div className="tv-ledger-form-row">
+                                          <label>
+                                            <span>Real Outcome</span>
+                                            <select
+                                              value={settleStage}
+                                              onChange={(e) => setSettleStage(e.target.value as OutcomeStage)}
+                                            >
+                                              <option value="met">Met</option>
+                                              <option value="second_meeting">2nd Meeting</option>
+                                              <option value="written_intent">Written Intent</option>
+                                              <option value="wired">Wired / Closed</option>
+                                              <option value="no_response">No Response</option>
+                                              <option value="declined">Declined</option>
+                                            </select>
+                                          </label>
+                                          <label>
+                                            <span>Primary Reason</span>
+                                            <select
+                                              value={settleReason}
+                                              onChange={(e) => setSettleReason(e.target.value as OutcomeReason)}
+                                            >
+                                              <option value="trust">Trust</option>
+                                              <option value="timing">Timing</option>
+                                              <option value="price">Price / Terms</option>
+                                              <option value="other">Other</option>
+                                            </select>
+                                          </label>
+                                          <label>
+                                            <span>Clock / Actor</span>
+                                            <select
+                                              value={settleActor}
+                                              onChange={(e) =>
+                                                setSettleActor(e.target.value as 'human' | 'their_ai')
+                                              }
+                                            >
+                                              <option value="human">Human (Slow Clock)</option>
+                                              <option value="their_ai">Their AI (Fast Clock)</option>
+                                            </select>
+                                          </label>
+                                          <label>
+                                            <span>Auditor</span>
+                                            <input
+                                              type="text"
+                                              value={settleAuditor}
+                                              onChange={(e) => setSettleAuditor(e.target.value)}
+                                              placeholder="Your name"
+                                            />
+                                          </label>
+                                        </div>
+                                        <input
+                                          type="text"
+                                          className="tv-ledger-note-input"
+                                          value={settleNote}
+                                          onChange={(e) => setSettleNote(e.target.value)}
+                                          placeholder="Optional 1-line postmortem note…"
+                                        />
+                                        <div className="tv-ledger-settle-actions">
+                                          <button
+                                            type="button"
+                                            className="tv-c-hairline-btn"
+                                            onClick={() => setSettlingBetId(null)}
+                                          >
+                                            Cancel
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="tv-c-obsidian-sm"
+                                            onClick={() => void handleSettleBetSubmit(bet.betId)}
+                                          >
+                                            <span>Save Real Outcome</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="tv-ledger-bet-foot">
+                                        <span>Locked {bet.lockedAt.slice(0, 10)}</span>
+                                        <button
+                                          type="button"
+                                          className="tv-c-hairline-btn"
+                                          onClick={() => {
+                                            setSettlingBetId(bet.betId);
+                                            setSettleStage('met');
+                                            setSettleReason('trust');
+                                            setSettleActor('human');
+                                            setSettleAuditor(ownerDisplayName);
+                                          }}
+                                        >
+                                          Record Real Outcome
+                                        </button>
+                                      </div>
+                                    )}
+                                  </article>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {ledgerTab === 'reception' && (
+                        <div className="tv-rec-mgr">
+                          {/* Permanent Boundary Red-Lines */}
+                          <section className="tv-redline-card" aria-label="Permanent AI Boundary Red-Lines">
+                            <div className="tv-redline-head">
+                              <IconShield size={14} />
+                              <strong>4 Permanent Red-Line Boundaries (Hard-Locked)</strong>
+                            </div>
+                            <ul className="tv-redline-list">
+                              {PERMANENT_RED_LINES.map((rule, i) => (
+                                <li key={i}>{rule}</li>
+                              ))}
+                            </ul>
+                          </section>
+
+                          {/* Approved Materials Vault */}
+                          <section className="tv-vault-card">
+                            <div className="tv-vault-head">
+                              <div>
+                                <h2>Approved Materials Vault · v{approvedVault.version}</h2>
+                                <p>
+                                  Your Reception Twin answers guest questions strictly from these versioned entries and escalates everything else to you.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="tv-vault-list">
+                              {approvedVault.items.map((item) => {
+                                const isEditing = editingMaterialId === item.id;
+                                return (
+                                  <div key={item.id} className="tv-vault-item">
+                                    {isEditing ? (
+                                      <form
+                                        className="tv-vault-edit-form"
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          const fd = new FormData(e.currentTarget);
+                                          void handleSaveMaterialItem(item.id, {
+                                            topic: String(fd.get('topic') || item.topic),
+                                            approvedAnswer: String(fd.get('answer') || item.approvedAnswer),
+                                            sourceRef: String(fd.get('sourceRef') || item.sourceRef),
+                                          });
+                                        }}
+                                      >
+                                        <input name="topic" defaultValue={item.topic} required />
+                                        <textarea name="answer" rows={3} defaultValue={item.approvedAnswer} required />
+                                        <div className="tv-vault-edit-foot">
+                                          <input name="sourceRef" defaultValue={item.sourceRef} placeholder="Source ref" />
+                                          <div className="tv-vault-edit-btns">
+                                            <button
+                                              type="button"
+                                              className="tv-c-hairline-btn"
+                                              onClick={() => setEditingMaterialId(null)}
+                                            >
+                                              Cancel
+                                            </button>
+                                            <button type="submit" className="tv-c-obsidian-sm">
+                                              Save v{approvedVault.version + 1}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </form>
+                                    ) : (
+                                      <>
+                                        <div className="tv-vault-item-head">
+                                          <div>
+                                            <strong>{item.topic}</strong>
+                                            <span className="tv-vault-src">{item.sourceRef}</span>
+                                          </div>
+                                          <div className="tv-vault-item-btns">
+                                            <button
+                                              type="button"
+                                              className="tv-c-text-action"
+                                              onClick={() => setEditingMaterialId(item.id)}
+                                            >
+                                              Edit
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="tv-c-text-action"
+                                              onClick={() => void handleDeleteMaterialItem(item.id)}
+                                              aria-label={`Delete ${item.topic}`}
+                                            >
+                                              <IconTrash size={12.5} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                        <p>{item.approvedAnswer}</p>
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <form className="tv-vault-add-form" onSubmit={handleAddMaterialItem}>
+                              <strong>Add Approved Topic</strong>
+                              <div className="tv-vault-add-row">
+                                <input
+                                  type="text"
+                                  placeholder="Topic (e.g., Technical Architecture)"
+                                  value={newMatTopic}
+                                  onChange={(e) => setNewMatTopic(e.target.value)}
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Source ref (e.g., Security Brief §5)"
+                                  value={newMatSource}
+                                  onChange={(e) => setNewMatSource(e.target.value)}
+                                />
+                              </div>
+                              <textarea
+                                rows={2}
+                                placeholder="Approved factual answer (never valuations, pricing, or binding promises)…"
+                                value={newMatAnswer}
+                                onChange={(e) => setNewMatAnswer(e.target.value)}
+                              />
+                              <div className="tv-vault-add-foot">
+                                <button
+                                  type="submit"
+                                  className="tv-c-obsidian-sm"
+                                  disabled={!newMatTopic.trim() || !newMatAnswer.trim()}
+                                >
+                                  <IconPlus size={12.5} />
+                                  <span>Add to Vault</span>
+                                </button>
+                              </div>
+                            </form>
+                          </section>
+
+                          {/* Active Invite-Only Reception Links */}
+                          <section className="tv-vault-card">
+                            <div className="tv-vault-head">
+                              <div>
+                                <h2>Invite-Only Reception Links ({receptionLinks.length})</h2>
+                                <p>
+                                  One private link per invited counterparty. Revoke any link instantly to close guest access.
+                                </p>
+                              </div>
+                            </div>
+
+                            {receptionLinks.length === 0 ? (
+                              <p className="tv-vault-empty">
+                                No Reception Links generated yet. Open Precision Top 3 in search results and click &ldquo;Generate Reception Link&rdquo; for any candidate.
+                              </p>
+                            ) : (
+                              <div className="tv-rcp-links-list">
+                                {receptionLinks.map((rl) => {
+                                  const escalations = rl.messages.filter(
+                                    (m, idx) =>
+                                      m.role === 'guest' &&
+                                      (m.escalatedToOwner || rl.messages[idx + 1]?.escalatedToOwner),
+                                  );
+                                  return (
+                                    <div key={rl.token} className={`tv-rcp-link-row ${!rl.active ? 'is-revoked' : ''}`}>
+                                      <div className="tv-rcp-link-top">
+                                        <div>
+                                          <div className="tv-rcp-link-name">
+                                            <strong>{rl.candidateName}</strong>
+                                            {rl.candidateOrg && <span>· {rl.candidateOrg}</span>}
+                                            <span className={`tv-rcp-status-pill ${rl.active ? 'is-active' : 'is-revoked'}`}>
+                                              {rl.active ? 'Active' : 'Revoked'}
+                                            </span>
+                                          </div>
+                                          <p className="tv-rcp-link-intent">
+                                            {rl.intentTitle} · Materials v{rl.materialsVersion} · {rl.messages.length} msgs
+                                          </p>
+                                        </div>
+
+                                        <div className="tv-rcp-link-actions">
+                                          <button
+                                            type="button"
+                                            className="tv-c-hairline-btn"
+                                            onClick={() => handlePreviewReceptionToken(rl.token)}
+                                          >
+                                            Preview ↗
+                                          </button>
+                                          {rl.active && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                className="tv-c-hairline-btn"
+                                                onClick={() => {
+                                                  navigator.clipboard?.writeText(buildReceptionUrl(rl.token));
+                                                  showToast(`Copied private Reception link for ${rl.candidateName}`);
+                                                }}
+                                              >
+                                                <IconCopy size={12} />
+                                                <span>Copy Link</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="tv-c-hairline-btn is-danger"
+                                                onClick={() => void handleRevokeReceptionLink(rl.token)}
+                                              >
+                                                Revoke
+                                              </button>
+                                            </>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {escalations.length > 0 && (
+                                        <div className="tv-rcp-esc-box">
+                                          <strong>Escalated to you ({escalations.length}) — needs personal reply:</strong>
+                                          {escalations.map((msg) => (
+                                            <p key={msg.id}>&ldquo;{msg.text}&rdquo;</p>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {rl.miniTwinClaimed && (
+                                        <div className="tv-rcp-claimed-box">
+                                          <strong>✓ Guest claimed 1-Minute Mini-Twin (Fast AI Clock ready)</strong>
+                                          <span>
+                                            Focus: {rl.miniTwinClaimed.focus} · Prefers: {rl.miniTwinClaimed.meetingPreference}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </section>
+                        </div>
                       )}
                     </div>
                   </div>
