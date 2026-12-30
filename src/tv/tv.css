@@ -16153,7 +16153,7 @@ a.tv-soft-pill-btn:hover {
 
 /* Keep 3-step bar in Private Match confirmation modal on one clean line even for hyphenated names */
 .tv-root .tv-optin-modal {
-  max-width: 544px;
+  max-width: 480px;
 }
 .tv-root .tv-optin-steps {
   flex-wrap: nowrap;
@@ -16164,4 +16164,414 @@ a.tv-soft-pill-btn:hover {
   .tv-root .tv-optin-steps {
     flex-wrap: wrap;
   }
+}
+
+/* ============================================================================
+ * ULTIMATE AI-ERA SUBTRACTION PASS — Apple × Boardy.ai × Happenstance × Biseoting
+ * Zero visual noise · Frameless single-row AI chips · iMessage-pure Twin chat
+ * ============================================================================ */
+
+/* 1. Home Bottom Quiet Borderless Text Shortcut Strip */
+.tv-c-cap-bar {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tv-root .tv-c-cap-link {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 4px 2px;
+  height: auto;
+  min-height: 0;
+  border-radius: 6px;
+  font-size: 12.6px;
+  font-weight: 460;
+  letter-spacing: -0.01em;
+  color: var(--tv-ink-muted);
+  transition: color 140ms ease;
+}
+
+.tv-root .tv-c-cap-link:hover {
+  color: var(--tv-ink);
+  background: transparent;
+}
+
+.tv-c-cap-dot {
+  color: rgba(28, 25, 23, 0.24);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+}
+
+/* 2. Frameless Single-Row AI Live Filter Chips (Zero Outer White Box) */
+.tv-c-results-scroll {
+  padding-top: 16px;
+}
+
+.tv-c-results-col {
+  gap: 12px;
+}
+
+.tv-ai-chips-bar {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.tv-ai-chips-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.tv-ai-chip {
+  height: 28px;
+  padding: 0 5px 0 11px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 520;
+}
+
+.tv-ai-chip.is-include {
+  background: #FFFFFF;
+  border: 1px solid rgba(28, 25, 23, 0.11);
+  color: var(--tv-ink);
+  box-shadow: 0 1px 2px rgba(24, 22, 19, 0.03);
+}
+
+.tv-ai-chip.is-exclude {
+  background: rgba(180, 105, 22, 0.075);
+  border: 1px solid rgba(180, 105, 22, 0.24);
+  color: #8F4A0E;
+}
+
+.tv-root .tv-ai-chip-add {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1;
+}
+
+.tv-ai-matches-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 480;
+  color: var(--tv-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 3. Pure Editorial Spotlight Card (Boardy × Biseoting) */
+.tv-lounge-card.is-compact-spotlight {
+  border-radius: 22px;
+  box-shadow: var(--shadow-md);
+}
+
+.tv-lounge-topbar.is-slim.is-centered {
+  justify-content: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--tv-hairline-subtle);
+}
+
+.tv-lounge-tab-check {
+  color: var(--tv-emerald);
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-left: 1px;
+}
+
+.tv-root button.tv-lounge-tab.is-active .tv-lounge-tab-check {
+  color: #6EE7B7;
+}
+
+.tv-lounge-card.is-compact-spotlight .tv-lounge-person-hero {
+  padding: 18px 22px 10px;
+  align-items: center;
+}
+
+.tv-root .tv-hero-match-pill {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--tv-emerald-tint);
+  border: 1px solid var(--tv-emerald-border);
+  color: var(--tv-emerald);
+  font-size: 12.4px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tv-root .tv-hero-match-pill:hover,
+.tv-root .tv-hero-match-pill.is-open {
+  background: rgba(20, 122, 91, 0.14);
+  border-color: rgba(20, 122, 91, 0.36);
+  box-shadow: 0 0 0 3px rgba(20, 122, 91, 0.08);
+}
+
+@keyframes tv-dims-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tv-hero-dims-drawer {
+  margin: 0 22px 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--tv-surface-subtle);
+  border: 1px solid var(--tv-hairline-subtle);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  animation: tv-dims-open 160ms ease;
+}
+
+.tv-lounge-insight-clean {
+  margin: 0 22px 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--tv-ink-secondary);
+  font-weight: 440;
+}
+
+/* 4. iMessage-Pure Frameless 4-Round Twin Chat (Zero Nested Box, Zero R1-R4) */
+.tv-lounge-chat-section.is-slim.is-frameless {
+  padding: 0 22px 16px;
+}
+
+.tv-lounge-chat-well.is-slim.is-frameless {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px 0;
+  max-height: none;
+  overflow: visible;
+}
+
+.tv-lounge-chat-well.is-frameless .tv-lounge-bubbles.is-slim {
+  gap: 10px;
+}
+
+.tv-lounge-turn-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 82%;
+}
+
+.tv-lounge-turn-wrap.is-mine {
+  align-items: flex-end;
+}
+
+.tv-lounge-turn-wrap.is-theirs {
+  align-items: flex-start;
+}
+
+.tv-lounge-speaker-name {
+  font-size: 10.8px;
+  font-weight: 520;
+  color: var(--tv-ink-muted);
+  padding: 0 6px;
+  letter-spacing: -0.005em;
+}
+
+.tv-lounge-bubble.is-slim.is-pure {
+  max-width: 100%;
+  padding: 9px 14px;
+  box-shadow: none;
+}
+
+.tv-lounge-bubble.is-slim.is-pure.is-mine {
+  background: #1C1B19;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 16px 16px 4px 16px;
+}
+
+.tv-lounge-bubble.is-slim.is-pure.is-theirs {
+  background: #F3F1EC;
+  color: var(--tv-ink);
+  border: none;
+  border-radius: 16px 16px 16px 4px;
+}
+
+.tv-lounge-bubble.is-slim.is-pure p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.46;
+}
+
+/* 5. Golden Biseoting Footer (Zero Progress Bar, Unmistakable Waiting & Mutual States) */
+.tv-lounge-card.is-compact-spotlight .tv-doi-panel.is-pure {
+  padding: 16px 22px 18px;
+  background: var(--tv-surface-subtle);
+  border-top: 1px solid var(--tv-hairline-subtle);
+  gap: 10px;
+}
+
+.tv-doi-state-a.is-pure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+.tv-doi-decision-btns.is-pure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.tv-root .tv-doi-skip-btn {
+  height: 40px;
+  min-height: 40px;
+  min-width: 104px;
+  padding: 0 22px;
+  font-size: 13.5px;
+  font-weight: 540;
+  color: var(--tv-ink-secondary);
+}
+
+.tv-root .tv-doi-meet-btn {
+  height: 40px;
+  min-height: 40px;
+  min-width: 172px;
+  padding: 0 24px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tv-doi-privacy-note {
+  margin: 0;
+  font-size: 11.8px;
+  color: var(--tv-ink-muted);
+  text-align: center;
+  letter-spacing: -0.005em;
+}
+
+/* Unmistakable Persistent In-Place Waiting Status Strip */
+.tv-doi-waiting-strip {
+  background: linear-gradient(135deg, rgba(20, 122, 91, 0.085), rgba(180, 105, 22, 0.075));
+  border: 1px solid rgba(20, 122, 91, 0.25);
+  border-radius: 14px;
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.tv-doi-waiting-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #105A43;
+}
+
+.tv-doi-waiting-status-line strong {
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: #105A43;
+}
+
+.tv-doi-waiting-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tv-emerald);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tv-doi-waiting-actions.is-inline {
+  padding-top: 0;
+  border-top: none;
+  gap: 8px;
+}
+
+/* Centered Confirmation Modal Status Pill */
+.tv-optin-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: var(--tv-emerald-tint);
+  border: 1px solid var(--tv-emerald-border);
+  color: var(--tv-emerald);
+  font-size: 12.4px;
+  font-weight: 620;
+}
+
+@media (max-width: 640px) {
+  .tv-hero-dims-drawer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tv-lounge-turn-wrap {
+    max-width: 92%;
+  }
+  .tv-ai-matches-count {
+    margin-left: 0;
+  }
+}
+
+.tv-root .tv-optin-foot-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+/* Fix contrast on Nora chat bubble & align insight line cleanly with card horizontal padding */
+.tv-root .tv-lounge-insight-clean {
+  padding: 0 22px;
+  margin: 0 0 8px;
+  color: var(--tv-ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.tv-root .tv-lounge-bubble.is-mine,
+.tv-root .tv-lounge-msg-row.is-mine .tv-lounge-bubble-clean {
+  background: #EFECE4 !important;
+  color: var(--tv-ink) !important;
+  border: 1px solid rgba(28, 25, 23, 0.06);
+}
+.tv-root .tv-lounge-bubble.is-mine p,
+.tv-root .tv-lounge-msg-row.is-mine .tv-lounge-bubble-clean,
+.tv-root .tv-lounge-msg-row.is-mine .tv-lounge-bubble-clean p {
+  color: var(--tv-ink) !important;
 }
