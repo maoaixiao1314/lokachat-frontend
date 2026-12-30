@@ -10,12 +10,15 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        VITE_INFRA_GRANTS: "${VITE_INFRA_GRANTS:-0}"
     ports:
       - "8080:80"
     environment:
       # The twin's shared secret, the same value as LOKA_TWIN_TOKEN in the twin's own env.
       # Put it in deploy/.env beside this file, which is gitignored; unset is correct only
       # for a twin whose /health says auth: open.
+      TWIN_CHAT_KEY: "${TWIN_CHAT_KEY:-}"
       TWIN_TOKEN: "${TWIN_TOKEN:-}"
       # Only names starting with TWIN_ are substituted into the config, so nothing else in
       # this container's environment can reach a template by accident.

@@ -1,3 +1,4 @@
+import { grantEndpoint } from "./infraGrants";
 export interface ScoutProfile {
   role: string;
   goal: string;
@@ -526,8 +527,9 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
     },
 
     async listOAuthGrants(): Promise<OpenOAuthGrant[]> {
-      const r = await fetch(`${API_BASE}/oauth-apps/grants`, {
-        headers: await authHeaders(getToken),
+      const headers = await authHeaders(getToken);
+      const r = await fetch(grantEndpoint(import.meta.env.VITE_INFRA_GRANTS === "1", headers), {
+        headers, cache: "no-store", redirect: "error",
       });
       if (!r.ok) return [];
       const data = (await r.json()) as { grants?: OpenOAuthGrant[] };
@@ -535,9 +537,9 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
     },
 
     async revokeOAuthGrant(grantId: string): Promise<void> {
-      const r = await fetch(`${API_BASE}/oauth-apps/grants/${encodeURIComponent(grantId)}`, {
-        method: "DELETE",
-        headers: await authHeaders(getToken),
+      const headers = await authHeaders(getToken);
+      const r = await fetch(grantEndpoint(import.meta.env.VITE_INFRA_GRANTS === "1", headers, grantId), {
+        method: "DELETE", headers, redirect: "error",
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     },

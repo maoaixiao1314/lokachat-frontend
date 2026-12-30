@@ -11,7 +11,8 @@ RUN npm ci
 COPY . .
 # `npm run build` is `tsc --noEmit && vite build`, so a type error stops the image here
 # instead of shipping a page that fails in a browser.
-RUN npm run build
+ARG VITE_INFRA_GRANTS=0
+RUN VITE_INFRA_GRANTS=$VITE_INFRA_GRANTS npm run build
 
 FROM nginx:alpine
 # Under templates/ rather than conf.d/: the image's entrypoint runs envsubst over everything

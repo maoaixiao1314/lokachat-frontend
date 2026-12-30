@@ -13,6 +13,16 @@ const TWIN_TOKEN = process.env.TWIN_TOKEN || '';
 export default defineConfig({
   server: {
     proxy: {
+      '^/api/infra/v1/scout/oauth-apps/grants(?:/[a-zA-Z0-9_-]+)?$': {
+        target: process.env.LOKA_INFRA_URL || 'http://127.0.0.1:8787',
+        changeOrigin: true,
+        rewrite: path => path.replace(/^\/api\/infra/, '/bridge'),
+        configure: proxy => proxy.on('proxyReq', req => {
+          req.removeHeader('cookie');
+          req.removeHeader('x-loka-user-authorization');
+          req.setHeader('x-loka-bridge-key', process.env.TWIN_CHAT_KEY || '');
+        }),
+      },
       '/api/platform': {
         target: PLATFORM,
         changeOrigin: true,

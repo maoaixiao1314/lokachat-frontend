@@ -49,3 +49,15 @@ The browser test uses a controlled file-picker adapter and a labeled QA corpus; 
 Controlled QA record: the end date was not agreed, weekday availability and a 400-dollar budget. Before correction, the plan was to finalize the end date. The person then confirmed the date was settled and changed availability to Tuesdays only. The recomputed plan switched to preparing a Tuesday-only task schedule within the same budget. Both plans remain in history. This tests integration behavior on one corpus, not prediction accuracy.
 
 Browser checks include native-picker cancellation through a controlled adapter, preview and separate use/training selection, real local-model questions, actual pointer left-swipe, correction submission and return editing, plan comparison, editable draft, reload/reconnect, withdrawal, model-unavailable errors and absence of record-bearing cloud requests.
+
+## Manage Twin grants through loka-infra
+
+Build with `VITE_INFRA_GRANTS=1` to route grant listing and revocation through
+the same-origin /api/infra proxy. Set `TWIN_CHAT_KEY` on the proxy server
+only. Never give the key a VITE_ prefix. For Vite development, export
+`LOKA_INFRA_URL` in the server environment (default http://127.0.0.1:8787).
+The Docker proxy expects Infra at host.docker.internal:8787 on a trusted host.
+
+Sign in with a personal session to list and revoke a linked World grant.
+Approval still uses /api/twin. Rebuild with `VITE_INFRA_GRANTS=0` to restore
+direct grant management.
