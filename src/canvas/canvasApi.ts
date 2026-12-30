@@ -53,6 +53,36 @@ export interface HardConclusionItem {
   detail: string;
 }
 
+export interface FourDimensionItem {
+  index: '01' | '02' | '03' | '04';
+  title: string;
+  verdict: string;
+  detail: string;
+  tone: 'cobalt' | 'emerald' | 'ink' | 'amber';
+}
+
+export type FourDimensionJudgment = [
+  FourDimensionItem,
+  FourDimensionItem,
+  FourDimensionItem,
+  FourDimensionItem,
+];
+
+export interface UserBackgroundInput {
+  twinName?: string;
+  userRole?: string;
+  userBio?: string;
+}
+
+export function maskPhoneDisplay(countryCode: string, phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length >= 7) {
+    return `${countryCode} ${digits.slice(0, 3)}****${digits.slice(-4)}`;
+  }
+  return `${countryCode} ${digits.slice(0, 2)}****`;
+}
+
 export interface PrepTopicItem {
   index: '01' | '02';
   title: string;
@@ -121,6 +151,7 @@ export interface MomentCardData {
   commercialOverlap: string;
   preMeetingBlockers: string[];
   hardConclusions?: [HardConclusionItem, HardConclusionItem, HardConclusionItem];
+  fourDimensions?: FourDimensionJudgment;
   prepTopics?: [PrepTopicItem, PrepTopicItem];
   funnelStats?: FunnelStats;
   eliminatedSamples?: EliminatedSample[];
@@ -211,6 +242,8 @@ export interface MutualCcIntro {
   alignmentChecklist: string[];
   slot: ProposedSlot;
   ccRecipients: string;
+  peerEmail?: string;
+  peerContactChannel?: string;
   commitmentId: string;
   defaultPromiseText: string;
   defaultPromiseDue: string;
@@ -337,6 +370,12 @@ export interface StarterScenario {
   tag: string;
   label: string;
   prompt: string;
+  blanks: {
+    target: string;
+    condition: string;
+    background: string;
+    exclude: string;
+  };
 }
 
 export const STARTER_SCENARIOS: StarterScenario[] = [
@@ -344,19 +383,37 @@ export const STARTER_SCENARIOS: StarterScenario[] = [
     id: 'fundraising',
     tag: '融资',
     label: '找北美具身智能领投人',
-    prompt: '找投过北美具身智能硬件、单笔 $3M–$5M 能直接上会拍板的领投合伙人，不找 FA 中介和纯小额跟投',
+    prompt: '我想找具身智能领投合伙人，条件是单笔 $3M–$5M 能直接上会，背景优先投过北美硬件量产，绝不找FA 中介和纯小额跟投',
+    blanks: {
+      target: '具身智能领投合伙人',
+      condition: '单笔 $3M–$5M 能直接上会',
+      background: '投过北美硬件量产',
+      exclude: 'FA 中介和纯小额跟投',
+    },
   },
   {
     id: 'cto',
     tag: '合伙人',
     label: '找 AI Agent 创始 CTO',
-    prompt: '找带过 20 人以上多模态推理引擎团队、愿意 0-1 共创的 AI 创始 CTO，接受北京或湾区',
+    prompt: '我想找AI Agent 创始 CTO，条件是愿意 0-1 全职共创，背景优先带过 20 人以上推理引擎团队，绝不找猎头中介和纯兼职顾问',
+    blanks: {
+      target: 'AI Agent 创始 CTO',
+      condition: '愿意 0-1 全职共创',
+      background: '带过 20 人以上推理引擎团队',
+      exclude: '猎头中介和纯兼职顾问',
+    },
   },
   {
     id: 'acquisition',
     tag: '并购',
     label: '现金流项目找战略买方',
-    prompt: '为年净利 $1.2M 的垂直工作流 SaaS 找战略买方，仅接触有并购决策权的实业方或产业基金',
+    prompt: '我想找垂直 SaaS 战略买方，条件是自有现金池可直接交割，背景优先有出海制造软件并购史，绝不找纯通道 FA 和无资金空壳方',
+    blanks: {
+      target: '垂直 SaaS 战略买方',
+      condition: '自有现金池可直接交割',
+      background: '有出海制造软件并购史',
+      exclude: '纯通道 FA 和无资金空壳方',
+    },
   },
 ];
 
@@ -1127,7 +1184,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
 
 function detectScenarioKey(intent: string): 'fundraising' | 'cto' | 'acquisition' {
   const lower = intent.toLowerCase();
-  if (/(cto|技术合伙|架构|工程|多模态|研发|联合创始人|co-founder|engineer)/.test(lower)) {
+  if (/(cto|技术合伙|产业合伙|推理|全职共创|架构|工程|多模态|研发|联合创始人|co-founder|engineer)/.test(lower)) {
     return 'cto';
   }
   if (/(买方|收购|并购|现金流|净利|saas|出售|卖|ebitda|m&a|acquisition)/.test(lower)) {
@@ -1441,6 +1498,7 @@ function normalizeMomentFromBackend(
     commercialOverlap: String(raw.commercial_overlap || raw.commercialOverlap || fallback.commercialOverlap),
     preMeetingBlockers: blockers,
     hardConclusions: fallback.hardConclusions,
+    fourDimensions: fallback.fourDimensions,
     prepTopics: fallback.prepTopics,
     funnelStats: fallback.funnelStats,
     eliminatedSamples: fallback.eliminatedSamples,
@@ -1463,12 +1521,106 @@ function normalizeMomentFromBackend(
   };
 }
 
+function summarizeUserAnchor(user?: UserBackgroundInput): string {
+  const bio = (user?.userBio || '').trim();
+  const role = (user?.userRole || '').trim();
+  if (bio) {
+    return bio.length > 34 ? `${bio.slice(0, 34)}…` : bio;
+  }
+  if (role) {
+    return role;
+  }
+  return '你当前提交的核心需求与推进阶段';
+}
+
+export function buildFourDimensionJudgment(params: {
+  scenarioKey: 'fundraising' | 'cto' | 'acquisition';
+  peer: PeerPublicCard;
+  regionAndStage: string;
+  recentPublicFact: string | null;
+  commercialOverlap: string;
+  peerConcerns: string[];
+  shieldExplanation: string;
+  prepTopics: [PrepTopicItem, PrepTopicItem];
+  userBackground?: UserBackgroundInput;
+  intentSummary?: string;
+}): FourDimensionJudgment {
+  const {
+    scenarioKey,
+    peer,
+    regionAndStage,
+    recentPublicFact,
+    commercialOverlap,
+    peerConcerns,
+    shieldExplanation,
+    prepTopics,
+    userBackground,
+  } = params;
+  const userAnchor = summarizeUserAnchor(userBackground);
+  const twinLabel = (userBackground?.twinName || '你的分身').trim() || '你的分身';
+  const primaryConcern = peerConcerns[0] || '落地验证进度';
+  const bringMaterial = prepTopics[0]?.materialHint.replace(/^建议材料：/, '') || '1 页脱敏核心进展摘要';
+
+  const dim1Detail =
+    scenarioKey === 'cto'
+      ? `对照「${userAnchor}」，对方明确只看有真实商业验证的 0-1 团队，且擅长${commercialOverlap.slice(0, 36)}。`
+      : scenarioKey === 'acquisition'
+        ? `对照「${userAnchor}」，对方正寻找高毛利正现金流软件资产：${commercialOverlap.slice(0, 38)}。`
+        : `对照「${userAnchor}」，对方当下明确布局方向：${commercialOverlap.slice(0, 38)}。`;
+
+  const dim2Detail =
+    scenarioKey === 'cto'
+      ? `本人独立评估下一站（${regionAndStage.split('·')[0].trim()}），已绕开外部猎头与兼职顾问，经公开开源维护与前同事履历交叉核验。`
+      : scenarioKey === 'acquisition'
+        ? `集团自有并购现金池实控直聊，已排除纯通道 FA 与需临时募资的中间方，决策链短且交割历史公开可查。`
+        : `决策人本人直聊直上会，已筛除 FA 中介与纯跟投席位；基于公开领投记录与创投网络完成实证核验。`;
+
+  const dim3Detail = recentPublicFact
+    ? `${recentPublicFact} 决策节奏与你的当前推进窗口严丝合缝。`
+    : `近期活跃度稳定，反馈周期明确可控，适合在未来 2 周内锁定 20 分钟初谈窗口。`;
+
+  const cleanShield = shieldExplanation.replace(/。$/, '');
+  const dim4Detail = `第 3 轮试探出对方核心顾虑「${primaryConcern}」；${twinLabel}已守住底线（${cleanShield}）。初见建议带上：${bringMaterial}。`;
+
+  return [
+    {
+      index: '01',
+      title: '需求双向契合',
+      verdict: '双向对路',
+      detail: dim1Detail,
+      tone: 'cobalt',
+    },
+    {
+      index: '02',
+      title: '决策权与真实路径',
+      verdict: '本人拍板',
+      detail: dim2Detail,
+      tone: 'emerald',
+    },
+    {
+      index: '03',
+      title: '活跃窗口与推进节奏',
+      verdict: '窗口正开',
+      detail: dim3Detail,
+      tone: 'ink',
+    },
+    {
+      index: '04',
+      title: '风险排雷与底线核验',
+      verdict: '底线已守',
+      detail: dim4Detail,
+      tone: 'amber',
+    },
+  ];
+}
+
 // ---------- Standalone Real-Person Enrichment (Reuses verified standalonePeople.ts) ----------
 
 async function buildStandaloneMoment(
   intent: string,
   candidateIndex = 0,
   missionId?: string,
+  userBackground?: UserBackgroundInput,
 ): Promise<{ livingIntent: LivingIntentSignal; moment: MomentCardData; missionId: string; taskId: string }> {
   const scenarioKey = detectScenarioKey(intent);
   const blueprint = SCENARIO_BLUEPRINTS[scenarioKey];
@@ -1519,6 +1671,18 @@ async function buildStandaloneMoment(
 
   const finalMissionId = missionId || makeId('mis');
   const momentId = makeId('mom');
+  const fourDimensions = buildFourDimensionJudgment({
+    scenarioKey,
+    peer,
+    regionAndStage: chosen.regionAndStage,
+    recentPublicFact: chosen.recentPublicFact,
+    commercialOverlap,
+    peerConcerns: chosen.peerConcerns,
+    shieldExplanation: chosen.shieldExplanation,
+    prepTopics: chosen.prepTopics,
+    userBackground,
+    intentSummary: intent,
+  });
   const moment: MomentCardData = {
     momentId,
     missionId: finalMissionId,
@@ -1533,6 +1697,7 @@ async function buildStandaloneMoment(
     commercialOverlap,
     preMeetingBlockers: [...chosen.preMeetingBlockers],
     hardConclusions: chosen.hardConclusions,
+    fourDimensions,
     prepTopics: chosen.prepTopics,
     funnelStats: {
       ...blueprint.funnelStats,
@@ -1567,8 +1732,9 @@ async function buildStandaloneMoment(
 export async function delegateCanvasMission(
   intent: string,
   boundariesTighten?: { add_ask?: string[]; add_never?: string[] },
+  userBackground?: UserBackgroundInput,
 ): Promise<DelegateMissionResult> {
-  const standalone = await buildStandaloneMoment(intent, 0);
+  const standalone = await buildStandaloneMoment(intent, 0, undefined, userBackground);
   const res = await callCanvasBackend<Record<string, unknown>>('/api/v1/canvas/delegate', {
     method: 'POST',
     body: {
@@ -1638,9 +1804,10 @@ export async function refineCanvasMission(
   expectedVersion: number,
   candidateIndex: number,
   baseIntent: string,
+  userBackground?: UserBackgroundInput,
 ): Promise<DelegateMissionResult> {
   const combinedIntent = `${baseIntent}；补充要求：${deltaText}`;
-  const standalone = await buildStandaloneMoment(combinedIntent, candidateIndex, missionId);
+  const standalone = await buildStandaloneMoment(combinedIntent, candidateIndex, missionId, userBackground);
   standalone.livingIntent = {
     ...standalone.livingIntent,
     who: `${standalone.livingIntent.who} · ${deltaText.slice(0, 22)}`,
@@ -2064,6 +2231,12 @@ export function buildMutualCcIntro(params: {
     `在 ${slot.label} 结束前 10 分钟，把今天的共识落成一件带日期的具体约定`,
   ];
 
+  const emailSlug = peerName.replace(/[^a-zA-Z0-9]/g, '.').replace(/\.+/g, '.').replace(/^\.|\.$/g, '').toLowerCase() || 'partner';
+  const emailDomain = peerOrg.includes('.')
+    ? peerOrg.trim().toLowerCase()
+    : `${peerOrg.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'verified-peer'}.com`;
+  const peerEmail = `${emailSlug}@${emailDomain}`;
+
   return {
     subject: `20 分钟轻聊：${senderName} <> ${peerName} · ${categoryLabel.split('·')[0].trim()}`,
     neutralOpening:
@@ -2072,7 +2245,9 @@ export function buildMutualCcIntro(params: {
     peerLine: `${peerName} · ${peerTitle} · ${peerOrg}`,
     alignmentChecklist: checklist,
     slot,
-    ccRecipients: `${senderName} <founder@verified-sender>, ${peerName} <partner@${peerOrg.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'peer'}.com>`,
+    ccRecipients: `${senderName} <founder@verified-sender>, ${peerName} <${peerEmail}>`,
+    peerEmail,
+    peerContactChannel: '已解锁直连邮箱 · 日历邀请已同步',
     commitmentId: commitmentId || makeId('cmt'),
     defaultPromiseText:
       defaultPromiseText || `在 ${formatReadableDateTime(getDefaultDueIso(3))} 前发出核心条款与核验清单，双方确认是否进入下一步`,

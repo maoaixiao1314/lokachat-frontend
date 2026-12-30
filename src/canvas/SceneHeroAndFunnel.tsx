@@ -67,11 +67,85 @@ const IconChevronDown: React.FC<{ rotated?: boolean }> = ({ rotated }) => (
  * 1. Hero Scene (Scene 1 · Zero-scroll flagship porcelain screen)
  * ────────────────────────────────────────────────────────────── */
 
+export interface HeroBlanks {
+  target: string;
+  condition: string;
+  background: string;
+  exclude: string;
+}
+
+export function composePromptFromBlanks(blanks: HeroBlanks): string {
+  return `我想找${blanks.target}，条件是${blanks.condition}，背景优先${blanks.background}，绝不找${blanks.exclude}`;
+}
+
+const BLANK_CONFIG: Array<{
+  key: keyof HeroBlanks;
+  prefix: string;
+  label: string;
+  placeholder: string;
+  suggestions: string[];
+}> = [
+  {
+    key: 'target',
+    prefix: '我想找',
+    label: '想找谁',
+    placeholder: '输入你想见的角色…',
+    suggestions: [
+      '具身智能领投合伙人',
+      'AI Agent 创始 CTO',
+      '垂直 SaaS 战略买方',
+      '北美硬件渠道负责人',
+      '出海供应链产业合伙人',
+    ],
+  },
+  {
+    key: 'condition',
+    prefix: '，条件是',
+    label: '核心条件',
+    placeholder: '输入硬条件…',
+    suggestions: [
+      '单笔 $3M–$5M 能直接上会',
+      '愿意 0-1 全职共创',
+      '自有现金池可直接交割',
+      '2 周内能给出明确反馈',
+      '可接受联合领投推进',
+    ],
+  },
+  {
+    key: 'background',
+    prefix: '，背景优先',
+    label: '优先背景',
+    placeholder: '输入优先履历…',
+    suggestions: [
+      '投过北美硬件量产',
+      '带过 20 人以上推理引擎团队',
+      '有出海制造软件并购史',
+      '近 6 个月仍在活跃出手',
+      '熟悉工业落地与售后渠道',
+    ],
+  },
+  {
+    key: 'exclude',
+    prefix: '，绝不找',
+    label: '绝不找谁',
+    placeholder: '输入排除对象…',
+    suggestions: [
+      'FA 中介和纯小额跟投',
+      '猎头中介和纯兼职顾问',
+      '纯通道 FA 和无资金空壳方',
+      '无最终拍板权的中间人',
+      '已投同赛道直接竞品方',
+    ],
+  },
+];
+
 interface HeroSceneProps {
   twinName: string;
   onTwinNameChange: (name: string) => void;
   contextNote: string;
   onContextNoteChange: (note: string) => void;
+  blanks: HeroBlanks;
+  onBlanksChange: (next: HeroBlanks) => void;
   inputValue: string;
   onInputChange: (value: string) => void;
   onSubmit: () => void;
@@ -87,6 +161,8 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
   onTwinNameChange,
   contextNote,
   onContextNoteChange,
+  blanks,
+  onBlanksChange,
   inputValue,
   onInputChange,
   onSubmit,
@@ -100,7 +176,12 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
   const [twinNameDraft, setTwinNameDraft] = useState(twinName);
   const [contextOpen, setContextOpen] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const [composerMode, setComposerMode] = useState<'madlibs' | 'freeform'>('madlibs');
+  const [openBlankKey, setOpenBlankKey] = useState<keyof HeroBlanks | null>(null);
+  const [customBlankDraft, setCustomBlankDraft] = useState('');
   const twinInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
+  const customBlankInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setTwinNameDraft(twinName);
@@ -112,14 +193,39 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
     }
   }, [editingTwinName]);
 
+  useEffect(() => {
+    if (openBlankKey) {
+      window.setTimeout(() => customBlankInputRef.current?.focus(), 20);
+    }
+  }, [openBlankKey]);
+
+  // Close inline blank popover on outside click or Escape
+  useEffect(() => {
+    if (!openBlankKey) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (composerRef.current && !composerRef.current.contains(e.target as Node)) {
+        setOpenBlankKey(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenBlankKey(null);
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openBlankKey]);
+
   // Auto-grow textarea cleanly
   useEffect(() => {
     const el = textareaRef.current;
-    if (!el) return;
+    if (!el || composerMode !== 'freeform') return;
     el.style.height = 'auto';
-    const nextH = Math.min(Math.max(el.scrollHeight, 48), 168);
+    const nextH = Math.min(Math.max(el.scrollHeight, 56), 168);
     el.style.height = `${nextH}px`;
-  }, [inputValue, textareaRef]);
+  }, [inputValue, textareaRef, composerMode]);
 
   const commitTwinName = () => {
     const trimmed = twinNameDraft.trim();
@@ -127,15 +233,29 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
     setEditingTwinName(false);
   };
 
+  const applyBlankValue = (key: keyof HeroBlanks, rawVal: string) => {
+    const clean = rawVal.trim();
+    if (!clean) return;
+    const nextBlanks = { ...blanks, [key]: clean };
+    onBlanksChange(nextBlanks);
+    onInputChange(composePromptFromBlanks(nextBlanks));
+    setCustomBlankDraft('');
+    setOpenBlankKey(null);
+  };
+
   const applyStarter = (scenario: StarterScenario) => {
+    onBlanksChange({ ...scenario.blanks });
     onInputChange(scenario.prompt);
-    window.setTimeout(() => {
-      const el = textareaRef.current;
-      if (el) {
-        el.focus();
-        el.setSelectionRange(scenario.prompt.length, scenario.prompt.length);
-      }
-    }, 30);
+    setOpenBlankKey(null);
+    if (composerMode === 'freeform') {
+      window.setTimeout(() => {
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(scenario.prompt.length, scenario.prompt.length);
+        }
+      }, 30);
+    }
   };
 
   const canSend = inputValue.trim().length > 0 && !busy;
@@ -352,47 +472,71 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
       </div>
 
       {/* Centered White Main Composer */}
-      <div className={`lc4-hero-composer ${composerFocused ? 'is-focused' : ''}`}>
+      <div
+        ref={composerRef}
+        className={`lc4-hero-composer ${composerFocused || openBlankKey ? 'is-focused' : ''}`}
+      >
         <div className="lc4-composer-top">
-          {editingTwinName ? (
-            <input
-              ref={twinInputRef}
-              type="text"
-              className="lc4-twin-name-input"
-              value={twinNameDraft}
-              maxLength={14}
-              aria-label="修改分身名字"
-              onChange={(e) => setTwinNameDraft(e.target.value)}
-              onBlur={commitTwinName}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  commitTwinName();
-                } else if (e.key === 'Escape') {
-                  setTwinNameDraft(twinName);
-                  setEditingTwinName(false);
-                }
-              }}
-            />
-          ) : (
+          <div className="lc4-composer-top-left">
+            {editingTwinName ? (
+              <input
+                ref={twinInputRef}
+                type="text"
+                className="lc4-twin-name-input"
+                value={twinNameDraft}
+                maxLength={14}
+                aria-label="修改分身名字"
+                onChange={(e) => setTwinNameDraft(e.target.value)}
+                onBlur={commitTwinName}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitTwinName();
+                  } else if (e.key === 'Escape') {
+                    setTwinNameDraft(twinName);
+                    setEditingTwinName(false);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="lc4-twin-pill"
+                onClick={() => setEditingTwinName(true)}
+                title="点击修改分身名字"
+              >
+                <span className="lc4-twin-dot" aria-hidden="true" />
+                <span>{twinName}</span>
+                <IconEdit size={11} />
+              </button>
+            )}
             <button
               type="button"
-              className="lc4-twin-pill"
-              onClick={() => setEditingTwinName(true)}
-              title="点击修改分身名字"
+              className="lc4-context-toggle"
+              onClick={() => setContextOpen((v) => !v)}
             >
-              <span className="lc4-twin-dot" aria-hidden="true" />
-              <span>{twinName}</span>
-              <IconEdit size={11} />
+              {contextOpen ? '收起背景' : contextNote.trim() ? '已带背景 ✎' : '+ 补一句背景'}
             </button>
-          )}
+          </div>
 
           <button
             type="button"
-            className="lc4-context-toggle"
-            onClick={() => setContextOpen((v) => !v)}
+            className="lc4-mode-switch-btn"
+            onClick={() => {
+              setOpenBlankKey(null);
+              setComposerMode((prev) => {
+                const next = prev === 'madlibs' ? 'freeform' : 'madlibs';
+                if (next === 'freeform') {
+                  if (!inputValue.trim()) {
+                    onInputChange(composePromptFromBlanks(blanks));
+                  }
+                  window.setTimeout(() => textareaRef.current?.focus(), 20);
+                }
+                return next;
+              });
+            }}
           >
-            {contextOpen ? '收起背景' : contextNote.trim() ? '已补背景 ✎' : '+ 补一句背景'}
+            {composerMode === 'madlibs' ? '自由编辑整句' : '填空引导模式'}
           </button>
         </div>
 
@@ -403,49 +547,125 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
               className="lc4-context-input"
               value={contextNote}
               onChange={(e) => onContextNoteChange(e.target.value)}
-              placeholder="可选：粘贴一句话简介或公开链接…"
+              placeholder="可选：补充你的当前阶段、一句话简介或公开链接…"
               onFocus={() => setComposerFocused(true)}
               onBlur={() => setComposerFocused(false)}
             />
-            <span className="lc4-context-hint">不填就只按你下面说的话去聊，绝不替你编数字</span>
+            <span className="lc4-context-hint">分身将结合你的真实背景做四维度判断，绝不编造数字</span>
           </div>
         )}
 
-        <textarea
-          ref={textareaRef}
-          className="lc4-composer-textarea"
-          value={inputValue}
-          onChange={(e) => onInputChange(e.target.value)}
-          onFocus={() => setComposerFocused(true)}
-          onBlur={() => setComposerFocused(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              if (canSend) onSubmit();
-            }
-          }}
-          placeholder="说说你想见谁、想聊什么事，以及绝不想见的人…"
-          rows={2}
-        />
+        {composerMode === 'madlibs' ? (
+          <div className="lc4-madlibs-area" aria-label="填空引导寻人句">
+            <p className="lc4-madlibs-sentence">
+              {BLANK_CONFIG.map((cfg) => {
+                const isOpen = openBlankKey === cfg.key;
+                const val = blanks[cfg.key];
+                return (
+                  <React.Fragment key={cfg.key}>
+                    <span className="lc4-ml-text">{cfg.prefix}</span>
+                    <span className="lc4-ml-anchor">
+                      <button
+                        type="button"
+                        className={`lc4-ml-pill ${isOpen ? 'is-open' : ''} ${cfg.key === 'exclude' ? 'is-exclude' : ''}`}
+                        aria-expanded={isOpen}
+                        onClick={() => {
+                          setCustomBlankDraft(val);
+                          setOpenBlankKey((cur) => (cur === cfg.key ? null : cfg.key));
+                        }}
+                      >
+                        <span>{val}</span>
+                        <span className="lc4-ml-caret" aria-hidden="true">▾</span>
+                      </button>
+
+                      {isOpen && (
+                        <div className="lc4-ml-popover" role="dialog" aria-label={`选择${cfg.label}`}>
+                          <div className="lc4-ml-pop-title">{cfg.label} · 点选或自定义</div>
+                          <div className="lc4-ml-chips">
+                            {cfg.suggestions.map((sug) => (
+                              <button
+                                key={sug}
+                                type="button"
+                                className={`lc4-ml-chip ${sug === val ? 'is-selected' : ''}`}
+                                onClick={() => applyBlankValue(cfg.key, sug)}
+                              >
+                                {sug}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="lc4-ml-custom-row">
+                            <input
+                              ref={customBlankInputRef}
+                              type="text"
+                              className="lc4-ml-custom-input"
+                              value={customBlankDraft}
+                              placeholder={cfg.placeholder}
+                              onChange={(e) => setCustomBlankDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  applyBlankValue(cfg.key, customBlankDraft);
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="lc4-ml-custom-ok"
+                              onClick={() => applyBlankValue(cfg.key, customBlankDraft)}
+                            >
+                              填入
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </span>
+                  </React.Fragment>
+                );
+              })}
+            </p>
+          </div>
+        ) : (
+          <textarea
+            ref={textareaRef}
+            className="lc4-composer-textarea"
+            value={inputValue}
+            onChange={(e) => onInputChange(e.target.value)}
+            onFocus={() => setComposerFocused(true)}
+            onBlur={() => setComposerFocused(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (canSend) onSubmit();
+              }
+            }}
+            placeholder="说说你想见谁、想聊什么事，以及绝不想见的人…"
+            rows={2}
+          />
+        )}
 
         <div className="lc4-composer-actions">
-          <button
-            type="button"
-            className={`lc4-mic-btn ${isListening ? 'is-listening' : ''}`}
-            onClick={onToggleVoice}
-            aria-label={isListening ? '停止语音输入' : '语音输入'}
-            title={isListening ? '点击结束语音' : '语音输入'}
-          >
-            <IconMic size={16} />
-          </button>
-          <button
-            type="button"
-            className={`lc4-cta-obsidian lc4-hero-send ${canSend ? '' : 'is-empty'}`}
-            disabled={!canSend}
-            onClick={onSubmit}
-          >
-            <span>{busy ? '正在听懂…' : '让分身先去聊 ↑'}</span>
-          </button>
+          <span className="lc4-composer-micro-hint lc4-desktop-only">
+            {composerMode === 'madlibs' ? '点带下划线词组即可换条件' : '支持回车直接出发'}
+          </span>
+          <div className="lc4-composer-btn-group">
+            <button
+              type="button"
+              className={`lc4-mic-btn ${isListening ? 'is-listening' : ''}`}
+              onClick={onToggleVoice}
+              aria-label={isListening ? '停止语音输入' : '语音输入'}
+              title={isListening ? '点击结束语音' : '语音输入'}
+            >
+              <IconMic size={16} />
+            </button>
+            <button
+              type="button"
+              className={`lc4-cta-obsidian lc4-hero-send ${canSend ? '' : 'is-empty'}`}
+              disabled={!canSend}
+              onClick={onSubmit}
+            >
+              <span>{busy ? '正在出发…' : '让分身先去聊 ↑'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -455,7 +675,7 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
           <button
             key={s.id}
             type="button"
-            className="lc4-starter-pill"
+            className={`lc4-starter-pill ${blanks.target === s.blanks.target ? 'is-active' : ''}`}
             onClick={() => applyStarter(s)}
           >
             {s.label}
@@ -669,15 +889,34 @@ export const IntentReviewCard: React.FC<IntentReviewCardProps> = ({
 
 interface CollapsedIntentBarProps {
   summary: string;
+  who?: string;
+  exclude?: string;
   onEdit: () => void;
 }
 
-export const CollapsedIntentBar: React.FC<CollapsedIntentBarProps> = ({ summary, onEdit }) => (
+export const CollapsedIntentBar: React.FC<CollapsedIntentBarProps> = ({ summary, who, exclude, onEdit }) => (
   <div className="lc4-collapsed-intent" role="region" aria-label="你的需求摘要">
-    <span className="lc4-collapsed-kicker">你的需求</span>
-    <span className="lc4-collapsed-summary">{summary}</span>
+    <span className="lc4-collapsed-kicker">意图卡</span>
+    <div className="lc4-collapsed-chips">
+      {who ? (
+        <>
+          <span className="lc4-ci-item is-who">
+            <em>想找</em>
+            {who}
+          </span>
+          {exclude && (
+            <span className="lc4-ci-item is-exclude lc4-desktop-only">
+              <em>×</em>
+              {exclude}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="lc4-collapsed-summary">{summary}</span>
+      )}
+    </div>
     <button type="button" className="lc4-collapsed-btn" onClick={onEdit}>
-      修改
+      点击微调
     </button>
   </div>
 );
@@ -803,26 +1042,26 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
     setHeroStraight(false);
     setCounts({ total: 0, dropped: 0, kept: stats.total });
 
-    const speed = replayMode ? 0.55 : 1;
-    const tBeat2 = window.setTimeout(() => setBeat(2), Math.round(600 * speed));
+    const speed = replayMode ? 0.6 : 0.72;
+    const tBeat2 = window.setTimeout(() => setBeat(2), Math.round(520 * speed));
     const tBeat3 = window.setTimeout(() => {
       setBeat(3);
       setHeroStraight(true);
-    }, Math.round(2000 * speed));
+    }, Math.round(1900 * speed));
 
     const startTime = performance.now();
     let rafId = 0;
 
     const tick = (now: number) => {
       const elapsed = (now - startTime) / speed;
-      if (elapsed <= 580) {
-        const p = Math.min(1, elapsed / 560);
+      if (elapsed <= 520) {
+        const p = Math.min(1, elapsed / 500);
         const eased = 1 - Math.pow(2, -10 * p);
         const totalVal = Math.round(stats.total * eased);
         const dropVal = Math.round(Math.min(12, stats.eliminated) * eased);
         setCounts({ total: totalVal, dropped: dropVal, kept: Math.max(stats.kept, totalVal - dropVal) });
-      } else if (elapsed <= 2000) {
-        const p = Math.min(1, (elapsed - 580) / 1400);
+      } else if (elapsed <= 1900) {
+        const p = Math.min(1, (elapsed - 520) / 1380);
         const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
         const baseDrop = Math.min(12, stats.eliminated);
         const dropVal = Math.round(baseDrop + (stats.eliminated - baseDrop) * eased);
@@ -831,7 +1070,7 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
         setCounts({ total: stats.total, dropped: stats.eliminated, kept: stats.kept });
       }
 
-      if (elapsed < 2200) {
+      if (elapsed < 2100) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -842,7 +1081,7 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
         completedRef.current = true;
         onComplete();
       }
-    }, Math.round(3250 * speed));
+    }, 2200);
 
     return () => {
       window.clearTimeout(tBeat2);
@@ -853,7 +1092,7 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playKey, replayMode, stats.total, stats.eliminated, stats.kept, reducedMotion]);
 
-  const speed = replayMode ? 0.55 : 1;
+  const speed = replayMode ? 0.6 : 0.72;
   const chipTiming = [
     { delay: 0.68, dur: 0.72 },
     { delay: 0.82, dur: 0.72 },

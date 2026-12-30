@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   downloadMeetingIcs,
+  formatReadableDateTime,
+  type FourDimensionJudgment,
   type MomentCardData,
   type MutualCcIntro,
   type PrivateIfThenTip,
@@ -82,22 +84,10 @@ const IconClock: React.FC<{ size?: number }> = ({ size = 13 }) => (
   </svg>
 );
 
-const IconPaperclip: React.FC<{ size?: number }> = ({ size = 12 }) => (
+const IconMail: React.FC<{ size?: number }> = ({ size = 13 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M11.6 7.5 7.2 11.9a2.6 2.6 0 0 1-3.7-3.7l5-5a1.8 1.8 0 0 1 2.5 2.5l-4.9 4.9a.9.9 0 0 1-1.3-1.3l4.3-4.3"
-      stroke="currentColor"
-      strokeWidth="1.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-const IconCopy: React.FC<{ size?: number }> = ({ size = 13 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="5.4" y="5.4" width="8" height="8" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M10.4 5.4V3.8A1.4 1.4 0 0 0 9 2.4H3.8a1.4 1.4 0 0 0-1.4 1.4V9a1.4 1.4 0 0 0 1.4 1.4h1.6" stroke="currentColor" strokeWidth="1.3" />
+    <rect x="2" y="3.5" width="12" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
+    <path d="m2.5 4.3 5.5 4.2 5.5-4.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -254,6 +244,8 @@ interface TwinLoungeTheaterProps {
   moment: MomentCardData;
   playKey: number;
   jumpToRound?: number | null;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onFinished: () => void;
   onScrollToDecision?: () => void;
 }
@@ -263,8 +255,9 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   moment,
   playKey,
   jumpToRound,
+  collapsed = false,
+  onToggleCollapse,
   onFinished,
-  onScrollToDecision,
 }) => {
   const steps = useMemo(() => buildSalonSteps(moment), [moment]);
   const reducedMotion = useMemo(() => {
@@ -278,6 +271,17 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   const [localReplay, setLocalReplay] = useState(0);
   const finishedCalledRef = useRef(false);
   const stepRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const streamRef = useRef<HTMLDivElement | null>(null);
+
+  // Auto-scroll inner courtyard smoothly to newest message while playing
+  useEffect(() => {
+    if (!collapsed && streamRef.current) {
+      streamRef.current.scrollTo({
+        top: streamRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
+  }, [visibleCount, typingStep, collapsed]);
 
   // Trigger non-uniform real-feeling playback
   useEffect(() => {
@@ -381,6 +385,9 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   };
 
   const handleReplay = () => {
+    if (collapsed && onToggleCollapse) {
+      onToggleCollapse();
+    }
     setLocalReplay((v) => v + 1);
   };
 
@@ -409,8 +416,34 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   // Track which round headers have been rendered
   const renderedRounds = new Set<number>();
 
+  // Gracefully collapsed single-line emerald summary bar once 4 rounds finish (zero-scroll!)
+  if (allDone && collapsed) {
+    return (
+      <section className="lc4-salon-collapsed-bar" aria-label="双分身 4 轮深聊结论">
+        <div className="lc4-scb-left">
+          <span className="lc4-conclusion-check is-sm">
+            <IconCheck size={11} />
+          </span>
+          <strong>双分身已聊透 4 轮</strong>
+          <span className="lc4-scb-meta">守住底线 1 次 · {anonLabel}</span>
+        </div>
+        <div className="lc4-scb-actions">
+          {onToggleCollapse && (
+            <button type="button" className="lc4-cf-btn is-accent" onClick={onToggleCollapse}>
+              展开看全部 4 轮对话 <IconChevronDown rotated={false} />
+            </button>
+          )}
+          <button type="button" className="lc4-cf-btn" onClick={handleReplay}>
+            <IconReplay size={12} />
+            <span>重播</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="lc4-salon-shell" aria-label="双分身 4 轮虚拟会客厅">
+    <section className={`lc4-salon-shell ${allDone ? 'is-expanded-after-done' : ''}`} aria-label="双分身 4 轮虚拟会客厅">
       <div className="lc4-salon-court">
         {/* Dual-Avatar Facing Header */}
         <header className="lc4-salon-header">
@@ -520,8 +553,8 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
           </div>
         </div>
 
-        {/* Live Dialogue Stream */}
-        <div className="lc4-salon-stream" aria-live="polite">
+        {/* Live Dialogue Stream (bounded 310px inner courtyard with smooth auto-scroll) */}
+        <div ref={streamRef} className="lc4-salon-stream is-bounded" aria-live="polite">
           {steps.slice(0, visibleCount).map((step) => {
             const showRoundDivider = !renderedRounds.has(step.round);
             if (showRoundDivider) renderedRounds.add(step.round);
@@ -615,18 +648,20 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
           <div className="lc4-salon-foot-whisper">它说的每一句你都能看见，也可以随时叫停。</div>
         )}
 
-        {/* Round 4 Emerald Conclusion Bar (never auto-closes!) */}
+        {/* Round 4 Emerald Conclusion Bar (never auto-loses transcript!) */}
         {allDone && (
           <footer className="lc4-salon-conclusion">
             <div className="lc4-conclusion-left">
               <span className="lc4-conclusion-check">
                 <IconCheck size={12} />
               </span>
-              <strong>4 轮已聊透 · 值得花 20 分钟见真人</strong>
+              <strong>双分身已聊透 4 轮 · 守住底线 1 次</strong>
             </div>
-            <button type="button" className="lc4-conclusion-link" onClick={onScrollToDecision}>
-              下面已为你整理会前要点 ↓
-            </button>
+            {onToggleCollapse && (
+              <button type="button" className="lc4-conclusion-link" onClick={onToggleCollapse}>
+                收起看决策卡 ↑
+              </button>
+            )}
           </footer>
         )}
       </div>
@@ -644,6 +679,8 @@ interface DecisionMomentCardProps {
   moment: MomentCardData;
   reception: ReceptionData | null;
   waitingMode: boolean;
+  outreachPhase?: 0 | 1 | 2 | 3;
+  maskedPhone?: string;
   selectedSlotId: string;
   onSelectSlot: (slotId: string) => void;
   onWantMeet: (slot: ProposedSlot) => void;
@@ -656,166 +693,131 @@ interface DecisionMomentCardProps {
 
 export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
   moment,
-  reception,
   waitingMode,
+  outreachPhase = 0,
+  maskedPhone,
   selectedSlotId,
   onSelectSlot,
   onWantMeet,
   onPassAndNext,
   onEditIntent,
-  onReplayLounge,
   busy = false,
   cardRef,
 }) => {
-  const [tzKey, setTzKey] = useState<TimezoneKey>('PT');
+  const [tzKey, setTzKey] = useState<TimezoneKey>('CST');
   const [tzMenuOpen, setTzMenuOpen] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [passOpen, setPassOpen] = useState(false);
-  const [openerTab, setOpenerTab] = useState<'wechat' | 'whatsapp' | 'linkedin'>('wechat');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const selectedSlot = moment.proposedSlots.find((s) => s.id === selectedSlotId) || moment.proposedSlots[0];
-  const slotDisplay = selectedSlot ? formatSlotWithTz(selectedSlot, tzKey) : { full: '本周预留时段', short: '推荐时段' };
-
-  const copyText = (id: string, text: string) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
-  };
+  const slotDisplay = selectedSlot ? formatSlotWithTz(selectedSlot, tzKey) : { full: '推荐 20 分钟时段', short: '推荐时段' };
 
   const anonLabel = moment.anonymousRoleLabel || `${moment.peer.title} · 匿名`;
-  const conclusions = moment.hardConclusions || [
-    { label: '赛道真同路', detail: moment.commercialOverlap },
-    { label: '决策无转手', detail: moment.openingBrief },
-    { label: '边界已守住', detail: '已提前挡下底价与条款试探，见面直接聊真问题' },
+  const fourDimensions: FourDimensionJudgment = moment.fourDimensions || [
+    {
+      index: '01',
+      title: '需求双向契合',
+      verdict: '双向对路',
+      detail: moment.commercialOverlap,
+      tone: 'cobalt',
+    },
+    {
+      index: '02',
+      title: '决策权与真实路径',
+      verdict: '本人拍板',
+      detail: moment.openingBrief,
+      tone: 'emerald',
+    },
+    {
+      index: '03',
+      title: '活跃窗口与推进节奏',
+      verdict: '窗口正开',
+      detail: moment.recentPublicFact || '近期活跃稳定，反馈周期可控。',
+      tone: 'ink',
+    },
+    {
+      index: '04',
+      title: '风险排雷与底线核验',
+      verdict: '底线已守',
+      detail: moment.shieldExplanation || '敏感估值与条款已提前拦截，留给真人当面确认。',
+      tone: 'amber',
+    },
   ];
-  const prepTopics = moment.prepTopics || [
-    { index: '01' as const, title: moment.preMeetingBlockers[0] || '核对核心进展与卡点', materialHint: '1 页摘要即可，无需长 PPT' },
-    { index: '02' as const, title: moment.preMeetingBlockers[1] || '对齐未来 6 个月预期', materialHint: '1 页时间节点概览' },
-  ];
-  const openerDrafts = moment.openerDrafts || {
-    wechat: '刚让我的分身提前聊过一轮，感觉我们在这个方向上挺对路。如果你方便，想约个 20 分钟轻聊。',
-    whatsapp: 'Hi, our AI twins ran a quick 4-round alignment. Open to a focused 20-min chat this week?',
-    linkedin: '双方分身提前核对完硬条件，若近期有 20 分钟，点开卡片即可选择时段，不方便随时忽略。',
-  };
+
+  const notifyTargetLabel = maskedPhone ? maskedPhone : '站内消息与语音提醒';
 
   return (
-    <div className="lc4-decision-wrap" ref={cardRef}>
-      <h2 className="lc4-decision-question">这一刻，愿不愿意见他？</h2>
-
+    <div className="lc4-decision-wrap is-compact-fit" ref={cardRef}>
       <section className={`lc4-decision-card ${waitingMode ? 'is-waiting' : ''}`} aria-label="见面决策卡">
-        {/* ① Identity & Recent Public Fact */}
-        <div className="lc4-dec-block lc4-dec-identity">
-          <div className="lc4-anon-squircle" aria-hidden="true">
+        {/* ① Recommended Peer Compact Header */}
+        <div className="lc4-dec-block is-header-compact lc4-dec-identity">
+          <div className="lc4-anon-squircle is-sm" aria-hidden="true">
             <span className="lc4-anon-glyph" />
             <span className="lc4-anon-lock-corner">
-              <IconLock size={10} />
+              <IconLock size={9} />
             </span>
           </div>
           <div className="lc4-dec-id-body">
             <div className="lc4-dec-id-top">
               <strong>{anonLabel}</strong>
-              <span className="lc4-dec-reveal-pill">双方点头后揭晓姓名</span>
+              <span className="lc4-dec-reveal-pill">双方点头后揭晓姓名与联系</span>
             </div>
-            <div className="lc4-dec-region">{moment.regionAndStage || moment.peer.city || '可直接上会拍板'}</div>
-            <p className="lc4-dec-fact">
-              {moment.recentPublicFact ? (
-                <>
-                  <span>近 60 天动态：</span>
-                  {moment.recentPublicFact}
-                </>
-              ) : (
-                '暂无近 60 天公开动态'
+            <div className="lc4-dec-region">
+              {moment.regionAndStage || moment.peer.city || '可直接上会拍板'}
+              {moment.recentPublicFact && (
+                <span className="lc4-dec-fact-inline"> · {moment.recentPublicFact.slice(0, 38)}{moment.recentPublicFact.length > 38 ? '…' : ''}</span>
               )}
-            </p>
-          </div>
-        </div>
-
-        {/* ② Path Trace & 3 Hard Conclusions */}
-        <div className="lc4-dec-block">
-          <div className="lc4-dec-kicker">怎么找到他 &amp; 分身聊出的 3 条硬结论</div>
-          <p className="lc4-dec-trace">{moment.pathTrace}</p>
-          <ul className="lc4-conclusions-list">
-            {conclusions.map((item) => (
-              <li key={item.label}>
-                <span className="lc4-conc-label">{item.label}</span>
-                <span className="lc4-conc-detail">{item.detail}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* ③ 2 Prep Topics (side-by-side hairline split) */}
-        <div className="lc4-dec-block">
-          <div className="lc4-dec-kicker">见面提前备好的 2 件事</div>
-          <div className="lc4-prep-grid">
-            {prepTopics.map((topic) => (
-              <div key={topic.index} className="lc4-prep-col">
-                <div className="lc4-prep-title">
-                  <span className="lc4-mono-idx">{topic.index}</span>
-                  <strong>{topic.title}</strong>
-                </div>
-                <p className="lc4-prep-hint">
-                  <IconPaperclip size={12} />
-                  <span>{topic.materialHint}</span>
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* ④ Expand / Replay 4-Round Transcript */}
-        <div className="lc4-dec-block is-compact">
-          <div className="lc4-transcript-row">
-            <button
-              type="button"
-              className="lc4-transcript-toggle"
-              onClick={() => setTranscriptOpen((v) => !v)}
-            >
-              <span>回看完整 4 轮对话 · 含 1 次底线守住记录</span>
-              <IconChevronDown rotated={transcriptOpen} />
-            </button>
-            <button type="button" className="lc4-replay-text-btn" onClick={onReplayLounge}>
-              <IconReplay size={12} />
-              <span>重播</span>
-            </button>
-          </div>
-          {transcriptOpen && (
-            <div className="lc4-mini-transcript">
-              {moment.loungeRounds.map((r) => (
-                <div key={r.round} className="lc4-mt-round">
-                  <div className="lc4-mt-tag">0{r.round} {r.stageTitle}</div>
-                  <p><b>你的分身：</b>{r.myTwinLine}</p>
-                  <p><b>对方分身：</b>{r.peerTwinLine}</p>
-                  {r.boundaryIntercept && (
-                    <div className="lc4-mt-shield">
-                      <IconShieldCheck size={12} /> {r.boundaryIntercept}
-                    </div>
-                  )}
-                </div>
-              ))}
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Footer Dock: Morphs cleanly in-place between Ready and Waiting Peer */}
-        {!waitingMode ? (
-          <footer className="lc4-dec-dock">
-            <p className="lc4-dock-reassurance">
-              <IconLock size={13} />
-              <span>点「愿意见」不会立刻公开你的手机、微信或邮箱；只有你们两个人都点头，才正式交换联系并把分身退到幕后。</span>
-            </p>
+        {/* ② Four-Dimension Deep Judgment 2×2 Crisp Grid */}
+        <div className="lc4-dec-block is-grid-compact">
+          <div className="lc4-dec-kicker-row">
+            <span className="lc4-dec-kicker">四维度深度判断</span>
+            <span className="lc4-dec-kicker-sub">基于你的个人背景与 4 轮实聊核验</span>
+          </div>
+          <div className="lc4-4d-grid">
+            {fourDimensions.map((dim) => (
+              <article key={dim.index} className={`lc4-4d-tile is-${dim.tone}`}>
+                <div className="lc4-4d-head">
+                  <span className="lc4-4d-title">
+                    <em>{dim.index}</em>
+                    <strong>{dim.title}</strong>
+                  </span>
+                  <span className={`lc4-4d-verdict is-${dim.tone}`}>{dim.verdict}</span>
+                </div>
+                <p className="lc4-4d-detail">{dim.detail}</p>
+              </article>
+            ))}
+          </div>
+        </div>
 
-            <div className="lc4-slot-header">
-              <span>选一个 20 分钟时段</span>
+        {/* ③ Pinned Minimal Action Dock OR Live Automated Outreach Card */}
+        {!waitingMode ? (
+          <footer className="lc4-dec-dock is-compact-dock">
+            <div className="lc4-slot-inline-row">
+              <div className="lc4-slot-pills-compact">
+                {moment.proposedSlots.map((slot) => {
+                  const formatted = formatSlotWithTz(slot, tzKey);
+                  const selected = slot.id === selectedSlotId;
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      className={`lc4-slot-pill is-sm ${selected ? 'is-selected' : ''}`}
+                      onClick={() => onSelectSlot(slot.id)}
+                    >
+                      {formatted.full}
+                    </button>
+                  );
+                })}
+              </div>
               <div className="lc4-tz-wrap">
                 <button type="button" className="lc4-tz-btn" onClick={() => setTzMenuOpen((v) => !v)}>
                   {TZ_OPTIONS.find((t) => t.key === tzKey)?.label} ▾
                 </button>
                 {tzMenuOpen && (
-                  <div className="lc4-tz-menu">
+                  <div className="lc4-tz-menu is-up">
                     {TZ_OPTIONS.map((opt) => (
                       <button
                         key={opt.key}
@@ -834,43 +836,30 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
               </div>
             </div>
 
-            <div className="lc4-slot-row">
-              {moment.proposedSlots.map((slot) => {
-                const formatted = formatSlotWithTz(slot, tzKey);
-                const selected = slot.id === selectedSlotId;
-                return (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    className={`lc4-slot-pill ${selected ? 'is-selected' : ''}`}
-                    onClick={() => onSelectSlot(slot.id)}
-                  >
-                    {formatted.full}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="lc4-dec-actions">
+            <div className="lc4-dec-actions is-compact-actions">
               <button
                 type="button"
-                className="lc4-cta-obsidian lc4-dock-primary"
+                className="lc4-cta-obsidian lc4-dock-primary is-sm-cta"
                 disabled={busy}
                 onClick={() => selectedSlot && onWantMeet(selectedSlot)}
               >
-                {busy ? '正在准备邀请…' : `愿意见 · 约 ${slotDisplay.short}`}
+                {busy ? '分身正在自动发信…' : `一键约见（${slotDisplay.short}）`}
               </button>
               <button
                 type="button"
-                className="lc4-btn-secondary"
+                className="lc4-btn-secondary is-sm-sec"
                 disabled={busy}
                 onClick={() => setPassOpen((v) => !v)}
               >
-                先不见，换一位
+                换一位
               </button>
               <button type="button" className="lc4-text-ghost" onClick={onEditIntent}>
-                改一下要求
+                改方向
               </button>
+              <span className="lc4-dock-lock-whisper lc4-desktop-only">
+                <IconLock size={11} />
+                双方点头前不露出手机与邮箱
+              </span>
             </div>
 
             {passOpen && (
@@ -893,77 +882,40 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
             )}
           </footer>
         ) : (
-          /* Waiting Peer State — ZERO demo buttons inside main card! */
-          <footer className="lc4-dec-dock lc4-waiting-dock" aria-live="polite">
+          /* Automated Direct Outreach Live Status Card (ZERO copy-paste burden!) */
+          <footer className="lc4-dec-dock lc4-outreach-dock" aria-live="polite">
             <div className="lc4-waiting-head">
               <div className="lc4-waiting-title">
                 <span className="lc4-wait-emerald-dot" aria-hidden="true" />
-                <strong>已为你发出邀请 · 等待对方点头</strong>
+                <strong>{outreachPhase >= 3 ? '对方已确认接受邀约 · 正在来电通知你' : '分身已自动外联，无需你手动转发'}</strong>
               </div>
-              <span className="lc4-waiting-slot">已保留 {slotDisplay.full}</span>
+              <span className="lc4-waiting-slot">预留 {slotDisplay.full}</span>
             </div>
 
-            <div className="lc4-waiting-mail-row">
-              <span>{reception?.emailStatusLabel || '纯净文字邮件已备好（无推广水印 · 仅对方可见）'}</span>
-              {reception?.guestUrl && (
-                <button
-                  type="button"
-                  className="lc4-copy-inline-btn"
-                  onClick={() => copyText('link', reception.guestUrl)}
-                >
-                  {copiedId === 'link' ? (
-                    <>
-                      <IconCheck size={12} /> 已复制链接
-                    </>
-                  ) : (
-                    <>
-                      <IconCopy size={12} /> 复制邀请链接
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-
-            <div className="lc4-opener-bar">
-              <span className="lc4-opener-label">也可以顺手用你习惯的软件打个招呼：</span>
-              <div className="lc4-opener-tabs">
-                {(
-                  [
-                    { key: 'wechat', label: '微信' },
-                    { key: 'whatsapp', label: 'WhatsApp' },
-                    { key: 'linkedin', label: 'LinkedIn' },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    className={`lc4-opener-tab ${openerTab === t.key ? 'is-active' : ''}`}
-                    onClick={() => setOpenerTab(t.key)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="lc4-opener-box">
-              <p>「{openerDrafts[openerTab]}」</p>
-              <button
-                type="button"
-                className="lc4-copy-inline-btn"
-                onClick={() => copyText(`op_${openerTab}`, openerDrafts[openerTab])}
-              >
-                {copiedId === `op_${openerTab}` ? (
-                  <>
-                    <IconCheck size={12} /> 已复制
-                  </>
-                ) : (
-                  <>
-                    <IconCopy size={12} /> 复制这句
-                  </>
-                )}
-              </button>
-            </div>
+            <ul className="lc4-outreach-steps">
+              <li className={outreachPhase >= 1 ? 'is-done' : 'is-active'}>
+                <span className="lc4-os-icon">
+                  {outreachPhase >= 1 ? <IconCheck size={11} /> : <i className="lc4-os-pulse" />}
+                </span>
+                <span>已整理你的核心背景与会前 2 个对齐要点</span>
+              </li>
+              <li className={outreachPhase >= 2 ? 'is-done' : outreachPhase === 1 ? 'is-active' : 'is-pending'}>
+                <span className="lc4-os-icon">
+                  {outreachPhase >= 2 ? <IconCheck size={11} /> : outreachPhase === 1 ? <i className="lc4-os-pulse" /> : <i className="lc4-os-dot" />}
+                </span>
+                <span>已通过独立域邮件 + 公开渠道直接向对方发出邀约</span>
+              </li>
+              <li className={outreachPhase >= 3 ? 'is-done' : outreachPhase === 2 ? 'is-active' : 'is-pending'}>
+                <span className="lc4-os-icon">
+                  {outreachPhase >= 3 ? <IconCheck size={11} /> : outreachPhase === 2 ? <i className="lc4-os-pulse" /> : <i className="lc4-os-dot" />}
+                </span>
+                <span>
+                  {outreachPhase >= 3
+                    ? `对方已点头锁定 ${slotDisplay.short}，分身正在发起语音来电与消息通知`
+                    : `正在等待对方确认时间，一旦点头将立刻向 ${notifyTargetLabel} 发起语音来电与消息通知`}
+                </span>
+              </li>
+            </ul>
           </footer>
         )}
       </section>
@@ -1068,6 +1020,7 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
   const [newThen, setNewThen] = useState('');
   const [editingWhat, setEditingWhat] = useState(false);
   const [dateInputOpen, setDateInputOpen] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   const promiseRef = useRef<HTMLDivElement | null>(null);
   const resonanceRef = useRef<HTMLDivElement | null>(null);
@@ -1187,6 +1140,42 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
           「{ccIntro.neutralOpening}」
         </p>
 
+        {/* Confirmed Time & Unlocked Direct Contact Strip */}
+        <div className="lc4-confirmed-dossier">
+          <div className="lc4-cd-item">
+            <span className="lc4-cd-label">已确认见面时间</span>
+            <strong className="lc4-cd-value is-emerald">
+              {formatReadableDateTime(ccIntro.slot.iso)}（{ccIntro.slot.durationMin || 20} 分钟）
+            </strong>
+          </div>
+          <div className="lc4-cd-item">
+            <span className="lc4-cd-label">已解锁对方身份与直连方式</span>
+            <div className="lc4-cd-peer">
+              <strong>{moment.peer.name} · {moment.peer.title}</strong>
+              <span>{moment.peer.org}{moment.peer.city ? ` · ${moment.peer.city}` : ''}</span>
+            </div>
+            {ccIntro.peerEmail && (
+              <div className="lc4-cd-contact-row">
+                <span className="lc4-cd-email">
+                  <IconMail size={12} />
+                  {ccIntro.peerEmail}
+                </span>
+                <button
+                  type="button"
+                  className="lc4-copy-mini-link"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(ccIntro.peerEmail || '').catch(() => {});
+                    setCopiedEmail(true);
+                    window.setTimeout(() => setCopiedEmail(false), 1800);
+                  }}
+                >
+                  {copiedEmail ? '已复制' : '复制邮箱'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Calendar Export + Native Privacy Hint */}
         <div className="lc4-host-meta-row">
           <button
@@ -1197,7 +1186,7 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
             <IconCalendar size={14} />
             <span>加进我的日历 (.ics)</span>
           </button>
-          <span className="lc4-host-slot">{ccIntro.slot.label}</span>
+          <span className="lc4-host-slot">{ccIntro.peerContactChannel || '双向已锁定 · 日历与直连信息已同步'}</span>
         </div>
         <div className="lc4-native-privacy-hint">
           <IconMicOff size={13} />
