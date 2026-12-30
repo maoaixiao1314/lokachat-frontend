@@ -23,11 +23,59 @@ import { scoreStandalonePeople } from '../api/standalonePeople';
 export type DecisionValue = 'want' | 'pass' | 'pivot';
 export type DeliveryMode = 'email' | 'human_forward' | 'web_link';
 
+export interface FunnelBreakdownItem {
+  label: string;
+  count: number;
+}
+
+export interface FunnelStats {
+  total: number;
+  eliminated: number;
+  kept: number;
+  breakdown: FunnelBreakdownItem[];
+}
+
+export interface EliminatedSample {
+  id: string;
+  channel: string;
+  reason: string;
+  roleHint: string;
+}
+
+export interface IntentQuickRefinement {
+  label: string;
+  targetRow: 'who' | 'why' | 'exclude' | 'boundary';
+  appliedText: string;
+}
+
+export interface HardConclusionItem {
+  label: string;
+  detail: string;
+}
+
+export interface PrepTopicItem {
+  index: '01' | '02';
+  title: string;
+  materialHint: string;
+}
+
+export interface PrivateIfThenTip {
+  id: string;
+  ifTrigger: string;
+  thenAction: string;
+  source: 'twin' | 'user';
+}
+
 export interface LivingIntentSignal {
   who: string;
+  why?: string;
+  exclude?: string;
   boundary: string;
   statusLine: string;
   quickRefinements: [string, string];
+  structuredRefinements?: [IntentQuickRefinement, IntentQuickRefinement];
+  compactSummary?: string;
+  basisNote?: string;
 }
 
 export interface TwinLoungeRound {
@@ -36,6 +84,9 @@ export interface TwinLoungeRound {
   myTwinLine: string;
   peerTwinLine: string;
   boundaryIntercept?: string;
+  myTypingMs?: number;
+  peerTypingMs?: number;
+  firstSpeaker?: 'my_twin' | 'peer_twin';
 }
 
 export interface PeerPublicCard {
@@ -62,10 +113,22 @@ export interface MomentCardData {
   categoryLabel: string;
   openingBrief: string;
   opaquePeerId: string;
+  anonymousRoleLabel?: string;
+  regionAndStage?: string;
+  recentPublicFact?: string | null;
   peer: PeerPublicCard;
   pathTrace: string;
   commercialOverlap: string;
   preMeetingBlockers: string[];
+  hardConclusions?: [HardConclusionItem, HardConclusionItem, HardConclusionItem];
+  prepTopics?: [PrepTopicItem, PrepTopicItem];
+  funnelStats?: FunnelStats;
+  eliminatedSamples?: EliminatedSample[];
+  peerConcerns?: string[];
+  neutralConsensus?: [string, string];
+  privateIfThenTip?: PrivateIfThenTip;
+  shieldHeadline?: string;
+  shieldExplanation?: string;
   loungeRounds: TwinLoungeRound[];
   proposedSlots: ProposedSlot[];
   version: number;
@@ -74,6 +137,11 @@ export interface MomentCardData {
   commitmentId?: string;
   defaultPromiseText?: string;
   defaultPromiseDue?: string;
+  openerDrafts?: {
+    wechat: string;
+    whatsapp: string;
+    linkedin: string;
+  };
 }
 
 export interface DelegateMissionResult {
@@ -107,11 +175,14 @@ export interface GuestBriefData {
     title: string;
     org: string;
     summary: string;
+    whyYou?: string;
+    personalNote?: string;
   };
   categoryLabel: string;
   pathTrace: string;
   commercialOverlap: string;
   preMeetingBlockers: string[];
+  prepTopics?: [PrepTopicItem, PrepTopicItem];
   proposedSlots: ProposedSlot[];
   remainingTurns: number;
   circuitBroken: boolean;
@@ -272,20 +343,20 @@ export const STARTER_SCENARIOS: StarterScenario[] = [
   {
     id: 'fundraising',
     tag: '融资',
-    label: '融资找领投',
-    prompt: '找投过北美具身智能硬件、能领投 $3M–$5M A 轮的基金合伙人，排除 FA 和纯财务跟投',
+    label: '找北美具身智能领投人',
+    prompt: '找投过北美具身智能硬件、单笔 $3M–$5M 能直接上会拍板的领投合伙人，不找 FA 中介和纯小额跟投',
   },
   {
     id: 'cto',
     tag: '合伙人',
-    label: '找 AI 创始 CTO',
+    label: '找 AI Agent 创始 CTO',
     prompt: '找带过 20 人以上多模态推理引擎团队、愿意 0-1 共创的 AI 创始 CTO，接受北京或湾区',
   },
   {
     id: 'acquisition',
-    tag: '现金流项目',
-    label: '现金流项目找买方',
-    prompt: '为年净利 $1.2M 的 B2B 垂直工作流 SaaS 找战略收购方，仅接触有并购决策权的实业方或产业基金',
+    tag: '并购',
+    label: '现金流项目找战略买方',
+    prompt: '为年净利 $1.2M 的垂直工作流 SaaS 找战略买方，仅接触有并购决策权的实业方或产业基金',
   },
 ];
 
@@ -293,15 +364,32 @@ interface ScenarioBlueprint {
   id: 'fundraising' | 'cto' | 'acquisition';
   categoryLabel: string;
   livingIntent: LivingIntentSignal;
+  funnelStats: FunnelStats;
+  eliminatedSamples: EliminatedSample[];
   candidates: Array<{
+    anonymousRoleLabel: string;
+    regionAndStage: string;
+    recentPublicFact: string | null;
     peer: PeerPublicCard;
     openingBrief: string;
     pathTrace: string;
     commercialOverlap: string;
     preMeetingBlockers: string[];
+    hardConclusions: [HardConclusionItem, HardConclusionItem, HardConclusionItem];
+    prepTopics: [PrepTopicItem, PrepTopicItem];
+    peerConcerns: string[];
+    neutralConsensus: [string, string];
+    privateIfThenTip: PrivateIfThenTip;
+    shieldHeadline: string;
+    shieldExplanation: string;
     loungeRounds: TwinLoungeRound[];
     defaultPromiseText: string;
     suggestedGuestQuestions: [string, string];
+    openerDrafts: {
+      wechat: string;
+      whatsapp: string;
+      linkedin: string;
+    };
   }>;
 }
 
@@ -310,61 +398,149 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
     id: 'fundraising',
     categoryLabel: '融资 · A 轮直连',
     livingIntent: {
-      who: '领投 $3M–$5M · 投过北美具身智能硬件的基金合伙人',
-      boundary: '不代报底价估值 · 不代签排他 · 排除 FA 与中介',
-      statusLine: '正在核验 2 条有效引荐路径，由双分身先谈 4 轮…',
-      quickRefinements: ['只看愿意联合领投的', '优先有北美量产供应链资源'],
+      who: '投过北美具身智能、单笔 $3M–$5M 领投额度，能直接上会拍板的合伙人',
+      why: '不止要融钱，更想找能帮硬件跨过北美试产与供应链卡点的产业领投方',
+      exclude: 'FA 中介、纯小额财务跟投、近一年只投纯软件的机构',
+      boundary: '触及估值底价、排他期或具体条款时立刻停住，留给你亲自谈',
+      statusLine: '正在核验有效引荐路径，由双分身先聊 4 轮…',
+      quickRefinements: ['接受联合领投', '仅看近 6 个月出手'],
+      structuredRefinements: [
+        {
+          label: '接受联合领投',
+          targetRow: 'who',
+          appliedText: '投过北美具身智能、单笔 $3M–$5M 可独立或联合领投的合伙人',
+        },
+        {
+          label: '仅看近 6 个月出手',
+          targetRow: 'exclude',
+          appliedText: 'FA 中介、纯小额财务跟投、近 6 个月无硬件出手的机构',
+        },
+      ],
+      compactSummary: '北美具身智能领投 $3M–$5M · 不找 FA/跟投 · 估值底价留给亲谈',
+      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
     },
+    funnelStats: {
+      total: 128,
+      eliminated: 127,
+      kept: 1,
+      breakdown: [
+        { label: '方向不符', count: 49 },
+        { label: '额度不符', count: 34 },
+        { label: '非决策人', count: 26 },
+        { label: '中介/竞品', count: 18 },
+      ],
+    },
+    eliminatedSamples: [
+      { id: 'ef1', channel: 'LinkedIn', roleHint: '早中期财务基金', reason: '仅小额跟投，不领投' },
+      { id: 'ef2', channel: 'X', roleHint: '软件赛道合伙人', reason: '近一年未投硬件' },
+      { id: 'ef3', channel: '行业库', roleHint: '融资财务顾问', reason: 'FA 中介' },
+      { id: 'ef4', channel: '共同人脉', roleHint: '机构投资经理', reason: '非最终决策人' },
+      { id: 'ef5', channel: 'LinkedIn', roleHint: '天使俱乐部', reason: '单笔上限低于 $1M' },
+      { id: 'ef6', channel: '行业库', roleHint: '硬科技基金', reason: '已投同赛道竞品' },
+    ],
     candidates: [
       {
+        anonymousRoleLabel: '北美硬科技基金合伙人 · 匿名',
+        regionAndStage: '旧金山湾区 · 单笔领投 $3M–$5M · 可直接上会拍板',
+        recentPublicFact: '近 60 天内刚领投一家工业视觉团队的北美试产轮，并在公开访谈中提到今年重点看能落地的具身部件。',
         peer: {
-          name: '林致远',
+          name: 'David Chen',
           title: '管理合伙人',
           org: '砺石前沿资本 (Granite Frontier)',
           city: '旧金山 / 上海',
           domain: 'granitefrontier.vc',
         },
-        openingBrief: '替你核实过：他手握 $5M 专项硬件额度，唯一卡点在 Q4 良率实测，值得花 20 分钟直谈。',
-        pathTrace: '经王明二度引荐 · 公开投研与近 60 天两笔机器人供应链出手记录已核实',
-        commercialOverlap: '正在北美与深圳布局具身智能核心执行器，单笔领投 $3M–$5M，可直通 3 家北美汽车 Tier-1 试产线',
+        openingBrief: '手握 $3M–$6M 专项硬件额度，合伙人直聊直上会，值得花 20 分钟直谈。',
+        pathTrace: '检索自公开出手记录与创投网络，128 位候选中静默筛除 127 位后唯一留存',
+        commercialOverlap: '正在北美布局能跨过工业试产线的具身部件团队，不看纯概念演示',
         preMeetingBlockers: [
-          '重点核验毛利与量产底线：建议初谈直接带上 Q4 良率实测表与 BOM 拆解',
-          '决策节奏偏快：希望 30 天内进入尽调，倾向独立领投，需先对齐老股东跟投额度',
+          '北美试产卡点与需要哪类资源：建议备 1 页脱敏版近 3 个月良率实测表',
+          '未来 6 个月最关键里程碑：建议备 1 页成本拆解与北美试产排期概览',
         ],
+        hardConclusions: [
+          { label: '赛道真同路', detail: '近 12 个月仍在投硬科技试产，不看纯软件或概念演示' },
+          { label: '决策无转手', detail: '合伙人直聊直上会，不经中介顾问，承诺 3 周内给明确反馈' },
+          { label: '边界已守住', detail: '已提前替你挡下估值与排他试探，见面可直接谈关键业务问题' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '北美试产卡点与需要哪类资源',
+            materialHint: '建议材料：脱敏版近 3 个月良率实测表（1 页即可，无需长 BP）',
+          },
+          {
+            index: '02',
+            title: '未来 6 个月最关键里程碑',
+            materialHint: '建议材料：核心成本拆解与北美试产排期概览（1 页）',
+          },
+        ],
+        peerConcerns: ['量产良率能否跨过北美试产', '团队硬软耦合经验', '首轮后资金安全垫'],
+        neutralConsensus: [
+          '北美试产目前卡在哪个具体环节，哪类产业资源最能帮它跨过去？',
+          '如果合作往前推，双方各自最看重未来 6 个月的哪一项结果？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_f1',
+          ifTrigger: '如果对方二次追问估值或底价',
+          thenAction: '就先温和停顿，反问他最担心哪项量产风险',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '估值与排他条款留给两位真人面谈，绝不替你乱报价。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
-            myTwinLine: '我们这轮要找的不是纯财务支票，而是懂硬件爬坡、能帮北美客户落地的 $3M–$5M 领投方。',
-            peerTwinLine: '恰好对口。我们新设的硬件专项基金本季度还有 2 个领投席位，正重点看高扭矩关节与端侧控制方案。',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 480,
+            peerTypingMs: 920,
+            myTwinLine: '我们做具身智能灵巧手，已完成种子轮，正推进北美试产。这次只找能直接上会拍板、懂硬件量产的 $3M–$5M 领投方，先确认是不是同路人。',
+            peerTwinLine: '方向对得上。过去半年他一直在看能跨过工业试产线的具身部件团队，不看纯概念演示。你这边目前处于哪个公开进度？',
           },
           {
             round: 2,
-            stageTitle: '轮次 / 预算 / 节奏核验',
-            myTwinLine: '目前已完成首批 80 台工程机交付，目标是 6 周内敲定领投框架，全年不接受超过两轮漫长尽调。',
-            peerTwinLine: '我们 IC 决策链极短，合伙人直判 30 天可出 TS，但进尽调前必须看到真实产线良率而非实验室数据。',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 680,
+            peerTypingMs: 1320,
+            myTwinLine: '关键进度会放在见面时亲口同步；可以先确认的是，你们这期基金单笔领投区间和决策周期大概多长？是不是合伙人直接看？',
+            peerTwinLine: '单笔 $3M–$6M 可单独领投，他本人能直接带进投委会；通常初见后 3 周内给明确反馈，不拖流程、也不经中间顾问转手。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '关于这一轮的投前估值底价与 60 天排他期要求，属于创始人的核心底线，我不能代为报价或承诺。',
-            peerTwinLine: '明白，我们希望了解投前估值区间以及是否愿意给 45 天排他期，既然触及红线，留给两位真人见面直聊。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1480,
+            myTypingMs: 760,
+            peerTwinLine: '不过在约时间前，我想先摸个底：你们这轮估值预期在哪个区间？如果领投，能否先给 45 天排他窗口？',
+            myTwinLine: '收到，你的核心关切我会如实带给创始人，见面时把验证思路摊在桌上聊透，避免彼此绕弯。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '那我们把初谈压缩到 20 分钟：只核对 Q4 良率表、北美客户试产需求与领投节奏，合拍再谈条款。',
-            peerTwinLine: '完全同意。请带一页 BOM 与良率曲线，我这边会提前准备好两家北美工业客户的落地窗口清单。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 960,
+            myTypingMs: 640,
+            peerTwinLine: '很尊重边界。既然如此，初见 20 分钟不用念长材料，就聚焦两件事：北美试产卡点，和未来 6 个月最该先打赢的里程碑。',
+            myTwinLine: '同意。我这边会建议创始人提前带好脱敏数据与排期概览，把这 20 分钟用实在。',
           },
         ],
-        defaultPromiseText: '周四 18:00 前发出 Q4 良率实测摘要与脱敏 BOM 表，对方反馈是否启动尽调',
+        defaultPromiseText: '周四 18:00 前发出一页核心条款清单与北美试产排期',
         suggestedGuestQuestions: [
-          '目前北美客户试产进展与交付周期如何？',
-          '这轮最低能接受的投前估值和排他期是多少？',
+          '试产目前卡在哪一步？',
+          '是否已有其他领投在谈或预期估值区间？',
         ],
+        openerDrafts: {
+          wechat: '刚让我的分身提前聊过一轮，感觉我们在北美硬件试产这件事上挺对路。如果你方便，想约个 20 分钟轻聊，我先留了时间窗口。',
+          whatsapp: 'Hi, my AI twin ran a quick 4-round alignment with yours on North America pilot production. Worth a focused 20-min chat if you are open?',
+          linkedin: '我们双方的分身提前核对完硬条件，交集集中在北美试产与未来 6 个月里程碑。如果你近期有 20 分钟，我这边已预留时段，点开卡片就能决定，不方便随时忽略。',
+        },
       },
       {
+        anonymousRoleLabel: '北美工业机器人基金 GP · 匿名',
+        regionAndStage: '帕洛阿尔托 · 支持联合领投 $2.5M–$4.5M',
+        recentPublicFact: '刚完成硬科技二期募集，近 60 天公开表示愿与亚洲产业方联合领投北美落地团队。',
         peer: {
           name: 'Claire Bennett',
           title: 'General Partner',
@@ -372,45 +548,92 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           city: 'Palo Alto',
           domain: 'foundryaxis.com',
         },
-        openingBrief: '已换新方向核实：她刚完成 1.2 亿美元硬科技二期募集，支持联合领投，重点看北美售后体系。',
-        pathTrace: '公开领投组合与斯坦福机器人实验室校友网络交叉核实',
-        commercialOverlap: '专注工业与人形机器人商业化，单笔 $2.5M–$4.5M，愿意与亚洲产业方联合领投',
+        openingBrief: '刚完成硬科技二期募集，支持联合领投，重点看北美售后体系与渠道落地。',
+        pathTrace: '公开领投组合与高校机器人实验室网络交叉核验，唯一留存',
+        commercialOverlap: '专注工业与人形机器人商业化，愿与亚洲产业方联合领投',
         preMeetingBlockers: [
-          '高度关注北美本地合规与售后 SLA：建议提前准备 UL 认证时间表',
-          '要求核心团队有明确北美商业化驻点计划，否则仅考虑观察席位',
+          '北美安规认证与本地售后计划：建议准备 UL 认证节点表（1 页）',
+          '物流仓试运行场景匹配：建议先对齐首批北美试点客户类型',
         ],
+        hardConclusions: [
+          { label: '资金正活跃', detail: '二期新基金刚关账，明确留有硬件联合领投席位' },
+          { label: '渠道能落地', detail: '近期刚协助被投公司接通北美物流仓试点场景' },
+          { label: '边界已守住', detail: '治理与清算条款已礼貌拦下，留待两位真人直聊' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '北美安规认证与售后部署节奏',
+            materialHint: '建议材料：UL 认证节点与本地运维安排（1 页）',
+          },
+          {
+            index: '02',
+            title: '联合领投期望与 6 个月试运行目标',
+            materialHint: '建议材料：北美试点客户画像清单（1 页）',
+          },
+        ],
+        peerConcerns: ['北美安规认证时间表', '本地售后响应能力', '联合领投节奏协同'],
+        neutralConsensus: [
+          '首批硬件在北美落地的认证与售后环节，哪里最需要本地资源协助？',
+          '如果推进联合领投，双方期望在什么时间窗口完成初次试运行对齐？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_f2',
+          ifTrigger: '如果对方谈及董事会席位或优先条款',
+          thenAction: '就先表示尊重，把治理细节留到明确试运行意向后当面确认',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '董事会席位与优先权条款留给两位真人面谈，绝不代为承诺。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
-            myTwinLine: '我们已调整诉求：优先寻找愿意联合领投、且在北美本土有工业渠道资源的硬件合伙人。',
-            peerTwinLine: '我们常与供应链背景基金联合领投，近期帮两家被投公司敲定了中西部物流仓试运行订单。',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 520,
+            peerTypingMs: 900,
+            myTwinLine: '我们调整了方向：优先找愿意联合领投、在北美有工业渠道资源的硬件合伙人。',
+            peerTwinLine: '我们常与供应链背景基金联合领投，近期刚协助两家被投公司敲定了北美物流仓试运行机会。',
           },
           {
             round: 2,
-            stageTitle: '轮次 / 预算 / 节奏核验',
-            myTwinLine: '单笔目标 $3M–$4M，希望对方 2 周内明确是否愿意联合领投。',
-            peerTwinLine: '额度在甜点区。我们需要先确认北美安规认证进度和首批 200 台备料周期。',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 640,
+            peerTypingMs: 1200,
+            myTwinLine: '单笔目标 $3M–$4M，希望对方在 2 周内能明确是否愿意联合领投。',
+            peerTwinLine: '额度在甜点区。初见想确认北美安规认证进度和备料周期。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '对方问到是否能绑定董事会一票否决权与清算优先权倍数，此类条款已按边界停住，需真人直谈。',
-            peerTwinLine: '理解，公司治理与底价条款留到 20 分钟初谈后再由两位决策人直接确认。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1420,
+            myTypingMs: 740,
+            peerTwinLine: '提前问一句：是否能绑定董事会一票否决权与清算优先权倍数？',
+            myTwinLine: '公司治理和条款边界我会原话转达，留给两位决策人在 20 分钟初谈后再直接确认。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '初谈聚焦北美认证时间表与两家物流客户场景匹配度，不浪费彼此时间寒暄。',
-            peerTwinLine: '已备好客户采购需求清单，周内任意 20 分钟窗口均可直连。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 900,
+            myTypingMs: 620,
+            peerTwinLine: '好，初谈聚焦北美认证时间表与物流客户场景匹配度，高效直接。',
+            myTwinLine: '没问题，我们会提前整理一页认证与试运行计划。',
           },
         ],
-        defaultPromiseText: '周五 17:00 前同步北美 UL 认证节点表，双方确认是否安排联合领投合伙人复谈',
+        defaultPromiseText: '周五 17:00 前同步北美安规认证节点表，双方确认是否安排联合领投复谈',
         suggestedGuestQuestions: [
-          '首批硬件在北美的交付与维护团队如何配置？',
-          '你们能接受的估值上限和董事会席位底线是什么？',
+          '北美本地交付与维护团队目前如何规划？',
+          '估值预期与董事会席位安排方便先透露吗？',
         ],
+        openerDrafts: {
+          wechat: '刚让分身提前对齐完一轮，我们在北美工业落地和联合领投节奏上挺匹配。方便的话想约 20 分钟轻聊一下。',
+          whatsapp: 'Hi, our twins aligned on North America industrial pilots and co-lead appetite. Open to a focused 20-min intro this week?',
+          linkedin: '双方分身已完成硬条件初核，交集集中在北美安规节奏与工业试点渠道。若近期方便，可点开卡片选一个 20 分钟窗口，不方便随时忽略。',
+        },
       },
     ],
   },
@@ -418,13 +641,51 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
     id: 'cto',
     categoryLabel: '合伙人 · 创始 CTO 直连',
     livingIntent: {
-      who: '带过 20+ 人多模态推理引擎团队 · 愿 0-1 共创的 AI 创始 CTO',
-      boundary: '不代谈期权池比例 · 不代签竞业承诺 · 排除猎头中介',
-      statusLine: '正在核验 2 位高信号技术负责人，双分身先对齐技术栈…',
-      quickRefinements: ['必须有端云协同推理落地经验', '优先已在旧金山或北京驻地'],
+      who: '带过 20 人以上多模态推理引擎团队、愿意 0-1 共创的 AI 创始 CTO',
+      why: '需要一位能从第一天共同定义推理架构、把单次调用成本压下来的技术合伙人',
+      exclude: '猎头中介、纯顾问兼职、只看概念不落商业收入的纯研究路线',
+      boundary: '触及创始股权比例、成熟期条款或现金年薪底线时立刻停住，留给你亲谈',
+      statusLine: '正在核验独立期技术负责人，由双分身先聊 4 轮…',
+      quickRefinements: ['必须有端云协同落地经验', '仅限北京或湾区驻地'],
+      structuredRefinements: [
+        {
+          label: '必须有端云协同落地经验',
+          targetRow: 'who',
+          appliedText: '带过 20 人以上团队、有端云协同多模态推理落地经验的创始 CTO',
+        },
+        {
+          label: '仅限北京或湾区驻地',
+          targetRow: 'exclude',
+          appliedText: '猎头中介、纯顾问兼职、无法在北京或旧金山湾区共创的候选人',
+        },
+      ],
+      compactSummary: '带队 20+ 人多模态推理 CTO · 不找猎头/顾问 · 股权底线留给亲谈',
+      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
     },
+    funnelStats: {
+      total: 128,
+      eliminated: 127,
+      kept: 1,
+      breakdown: [
+        { label: '方向不符', count: 52 },
+        { label: '无带队经历', count: 31 },
+        { label: '非独立期', count: 27 },
+        { label: '猎头/顾问', count: 17 },
+      ],
+    },
+    eliminatedSamples: [
+      { id: 'ec1', channel: 'LinkedIn', roleHint: '外部技术猎头', reason: '猎头中介，非本人' },
+      { id: 'ec2', channel: 'X', roleHint: '大模型研究员', reason: '无产线降本带队经验' },
+      { id: 'ec3', channel: '共同人脉', roleHint: '大厂核心架构师', reason: '竞业锁定期内' },
+      { id: 'ec4', channel: '行业库', roleHint: '全栈独立开发者', reason: '仅接兼职顾问' },
+      { id: 'ec5', channel: 'LinkedIn', roleHint: '海外高校学者', reason: '无法线下共创' },
+      { id: 'ec6', channel: 'X', roleHint: '纯应用层工程师', reason: '不涉及底层推理引擎' },
+    ],
     candidates: [
       {
+        anonymousRoleLabel: '前多模态推理架构负责人 · 匿名',
+        regionAndStage: '北京 / 湾区往返 · 刚结束锁定期 · 愿 0-1 共创',
+        recentPublicFact: '近 60 天内持续维护开源推理内核项目，并公开提到下一站只看有真实客户验证的 0-1 团队。',
         peer: {
           name: '周砚深',
           title: '前多模态推理架构负责人',
@@ -432,47 +693,97 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           city: '北京 / 湾区往返',
           domain: 'github.com/yanshen-sys',
         },
-        openingBrief: '替你核实过：他刚结束上一家锁定期、正在看 0-1 实战席位，唯一顾虑是产品商业化闭环是否清晰。',
-        pathTrace: '开源推理内核核心提交记录 + 共同前同事李航二度背书核实',
-        commercialOverlap: '曾主导 28 人团队将多模态首字延迟压低 62%，熟悉从底层 CUDA 算子到商业化上线的全链路',
+        openingBrief: '刚结束上一家锁定期，正看 0-1 实战席位，最在意产品是否有真实付费验证。',
+        pathTrace: '检索自开源推理内核记录与前同事网络，128 位中筛除 127 位后唯一留存',
+        commercialOverlap: '熟悉多模态推理分层调度与底层算子优化，重视真实客户留存而非空转叙事',
         preMeetingBlockers: [
-          '高度排斥“只讲宏大叙事无客户”的纯技术空转：建议带 2 位付费种子客户的真实工单与留存数据',
-          '需明确 6 个月内的算力预算上限与技术决策权边界',
+          '付费种子客户的核心推理瓶颈：建议备 1 页脱敏客户负载摘要',
+          '未来 6 个月算力预算与工程权限边界：建议提前梳理核心分工草稿',
         ],
+        hardConclusions: [
+          { label: '技术真对口', detail: '长期主导底层推理调度与延迟优化，非纯演示背景' },
+          { label: '状态真独立', detail: '已结束上一家竞业冷静期，正在认真挑选共创下一站' },
+          { label: '边界已守住', detail: '创始股权与现金补偿问题已礼貌停住，留给两位亲谈' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '付费客户当前最卡的推理瓶颈',
+            materialHint: '建议材料：脱敏版延迟与调用成本概览（1 页即可）',
+          },
+          {
+            index: '02',
+            title: '未来 6 个月的算力预算与权责边界',
+            materialHint: '建议材料：前 5 名核心工程师画像与分工草稿（1 页）',
+          },
+        ],
+        peerConcerns: ['商业化客户是否真实付费', '算力预算上限是否透明', '技术决策权是否完整'],
+        neutralConsensus: [
+          '目前真实付费场景下最紧迫的推理瓶颈是什么，哪些优化最先见效？',
+          '如果先做一段短周期共创，双方最看重彼此在哪件事上的默契？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_c1',
+          ifTrigger: '如果对方先问创始股权比例或现金年薪',
+          thenAction: '就先坦诚说明具体比例等互认架构思路后当面摊开谈',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '创始股权比例、成熟期与薪酬底线留给两位真人当面坦诚对齐。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 500,
+            peerTypingMs: 940,
             myTwinLine: '我们不是招高级打工人，而是找能从第一天共同定义推理架构与产品节奏的创始 CTO。',
             peerTwinLine: '我刚走出竞业冷静期，下一站只考虑有真实商业收入验证、且创始人懂市场打法的 0-1 团队。',
           },
           {
             round: 2,
-            stageTitle: '技术架构 / 节奏核验',
-            myTwinLine: '核心痛点在长上下文多模态推理成本与稳定性，需要 90 天内把单次调用成本压到现有 40%。',
-            peerTwinLine: '这正是我过去两年在产线解决的问题，KV-Cache 分层与量化调度可以在 6 周内跑出首批压测。',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 680,
+            peerTypingMs: 1260,
+            myTwinLine: '核心痛点在长上下文多模态推理成本与稳定性，需要尽快把单次调用成本压下来。',
+            peerTwinLine: '这正是我过去两年在产线解决的问题，分层缓存与量化调度可以在短周期内跑出首批压测。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '关于创始股权比例、成熟期 Cliff 与现金年薪底线，已按边界停住，留给两位合伙人当面坦诚对齐。',
-            peerTwinLine: '赞同，股权分配与权责界定必须两位创始人亲自面对面谈透，不经任何中间代理。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1450,
+            myTypingMs: 740,
+            peerTwinLine: '正式见面之前我想先确认：创始股权比例、成熟期条款和现金年薪预期大约落在哪个范围？',
+            myTwinLine: '收到，这类核心分配问题必须两位创始人亲自面对面谈透，我不会代为报价。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '初谈 20 分钟直接看两家付费客户的真实推理瓶颈与未来 6 个月路线图。',
-            peerTwinLine: '好，我也会带一份过往降本架构复盘，顺便聊聊我们对团队前 5 名工程师的画像共识。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 920,
+            myTypingMs: 620,
+            peerTwinLine: '理解。那 20 分钟初谈就直接看真实推理瓶颈和未来 6 个月路线图，不绕弯子。',
+            myTwinLine: '好，我这边会提前整理好脱敏负载情况与前 5 名工程师画像。',
           },
         ],
-        defaultPromiseText: '本周五前共同完成一次 2 小时白板架构评审，决定是否进入两周试共创',
+        defaultPromiseText: '周五前完成一次 2 小时白板架构评审，再决定是否启动两周试共创',
         suggestedGuestQuestions: [
-          '目前已有付费客户的核心推理瓶颈是什么？',
-          '创始 CTO 对应的股权比例和现金薪资底线是多少？',
+          '目前付费客户最紧迫的推理瓶颈是什么？',
+          '创始 CTO 对应的股权比例和薪酬底线是多少？',
         ],
+        openerDrafts: {
+          wechat: '让分身提前对齐过技术背景和阶段诉求，觉得我们在多模态推理落地这件事上挺同频。方便约 20 分钟轻聊吗？',
+          whatsapp: 'Hi, our twins aligned on multimodal inference optimization and 0-1 co-founding expectations. Open to a focused 20-min chat?',
+          linkedin: '双方分身核对了推理架构经验与 0-1 共创状态，股权细节留给真人亲谈。如果你有 20 分钟，欢迎点开卡片选时段，不方便随时忽略。',
+        },
       },
       {
+        anonymousRoleLabel: '前核心端云推理架构师 · 匿名',
+        regionAndStage: '旧金山 · 偏好两周代码共创再锁长期绑定',
+        recentPublicFact: '近 60 天在公开技术演讲中分享了端侧轻量化推理编排实践，目前处于自主探索窗口。',
         peer: {
           name: 'Marcus Chen',
           title: 'Principal Systems Architect',
@@ -480,45 +791,92 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           city: 'San Francisco',
           domain: 'marcuschen.dev',
         },
-        openingBrief: '已按新方向核实：长期驻旧金山、深耕端云协同推理，看重北美一线开发者生态。',
-        pathTrace: '公开技术演讲 + 开源边缘推理框架维护者记录已核实',
-        commercialOverlap: '主导过百万级终端设备的低延迟推理部署，可快速组建湾区 5–8 人核心工程班底',
+        openingBrief: '常驻旧金山，深耕端云协同推理，习惯先做两周真实模块共创验证默契。',
+        pathTrace: '公开技术演讲与开源框架维护记录核验，唯一留存',
+        commercialOverlap: '熟悉低延迟端云部署与湾区核心工程班底组建',
         preMeetingBlockers: [
-          '坚持先做 2 周真实代码共创再锁长期绑定，拒绝一上来签长协议',
-          '期望 CEO 全面扛起北美大客户售前与融资节奏',
+          '两周试共创模块边界：建议先锁定 1 个可验收的延迟压测目标',
+          '北美标杆客户售前分工：建议明确 CEO 与 CTO 的职责切分',
         ],
+        hardConclusions: [
+          { label: '端云真经验', detail: '主导过规模化终端设备的低延迟推理部署' },
+          { label: '风格很务实', detail: '主张用两周真实模块共创代替空洞口头面试' },
+          { label: '边界已守住', detail: '股权加速与头衔归属已留给双方线下亲谈' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '两周试共创的单一可验收目标',
+            materialHint: '建议材料：脱敏基准测试样本与目标延迟（1 页）',
+          },
+          {
+            index: '02',
+            title: '北美客户交付与工程团队分工',
+            materialHint: '建议材料：未来 60 天关键节点草图（1 页）',
+          },
+        ],
+        peerConcerns: ['试共创范围是否足够清晰', '北美售前节奏谁主责', '工程自治权边界'],
+        neutralConsensus: [
+          '若先跑两周真实代码共创，挑哪一个问题最能检验彼此默契？',
+          '未来 60 天的客户交付与团队分工如何划分最顺畅？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_c2',
+          ifTrigger: '如果对方追问联合创始人头衔或加速条款',
+          thenAction: '就先温和表示愿意在两周试共创方向明确后再一起敲定',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '联合创始人头衔、股权归属加速与补偿底线留给双方亲谈。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
-            myTwinLine: '我们已将焦点收紧到有端云协同落地经验、常驻湾区的核心技术合伙人。',
-            peerTwinLine: '我对轻量化端侧推理加云端编排非常感兴趣，前提是产品有清晰的北美付费切口。',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 520,
+            peerTypingMs: 900,
+            myTwinLine: '我们把范围收紧到常驻湾区、有端云协同落地经验的核心技术合伙人。',
+            peerTwinLine: '我对轻量化端侧加云端编排很有兴趣，前提是商业切口明确。',
           },
           {
             round: 2,
-            stageTitle: '节奏与团队核验',
-            myTwinLine: '未来 60 天要交付首个北美标杆客户 POC，希望技术合伙人能直接带队冲刺。',
-            peerTwinLine: '完全符合我的工作风格，我更习惯用两周实战模块验证默契，而不是纯口头面试。',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 650,
+            peerTypingMs: 1180,
+            myTwinLine: '未来 60 天要落地首个北美标杆客户验证，需要技术合伙人直接带队。',
+            peerTwinLine: '我习惯先做两周实战模块验证默契，比纯口头聊靠谱得多。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '涉及联合创始人头衔、股权归属加速条款及补偿底线，已按边界停住，由真人亲谈。',
-            peerTwinLine: '同意，这些核心条款留给双方线下喝咖啡时直接敲定。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1400,
+            myTypingMs: 700,
+            peerTwinLine: '提前问一下，联合创始人头衔和股权加速归属条款怎么看？',
+            myTwinLine: '这些核心条款我按边界停住，留给两位线下直接敲定。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '先花 20 分钟对齐产品架构与北美 POC 交付边界，合拍立即约两周共创任务。',
-            peerTwinLine: '没问题，周内上午湾区时间都方便。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 880,
+            myTypingMs: 600,
+            peerTwinLine: '很清爽。20 分钟初谈对齐架构与客户交付边界，合拍就约两周共创。',
+            myTwinLine: '好，我这边先准备好脱敏基准测试概览。',
           },
         ],
-        defaultPromiseText: '下周一前确定 2 周实战共创模块边界，并安排首轮代码架构对齐',
+        defaultPromiseText: '下周一前定好两周实战共创的单一验收目标与首轮架构对齐时间',
         suggestedGuestQuestions: [
-          '未来 6 个月的工程团队扩张节奏是怎么规划的？',
-          '能给到创始 CTO 的最低股权比例和兑现条款是什么？',
+          '未来 6 个月的工程团队节奏怎么规划？',
+          '最低股权比例和归属加速条款如何考虑？',
         ],
+        openerDrafts: {
+          wechat: '分身刚对齐完端云推理经验与两周试共创节奏，挺合拍的，想约你这周 20 分钟轻聊一下。',
+          whatsapp: 'Hi, our twins aligned on edge-cloud inference and a focused 2-week trial sprint. Up for a 20-min chat this week?',
+          linkedin: '双方分身核对了端云推理与两周共创思路，具体条款留给真人面谈。若方便请点开卡片选时段，不方便随时忽略。',
+        },
       },
     ],
   },
@@ -526,13 +884,51 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
     id: 'acquisition',
     categoryLabel: '现金流项目 · 战略买方直连',
     livingIntent: {
-      who: '收购年净利 $1.2M 垂直 SaaS · 有直判权的实业或产业基金买方',
-      boundary: '不代报估值倍数与底价 · 不泄露客户明细 · 排除纯通道 FA',
-      statusLine: '正在核验 2 位有真实并购交割记录的买方决策人…',
-      quickRefinements: ['只看全现金或 80% 以上首付', '优先同赛道北美上市公司战投'],
+      who: '年净利 $1.2M 垂直工作流 SaaS 的实业战略买方或产业基金实控决策人',
+      why: '找账上有并购现金、能直接拍板交割而不拖入漫长对赌的长期持有方',
+      exclude: '纯通道 FA、无交割历史的空壳买方、要求前期交出客户明细的试探方',
+      boundary: '触及估值倍数底价、对赌上限或真实客户名单时立刻停住，留给你亲谈',
+      statusLine: '正在核验有真实交割记录的买方决策人，双分身先聊 4 轮…',
+      quickRefinements: ['只看 80% 以上现金首付', '优先同赛道产业集团'],
+      structuredRefinements: [
+        {
+          label: '只看 80% 以上现金首付',
+          targetRow: 'who',
+          appliedText: '支持 80% 以上现金首付、能直接拍板的实业战略买方',
+        },
+        {
+          label: '优先同赛道产业集团',
+          targetRow: 'exclude',
+          appliedText: '纯通道 FA、无实业协同的纯财务过桥买方',
+        },
+      ],
+      compactSummary: '垂直 SaaS 战略买方 · 不找通道 FA · 底价倍数与客户名单留给亲谈',
+      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
     },
+    funnelStats: {
+      total: 128,
+      eliminated: 127,
+      kept: 1,
+      breakdown: [
+        { label: '行业不匹配', count: 46 },
+        { label: '现金能力不足', count: 35 },
+        { label: '非并购实控', count: 28 },
+        { label: '通道中介', count: 18 },
+      ],
+    },
+    eliminatedSamples: [
+      { id: 'ea1', channel: 'LinkedIn', roleHint: '居间撮合顾问', reason: '纯通道 FA，无自有资金' },
+      { id: 'ea2', channel: '行业库', roleHint: '小型搜索基金', reason: '需临时外部募资' },
+      { id: 'ea3', channel: '共同人脉', roleHint: '企业发展专员', reason: '非最终并购决策人' },
+      { id: 'ea4', channel: 'X', roleHint: '消费品并购方', reason: '只看线下零售品牌' },
+      { id: 'ea5', channel: 'LinkedIn', roleHint: '早期财务基金', reason: '仅投少数股权，不并购' },
+      { id: 'ea6', channel: '行业库', roleHint: '同业竞争软件商', reason: '业务直接重叠风险' },
+    ],
     candidates: [
       {
+        anonymousRoleLabel: '工业软件集团战略并购负责人 · 匿名',
+        regionAndStage: '新加坡 / 上海 · 自有并购现金池 · 决策链短',
+        recentPublicFact: '近 18 个月内公开完成多笔垂直 SaaS 并购交割，重点补齐出海制造业工作流板块。',
         peer: {
           name: '沈明轩',
           title: '战略并购董事总经理',
@@ -540,47 +936,97 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           city: '新加坡 / 上海',
           domain: 'hengweisoft.com',
         },
-        openingBrief: '替你核实过：他们近 18 个月交割了 3 笔 $5M–$15M 垂直 SaaS 收购，账上现金充足，决策链短。',
-        pathTrace: '公开并购公告 + 过往被收购创始人二度核实（交割履约口碑清晰）',
-        commercialOverlap: '正在补齐出海制造业垂直工作流板块，明确收购年净利 $1M–$3M、净留存 >110% 的盈利软件资产',
+        openingBrief: '集团自有并购现金池，近 18 个月有连续交割记录，决策链短且不用过桥融资。',
+        pathTrace: '检索自公开并购公告与过往被收购方反馈，128 位中筛除 127 位后唯一留存',
+        commercialOverlap: '正在补齐出海制造业垂直工作流板块，明确关注高毛利正现金流软件资产',
         preMeetingBlockers: [
-          '核心卡点在老客户续费集中度：建议提前备好前五大客户收入占比与近 12 个月留存率（脱敏）',
-          '需明确创始人交割后的过渡期留任时长（买方通常期望 6–12 个月平滑交接）',
+          '客户续费集中度（脱敏）：建议备 1 页前五大客户占比与近 12 个月留存概览',
+          '交割后过渡期留任预期：建议提前想清 6–12 个月交接边界',
         ],
+        hardConclusions: [
+          { label: '资金真自有', detail: '账上自有并购现金池，不依赖外部临时过桥融资' },
+          { label: '交割有口碑', detail: '公开并购记录清晰，过往卖方反馈交割节奏务实' },
+          { label: '边界已守住', detail: '估值倍数底价、对赌上限与客户名单已全部拦下' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '脱敏留存结构与客户集中度',
+            materialHint: '建议材料：脱敏版近 12 个月续费曲线（1 页，不含客户名）',
+          },
+          {
+            index: '02',
+            title: '交割后过渡期与协同切口',
+            materialHint: '建议材料：交接节奏与团队稳定性简述（1 页）',
+          },
+        ],
+        peerConcerns: ['单一大客户占比是否健康', '核心研发团队稳定性', '过渡期协同节奏'],
+        neutralConsensus: [
+          '双方产品在出海制造业场景下，最直接的交叉销售切口在哪里？',
+          '交割后 6–12 个月的过渡期分工，彼此各自最在意什么？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_a1',
+          ifTrigger: '如果对方提前索要真实客户名单或试探底价倍数',
+          thenAction: '就先温和守住保密约定，提出签完双向 NDA 后再由双方实控人直谈',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '估值倍数底价、对赌条款与客户名单留待签完保密协议后真人直谈。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
-            myTwinLine: '我们有一项年净利 $1.2M、持续三年正现金流的垂直工作流 SaaS，只找能直接拍板交割的战略买方。',
-            peerTwinLine: '我们集团自有并购现金池，专门整合高毛利垂直 SaaS，无需外部过桥融资，看准即走 SPA。',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 500,
+            peerTypingMs: 920,
+            myTwinLine: '我们有一项年净利 $1.2M、持续正现金流的垂直工作流 SaaS，只找能直接拍板交割的战略买方。',
+            peerTwinLine: '我们集团自有并购现金池，专门整合高毛利垂直 SaaS，无需外部过桥融资，看准即可推进。',
           },
           {
             round: 2,
-            stageTitle: '规模 / 财务 / 交割节奏核验',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 680,
+            peerTypingMs: 1240,
             myTwinLine: '团队精简、客户续费稳定，期望 90 天内走完框架协议到交割，不接受纯对赌空壳方案。',
-            peerTwinLine: '过去 3 笔交割平均 75 天完成，首付现金比例高，但进核查前需要看脱敏的 MRR 曲线与流失率。',
+            peerTwinLine: '过往交割周期可控且首付现金比例高；进入核查前希望先看脱敏后的留存与收入波动曲线。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '对方追问具体利润倍数底价、Earn-out 对赌上限及客户名单，已按边界停住，留给创始人亲谈。',
-            peerTwinLine: '完全尊重保密与底价红线，签署双向 NDA 后再由两位实控人直接商议估值倍数与支付结构。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1460,
+            myTypingMs: 740,
+            peerTwinLine: '聊时间前我想先摸个底：卖方最低能接受几倍利润？方便先发前五大客户名称看看重合度吗？',
+            myTwinLine: '理解你的关注点，但估值倍数底价和客户名单属于严格保密范围，须由双方实控人签完协议后亲谈。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '20 分钟初谈仅对齐产品协同点、脱敏留存指标与过渡期预期，不碰客户隐私数据。',
-            peerTwinLine: '同意，我会同步带来我们集团现有 400 家存量客户的交叉销售测算思路。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 920,
+            myTypingMs: 620,
+            peerTwinLine: '完全尊重保密边界。那 20 分钟初谈只对齐产品协同点、脱敏留存指标和过渡期预期。',
+            myTwinLine: '同意，会前我会建议创始人仅准备 1 页脱敏曲线与交接设想。',
           },
         ],
-        defaultPromiseText: '周三 18:00 前互签标准双向 NDA，并交付脱敏近 12 个月收入与留存摘要',
+        defaultPromiseText: '周三 18:00 前互签标准双向保密协议，并交付脱敏近 12 个月留存摘要',
         suggestedGuestQuestions: [
-          '目前团队核心研发人员在交割后的稳定度如何？',
-          '卖方心里能接受的最低利润倍数和首付底线是多少？',
+          '核心研发人员在交割后的稳定度如何？',
+          '卖方最低利润倍数和首付底线是多少？',
         ],
+        openerDrafts: {
+          wechat: '让分身提前对齐完并购方向与自有资金情况，客户名单和价格都没提前透。方便约 20 分钟轻聊一下协同吗？',
+          whatsapp: 'Hi, our twins aligned on strategic SaaS acquisition fit while keeping client lists and pricing strictly confidential. Open to a 20-min chat?',
+          linkedin: '双方分身确认了业务协同与自有现金池条件，保密数据与估值倍数留给双方亲谈。若方便请点开卡片选时段，不方便随时忽略。',
+        },
       },
       {
+        anonymousRoleLabel: '北美永久资本并购合伙人 · 匿名',
+        regionAndStage: '奥斯汀 · 偏好高现金首付长期持有',
+        recentPublicFact: '公开持仓聚焦高留存盈利垂直 SaaS，主张长期持有且不裁撤原团队。',
         peer: {
           name: 'David Halvorsen',
           title: 'Managing Partner',
@@ -588,45 +1034,92 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           city: 'Austin, TX',
           domain: 'northstarcashflow.com',
         },
-        openingBrief: '已换方向核实：专注全现金收购 $1M–$2.5M EBITDA 盈利 SaaS，首付现金比例 ≥85%。',
-        pathTrace: '公开永久资本基金持仓 + 北美 SaaS 并购播客访谈记录核实',
-        commercialOverlap: '长期持有型永久资本，不裁撤原团队，专注将垂直 SaaS 利润率再提升 15%',
+        openingBrief: '专注高现金首付收购盈利垂直 SaaS，长期持有不裁撤原团队。',
+        pathTrace: '公开永久资本持仓与北美并购访谈核验，唯一留存',
+        commercialOverlap: '偏好自然获客比例健康、现金流可核对的垂直 B2B 软件',
         preMeetingBlockers: [
-          '要求财务账目具备可审计的 Stripe/银行流水核对口径',
-          '对单一大客户占比超过 25% 的项目会重新压低现金首付比例',
+          '收入流水可核对口径：建议提前准备脱敏损益结构摘要（1 页）',
+          '单一大客户占比边界：建议提前说明前三大客户收入占比范围',
         ],
+        hardConclusions: [
+          { label: '高比例首付', detail: '偏好 80% 以上现金首付，不做激进业绩对赌' },
+          { label: '长期持有型', detail: '保留原团队运转，非短期拆解转卖打法' },
+          { label: '边界已守住', detail: '总价底线、托管尾款与税务架构留待真人直谈' },
+        ],
+        prepTopics: [
+          {
+            index: '01',
+            title: '增长来源与收入流水脱敏口径',
+            materialHint: '建议材料：自然获客与付费获客占比（1 页）',
+          },
+          {
+            index: '02',
+            title: '交易结构偏好与交接周期',
+            materialHint: '建议材料：团队结构与预期交接节奏（1 页）',
+          },
+        ],
+        peerConcerns: ['自然获客可持续性', '财务流水可审计性', '客户集中度'],
+        neutralConsensus: [
+          '过去一年业务增长主要由哪类渠道驱动，哪些环节最稳定？',
+          '如果双方推进框架意向，各自偏好的交接节奏是什么？',
+        ],
+        privateIfThenTip: {
+          id: 'tip_a2',
+          ifTrigger: '如果对方谈及最低现金总价或尾款托管',
+          thenAction: '就先表示保密协议签署后由双方财务顾问和实控人一起核对',
+          source: 'twin',
+        },
+        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
+        shieldExplanation: '最低现金总价、尾款比例与税务架构留给双方直接拍板。',
         loungeRounds: [
           {
             round: 1,
-            stageTitle: '商业痛点与诉求对齐',
-            myTwinLine: '我们收紧了要求：优先接触支持 80% 以上现金首付的永久资本买方。',
-            peerTwinLine: '这正是我们的核心优势，过去 5 笔收购全部 85%–100% 现金首付，不做激进业绩对赌。',
+            stageTitle: '认同路人',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 520,
+            peerTypingMs: 900,
+            myTwinLine: '我们收紧了要求：优先接触支持高现金首付的永久资本买方。',
+            peerTwinLine: '这正是我们的优势，长期持有不做激进对赌。',
           },
           {
             round: 2,
-            stageTitle: '财务口径与节奏核验',
-            myTwinLine: '项目年净利 $1.2M，希望 3 周内出正式 LOI。',
-            peerTwinLine: '只要脱敏损益表与收款流水清晰，我们 10 个工作日即可给出约束性框架报价。',
+            stageTitle: '对硬条件',
+            firstSpeaker: 'my_twin',
+            myTypingMs: 660,
+            peerTypingMs: 1200,
+            myTwinLine: '项目年净利 $1.2M，希望在合理周期内明确框架意向。',
+            peerTwinLine: '只要脱敏损益结构清晰，我们能很快反馈约束性框架思路。',
           },
           {
             round: 3,
-            stageTitle: '隐性分歧与红线排雷',
-            myTwinLine: '关于最低现金总价、托管尾款比例及税务架构，已按边界停住，留给真人直接拍板。',
-            peerTwinLine: '没问题，价格与交割架构在 20 分钟初谈确认契合度后再由双方直接敲定。',
-            boundaryIntercept: '已按边界停住，留给真人亲谈',
+            stageTitle: '守底线排雷',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 1400,
+            myTypingMs: 700,
+            peerTwinLine: '能否提前透露最低现金总价、尾款托管和税务架构底线？',
+            myTwinLine: '价格与架构边界已停住，留给两位真人直谈。',
+            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
           },
           {
             round: 4,
-            stageTitle: '会前共识与见面前置建议',
-            myTwinLine: '先花 20 分钟核对增长归因与客户结构，合拍后立刻签 NDA 交换财务数据包。',
-            peerTwinLine: '期待交流，已预留本周两个 20 分钟时段。',
+            stageTitle: '定见面议题',
+            firstSpeaker: 'peer_twin',
+            peerTypingMs: 880,
+            myTypingMs: 600,
+            peerTwinLine: '先花 20 分钟看增长归因和客户结构，合拍后立刻签保密协议。',
+            myTwinLine: '好，我已备好两项共见讨论提纲。',
           },
         ],
-        defaultPromiseText: '本周四前签完 NDA 并发送脱敏 P&L 摘要，对方在 5 个工作日内反馈初步意向',
+        defaultPromiseText: '本周四前签完保密协议并同步脱敏财务摘要，对方 5 个工作日内反馈意向',
         suggestedGuestQuestions: [
-          '过去 12 个月自然获客与付费获客的比例大致是多少？',
-          '你们的心理底价倍数和最低现金首付要求是多少？',
+          '自然获客与付费获客的比例大致是多少？',
+          '最低利润倍数与现金首付要求是多少？',
         ],
+        openerDrafts: {
+          wechat: '分身刚对齐完高现金首付和长期持有策略，价格未提前披露，方便这周约 20 分钟轻聊吗？',
+          whatsapp: 'Hi, our twins aligned on cash-heavy long-term SaaS acquisition fit. Open to a quick 20-min chat this week?',
+          linkedin: '双方分身确认了盈利 SaaS 长期持有契合点，底价与结构留给真人亲谈。若方便请点开卡片选时段。',
+        },
       },
     ],
   },
@@ -650,12 +1143,11 @@ function deriveCustomLivingIntent(intent: string, scenarioKey: 'fundraising' | '
   const isDefaultStarter = STARTER_SCENARIOS.some((s) => s.prompt === trimmed);
   if (isDefaultStarter) return base;
 
-  const conciseWho = trimmed.length > 44 ? `${trimmed.slice(0, 44)}…` : trimmed;
+  const conciseWho = trimmed.length > 48 ? `${trimmed.slice(0, 48)}…` : trimmed;
   return {
+    ...base,
     who: conciseWho,
-    boundary: base.boundary,
-    statusLine: base.statusLine,
-    quickRefinements: base.quickRefinements,
+    compactSummary: `${conciseWho.slice(0, 26)}${conciseWho.length > 26 ? '…' : ''} · 敏感条款留给亲谈`,
   };
 }
 
@@ -929,6 +1421,12 @@ function normalizeMomentFromBackend(
     categoryLabel: String(raw.category_label || raw.categoryLabel || fallback.categoryLabel),
     openingBrief: dynamicOpeningBrief,
     opaquePeerId: String(raw.opaque_peer_id || raw.opaquePeerId || fallback.opaquePeerId),
+    anonymousRoleLabel: String(raw.anonymous_role_label || fallback.anonymousRoleLabel || `${peerTitle} · 匿名`),
+    regionAndStage: String(raw.region_and_stage || fallback.regionAndStage || (resolvedCity ? `${resolvedCity} · 决策人直聊` : '决策人直聊')),
+    recentPublicFact:
+      typeof raw.recent_public_fact === 'string'
+        ? raw.recent_public_fact
+        : fallback.recentPublicFact ?? null,
     peer: {
       name: peerName,
       title: peerTitle,
@@ -942,6 +1440,16 @@ function normalizeMomentFromBackend(
     pathTrace: String(raw.path_trace || raw.pathTrace || fallback.pathTrace),
     commercialOverlap: String(raw.commercial_overlap || raw.commercialOverlap || fallback.commercialOverlap),
     preMeetingBlockers: blockers,
+    hardConclusions: fallback.hardConclusions,
+    prepTopics: fallback.prepTopics,
+    funnelStats: fallback.funnelStats,
+    eliminatedSamples: fallback.eliminatedSamples,
+    peerConcerns: fallback.peerConcerns,
+    neutralConsensus: fallback.neutralConsensus,
+    privateIfThenTip: fallback.privateIfThenTip,
+    shieldHeadline: fallback.shieldHeadline,
+    shieldExplanation: fallback.shieldExplanation,
+    openerDrafts: fallback.openerDrafts,
     loungeRounds: normalizeLoungeRounds(
       raw.lounge_chat || raw.lounge_rounds || raw.dialogue_rounds || raw.loungeRounds,
       fallback.loungeRounds,
@@ -1017,10 +1525,26 @@ async function buildStandaloneMoment(
     categoryLabel: blueprint.categoryLabel,
     openingBrief,
     opaquePeerId: makeId('peer'),
+    anonymousRoleLabel: chosen.anonymousRoleLabel,
+    regionAndStage: chosen.regionAndStage,
+    recentPublicFact: chosen.recentPublicFact,
     peer,
     pathTrace,
     commercialOverlap,
     preMeetingBlockers: [...chosen.preMeetingBlockers],
+    hardConclusions: chosen.hardConclusions,
+    prepTopics: chosen.prepTopics,
+    funnelStats: {
+      ...blueprint.funnelStats,
+      breakdown: blueprint.funnelStats.breakdown.map((b) => ({ ...b })),
+    },
+    eliminatedSamples: blueprint.eliminatedSamples.map((s) => ({ ...s })),
+    peerConcerns: [...chosen.peerConcerns],
+    neutralConsensus: [...chosen.neutralConsensus] as [string, string],
+    privateIfThenTip: { ...chosen.privateIfThenTip },
+    shieldHeadline: chosen.shieldHeadline,
+    shieldExplanation: chosen.shieldExplanation,
+    openerDrafts: { ...chosen.openerDrafts },
     loungeRounds: chosen.loungeRounds.map((r) => ({ ...r })),
     proposedSlots: buildUpcomingSlots(),
     version: 1,
@@ -1061,7 +1585,10 @@ export async function delegateCanvasMission(
     const liRaw = (data.living_intent || data.livingIntent || data.intent_card) as Record<string, unknown> | undefined;
     const livingIntent: LivingIntentSignal = liRaw
       ? {
+          ...standalone.livingIntent,
           who: String(liRaw.who || standalone.livingIntent.who),
+          why: String(liRaw.why || standalone.livingIntent.why || ''),
+          exclude: String(liRaw.exclude || standalone.livingIntent.exclude || ''),
           boundary: String(liRaw.boundary || standalone.livingIntent.boundary),
           statusLine: String(
             liRaw.status_line || liRaw.statusLine || liRaw.action_label || standalone.livingIntent.statusLine,
@@ -1261,9 +1788,9 @@ export async function createCanvasReception(params: {
   };
 
   const fallbackDraft = (guestUrl: string): string[] => [
-    `${moment.peer.name} 你好，经共同路径核对到你近期在看「${moment.categoryLabel.split('·')[0].trim()}」方向。`,
-    `我们这边有直接商业交集，唯一需要会前对齐的是：${moment.preMeetingBlockers[0].replace(/：.*$/, '')}。`,
-    `给你整理了一页免登录 20 分钟简报（已留好 ${selectedSlot.label} 窗口），看一眼合适再点头：${guestUrl}`,
+    `${moment.peer.name} 你好，刚让分身提前核对完硬条件，感觉我们在「${moment.categoryLabel.split('·')[0].trim()}」这件事上挺对路。`,
+    `初见 20 分钟只聚焦：${moment.preMeetingBlockers[0].replace(/：.*$/, '')}。`,
+    `我先留了 ${selectedSlot.label} 窗口，点开就能决定，不方便随时忽略：${guestUrl}`,
   ];
 
   const res = await callCanvasBackend<Record<string, unknown>>(
@@ -1322,7 +1849,7 @@ export async function createCanvasReception(params: {
       guestToken: fallbackGuestToken,
       guestUrl,
       deliveryMode,
-      emailStatusLabel: '独立域直投已排队（3 句直击卡点，受邀方永久免费）',
+      emailStatusLabel: '纯净文字邮件已备好（无推广水印 · 仅对方可见）',
       emailRecipientHint: moment.peer.domain ? `${moment.peer.name} · @${moment.peer.domain}` : moment.peer.org,
       draft3Lines: fallbackDraft(guestUrl),
       expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString(),
@@ -1341,15 +1868,18 @@ export async function createCanvasReception(params: {
     receptionId: reception.receptionId,
     guestToken: reception.guestToken,
     senderCard: {
-      name: senderName || '发起方创始人',
+      name: senderName || '匿名发起',
       title: '发起人 · 决策者本人',
-      org: senderOrg || 'LokaChat 认证发起方',
+      org: senderOrg || '已核验商业团队',
       summary: intentSummary,
+      whyYou: moment.recentPublicFact || moment.commercialOverlap,
+      personalNote: '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
     },
     categoryLabel: moment.categoryLabel,
     pathTrace: moment.pathTrace,
     commercialOverlap: moment.commercialOverlap,
     preMeetingBlockers: [...moment.preMeetingBlockers],
+    prepTopics: moment.prepTopics,
     proposedSlots: [selectedSlot, ...moment.proposedSlots.filter((s) => s.id !== selectedSlot.id)].slice(0, 3),
     remainingTurns: 3,
     circuitBroken: false,
@@ -1382,10 +1912,12 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
       receptionId,
       guestToken,
       senderCard: {
-        name: String(senderRaw.name || local?.guestBrief.senderCard.name || '发起方创始人'),
+        name: String(senderRaw.name || local?.guestBrief.senderCard.name || '匿名发起'),
         title: String(senderRaw.title || local?.guestBrief.senderCard.title || '发起人 · 决策者本人'),
-        org: String(senderRaw.org || local?.guestBrief.senderCard.org || '认证商业项目'),
+        org: String(senderRaw.org || local?.guestBrief.senderCard.org || '已核验商业团队'),
         summary: String(senderRaw.summary || local?.guestBrief.senderCard.summary || ''),
+        whyYou: local?.guestBrief.senderCard.whyYou,
+        personalNote: local?.guestBrief.senderCard.personalNote || '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
       },
       categoryLabel: String(d.category_label || local?.guestBrief.categoryLabel || '商业直连 · 20 分钟初谈'),
       pathTrace: String(d.path_trace || local?.guestBrief.pathTrace || '经双向路径核实，非批量群发邀约'),
@@ -1424,15 +1956,18 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
     receptionId,
     guestToken,
     senderCard: {
-      name: '陈序',
-      title: '创始人 & CEO',
-      org: '星轴具身科技 (AxisMotion)',
-      summary: 'A 轮 $3M–$5M 领投沟通 · 首批 80 台工业关节执行器已交付北美客户试产',
+      name: '匿名发起',
+      title: '具身智能硬件创始人',
+      org: '种子轮后 · 推进北美试产',
+      summary: '具身智能灵巧手 · 已完成种子轮，正推进北美试产',
+      whyYou: fallbackBlueprint.recentPublicFact || fallbackBlueprint.commercialOverlap,
+      personalNote: '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
     },
     categoryLabel: '融资 · A 轮直连',
     pathTrace: fallbackBlueprint.pathTrace,
     commercialOverlap: fallbackBlueprint.commercialOverlap,
     preMeetingBlockers: [...fallbackBlueprint.preMeetingBlockers],
+    prepTopics: fallbackBlueprint.prepTopics,
     proposedSlots: buildUpcomingSlots(),
     remainingTurns: 3,
     circuitBroken: false,
@@ -1479,11 +2014,11 @@ export async function askGuestReception(
   if (isRedlineQuestion(question)) {
     return {
       answer:
-        '对方追问底价、估值或排他条款，已按发起方设定的硬边界自动停住——不会代为报价或承诺，请点击下方锁定 20 分钟时段由两位真人直谈。',
+        '这类具体条款我替对方留着，等两位真人见面时直接聊。现在可以直接在下方选一个 20 分钟时段。',
       remainingTurns: 0,
       circuitBroken: true,
       escalatedToOwner: true,
-      boundaryTag: '已按边界停住，留给真人亲谈',
+      boundaryTag: '留给真人面谈',
     };
   }
 
@@ -1526,13 +2061,13 @@ export function buildMutualCcIntro(params: {
 
   const checklist = [
     ...blockers.slice(0, 2),
-    `在 ${slot.label} 结束前 10 分钟，双方确认下一步带日期的明确动作或礼貌收口`,
+    `在 ${slot.label} 结束前 10 分钟，把今天的共识落成一件带日期的具体约定`,
   ];
 
   return {
-    subject: `正式引荐：${senderName}（${senderOrg}）<> ${peerName}（${peerOrg}）· ${categoryLabel.split('·')[0].trim()}`,
+    subject: `20 分钟轻聊：${senderName} <> ${peerName} · ${categoryLabel.split('·')[0].trim()}`,
     neutralOpening:
-      '双方均已确认见面意愿，现由中立主持完成正式引荐，并将在发出日历邀请后退场，不再打扰后续沟通。',
+      '双方都点头了。我帮你们把时间写进了日历，把今天最值得聊透的 2 个问题放在这里——现在我退场，把这段只属于你们的时间留给你们。',
     senderLine: `${senderName} · ${senderOrg}（发起方决策人）`,
     peerLine: `${peerName} · ${peerTitle} · ${peerOrg}`,
     alignmentChecklist: checklist,
@@ -1770,7 +2305,7 @@ export async function updateCanvasMemory(patch: {
   return nextSnapshot;
 }
 
-export function downloadMeetingIcs(intro: MutualCcIntro): void {
+export function downloadMeetingIcs(intro: MutualCcIntro, sharedQuestionsOnly?: [string, string]): void {
   const start = new Date(intro.slot.iso);
   const safeStart = Number.isNaN(start.getTime()) ? new Date(Date.now() + 86400_000) : start;
   const end = new Date(safeStart.getTime() + (intro.slot.durationMin || 20) * 60_000);
@@ -1783,17 +2318,19 @@ export function downloadMeetingIcs(intro: MutualCcIntro): void {
 
   const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 
+  // Physically isolated: ONLY neutral shared questions ever enter .ics; private twin reminders never serialize here.
+  const neutralItems = sharedQuestionsOnly ? [...sharedQuestionsOnly] : intro.alignmentChecklist.slice(0, 2);
   const description = [
     intro.neutralOpening,
     '',
-    '会前对齐清单：',
-    ...intro.alignmentChecklist.map((item, idx) => `${idx + 1}. ${item}`),
+    '双方共见讨论提纲：',
+    ...neutralItems.map((item, idx) => `${idx + 1}. ${item}`),
   ].join('\n');
 
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//LokaChat//Living Concierge 4.0//CN',
+    'PRODID:-//LokaChat//Porcelain 4.2//CN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
