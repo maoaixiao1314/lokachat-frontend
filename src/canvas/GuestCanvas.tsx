@@ -135,7 +135,12 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
     <div className="lc4-guest-shell">
       <header className="lc4-guest-header">
         <div className="lc4-brand">
-          <span className="lc4-brand-mark" aria-hidden="true">L</span>
+          <span className="lc4-brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 18 18" fill="none">
+              <circle cx="7.2" cy="9" r="4.1" stroke="#FFFFFF" strokeWidth="1.5" />
+              <circle cx="10.8" cy="9" r="4.1" stroke="rgba(147,197,253,0.95)" strokeWidth="1.5" />
+            </svg>
+          </span>
           <span className="lc4-brand-name">LokaChat</span>
         </div>
         <div className="lc4-guest-head-right">

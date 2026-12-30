@@ -24,8 +24,9 @@ import {
   type TwinLoungeRound,
   type UserBackgroundInput,
 } from './canvasApi';
+import { GlobeHorizon } from './GlobeHorizon';
 import { GuestCanvas } from './GuestCanvas';
-import { IncomingCallOverlay } from './IncomingCallOverlay';
+import { TwinParticleOrb } from './TwinParticleOrb';
 import {
   persistCanvasUserProfile,
   readCanvasUserProfile,
@@ -35,9 +36,10 @@ import {
 import './canvas.css';
 
 /* ── Types ── */
-type FlowStep = 'hero' | 'step1' | 'step2' | 'step3';
-type Step3Phase = 'chatting' | 'match_ready' | 'outreach' | 'confirmed';
-type Step2Mode = 'flow' | 'bind_only' | 'edit_profile';
+type AppView = 'landing' | 'studio';
+type ModalStep = null | 'who' | 'contact';
+type ModalOrigin = 'flow' | 'edit_profile';
+type StudioPhase = 'chatting' | 'match_ready' | 'outreach' | 'confirmed';
 
 interface GuestUrlParams {
   receptionId: string;
@@ -60,73 +62,94 @@ interface ChatFeedItem {
   roundNumber?: number;
 }
 
-/* ── Static Minimal Copy ── */
+interface KvRow {
+  label: string;
+  value: string;
+  tone?: 'default' | 'emerald' | 'amber';
+}
+
+/* ── Editorial Copy Constants ── */
 const HERO_PLACEHOLDERS = [
   '北美具身智能领投人',
   'AI Agent 创始 CTO',
-  '垂直 SaaS 战略买方',
+  '出海 SaaS 战略买方',
 ] as const;
 
-const HERO_QUICK_TAGS = [
-  { label: '北美具身智能领投人', value: '北美具身智能领投人' },
-  { label: 'AI 创始 CTO', value: 'AI Agent 创始 CTO' },
-  { label: '现金流战略买方', value: '垂直 SaaS 战略买方' },
-] as const;
-
-const HERO_TICKERS = [
-  '400,000+ 人脉网络 · 刚刚为旧金山与上海两位创始人完成双分身引荐',
-  '400,000+ 人脉网络 · 刚刚筛除 127 位不匹配人选，锁定 1 位直投合伙人',
-  '400,000+ 人脉网络 · 刚刚完成 1 次 AI 创始 CTO 匿名双向确认',
+const HERO_SHORTCUTS = [
+  { label: '北美具身智能领投', query: '北美具身智能领投人', prompt: STARTER_SCENARIOS[0].prompt },
+  { label: 'AI 创始 CTO', query: 'AI Agent 创始 CTO', prompt: STARTER_SCENARIOS[1].prompt },
+  { label: '战略买方', query: '出海 SaaS 战略买方', prompt: STARTER_SCENARIOS[2].prompt },
 ] as const;
 
 const CATEGORY_OPTIONS = [
   {
     id: 'investor',
     title: '投资人 / 领投合伙人',
-    sub: '找领投、上会拍板',
     prompt: STARTER_SCENARIOS[0].prompt,
   },
   {
     id: 'cto',
-    title: '创始 CTO / 核心合伙人',
-    sub: '0-1 联合创业',
+    title: '创始 CTO / 技术合伙人',
     prompt: STARTER_SCENARIOS[1].prompt,
   },
   {
     id: 'customer',
-    title: '商业客户 / 渠道合作',
-    sub: '精准业务拓展',
+    title: '客户与商业合作',
     prompt: '我想找有北美落地需求的企业客户与核心渠道合伙人，能直接推进试点与合作拍板，排除中介代理',
   },
   {
     id: 'buyer',
     title: '战略买方 / 并购方',
-    sub: '项目并购与合作',
     prompt: STARTER_SCENARIOS[2].prompt,
   },
   {
     id: 'expert',
     title: '行业专家 / 一线操盘手',
-    sub: '关键问题深聊',
     prompt: '我想找刚跨过北美硬件量产或出海规模化门槛的一线操盘手，约 20 分钟深聊关键避坑点，排除空谈顾问',
   },
 ] as const;
 
+const HOW_STEPS = [
+  {
+    num: '01',
+    title: '告诉分身你想见谁',
+    desc: '像给懂行的朋友发一句话一样简单。',
+  },
+  {
+    num: '02',
+    title: '双分身先聊 4 轮排雷',
+    desc: '核对方向、决策权，并自动守住你的底线。',
+  },
+  {
+    num: '03',
+    title: '双方都点头，直接约好时间',
+    desc: '自动发出正式引荐信与日程邀请，锁定 20 分钟初谈。',
+  },
+] as const;
+
+const AI_STEPS = [
+  { num: '01', title: '移交真实上下文' },
+  { num: '02', title: '你点头才发出' },
+  { num: '03', title: '双方确认自动拉通' },
+] as const;
+
+const CHANNEL_LIST = [
+  { key: 'whatsapp', label: 'WhatsApp' },
+  { key: 'imessage', label: 'iMessage' },
+  { key: 'linkedin', label: 'LinkedIn' },
+  { key: 'email', label: 'Email' },
+] as const;
+
 const COUNTRY_CODES = [
-  { code: '+86', label: '+86 中国' },
-  { code: '+1', label: '+1 美国' },
-  { code: '+852', label: '+852 香港' },
-  { code: '+65', label: '+65 新加坡' },
+  { code: '+86', label: '+86' },
+  { code: '+1', label: '+1' },
+  { code: '+852', label: '+852' },
+  { code: '+65', label: '+65' },
+  { code: '+44', label: '+44' },
+  { code: '+81', label: '+81' },
 ] as const;
 
 const DEFAULT_USER_INTRO = 'AI 硬件创始人 · A 轮融资中';
-
-const CHANNEL_ROWS = [
-  { key: 'whatsapp', label: 'WhatsApp', desc: '接收约见确认与关键动态' },
-  { key: 'imessage', label: 'iMessage', desc: '分身进展直达提醒' },
-  { key: 'linkedin', label: 'LinkedIn', desc: '同步公开履历与近期动态' },
-  { key: 'email', label: 'Email', desc: '自动发送引荐信与日历邀请' },
-] as const;
 
 /* ── Helpers ── */
 function readGuestParamsFromLocation(): GuestUrlParams | null {
@@ -150,6 +173,15 @@ function nowTimeLabel(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+function shortSlotLabel(slot: ProposedSlot): string {
+  return slot.label.replace(/^.*·\s*/, '');
+}
+
+function cleanAnonymousRole(raw?: string, fallback?: string): string {
+  if (!raw) return fallback || '已核验决策人';
+  return raw.replace(/\s*·\s*匿名\s*$/g, '').trim();
+}
+
 function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string): ChatFeedItem[] {
   const items: ChatFeedItem[] = [];
   for (const r of rounds) {
@@ -165,7 +197,7 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
         items.push({
           id: `r_${r.round}_shield`,
           kind: 'shield',
-          text: shieldText || '估值与排他条款留给两位真人面谈',
+          text: shieldText || '估值与排他条款已留给两位真人面谈',
           roundNumber: r.round,
         });
       }
@@ -177,7 +209,7 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
         items.push({
           id: `r_${r.round}_shield`,
           kind: 'shield',
-          text: shieldText || '估值与排他条款留给两位真人面谈',
+          text: shieldText || '估值与排他条款已留给两位真人面谈',
           roundNumber: r.round,
         });
       }
@@ -186,50 +218,42 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
   return items;
 }
 
-function extractThreeReasons(moment: MomentCardData): Array<{ label: string; detail: string; tone: 'emerald' | 'cobalt' | 'amber' }> {
-  if (moment.fourDimensions && moment.fourDimensions.length === 4) {
-    const picked = [moment.fourDimensions[0], moment.fourDimensions[1], moment.fourDimensions[3]];
-    return picked.map((item, idx) => ({
-      label: item.title,
-      detail: item.headline,
-      tone: idx === 0 ? 'emerald' : idx === 1 ? 'cobalt' : 'amber',
-    }));
-  }
+function buildKvRows(moment: MomentCardData): KvRow[] {
   if (moment.hardConclusions && moment.hardConclusions.length >= 3) {
-    return moment.hardConclusions.slice(0, 3).map((item, idx) => ({
-      label: item.label,
-      detail: item.detail,
-      tone: idx === 0 ? 'emerald' : idx === 1 ? 'cobalt' : 'amber',
-    }));
+    return [
+      { label: '方向契合', value: moment.hardConclusions[0].detail, tone: 'emerald' },
+      { label: '决策权限', value: moment.hardConclusions[1].detail, tone: 'default' },
+      { label: '底线核验', value: moment.hardConclusions[2].detail, tone: 'amber' },
+    ];
   }
   return [
-    { label: '方向契合', detail: moment.commercialOverlap, tone: 'emerald' },
-    { label: '路径真实', detail: moment.pathTrace, tone: 'cobalt' },
-    { label: '边界稳妥', detail: moment.shieldExplanation || '敏感条款已留给两位真人面谈', tone: 'amber' },
+    { label: '方向契合', value: moment.commercialOverlap, tone: 'emerald' },
+    { label: '决策权限', value: moment.regionAndStage || moment.pathTrace, tone: 'default' },
+    {
+      label: '底线核验',
+      value: moment.shieldExplanation || '已拦截敏感条款试探，留给真人当面确认',
+      tone: 'amber',
+    },
   ];
 }
 
-function shortSlotLabel(slot: ProposedSlot): string {
-  return slot.label.replace(/^.*·\s*/, '');
-}
+/* ── Minimal Precision SVG Icons ── */
+const BrandMark: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden="true">
+    <circle cx="7.2" cy="9" r="4.1" stroke="#FFFFFF" strokeWidth="1.5" />
+    <circle cx="10.8" cy="9" r="4.1" stroke="rgba(147,197,253,0.95)" strokeWidth="1.5" />
+  </svg>
+);
 
-/* ── Minimal Crisp Inline Icons ── */
-const IconArrowRight: React.FC<{ size?: number }> = ({ size = 15 }) => (
+const IconArrowRight: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M3.2 8h9.2M8.8 4.2 12.6 8l-3.8 3.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M3.2 8h9.2M8.8 4.2 12.6 8l-3.8 3.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
 const IconArrowLeft: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path d="M12.8 8H3.6M7.2 4.2 3.4 8l3.8 3.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconLock: React.FC<{ size?: number }> = ({ size = 18 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="3.2" y="7" width="9.6" height="6.8" rx="1.9" stroke="currentColor" strokeWidth="1.35" />
-    <path d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
   </svg>
 );
 
@@ -258,9 +282,15 @@ const IconChevronDown: React.FC<{ open?: boolean }> = ({ open }) => (
     viewBox="0 0 16 16"
     fill="none"
     aria-hidden="true"
-    style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 180ms ease' }}
+    style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)' }}
   >
-    <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const IconClose: React.FC = () => (
+  <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
   </svg>
 );
 
@@ -278,14 +308,23 @@ const IconCalendar: React.FC = () => (
   </svg>
 );
 
-const IconPhone: React.FC = () => (
-  <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M4.2 2.4h2.1l.9 2.7-1.4 1a8.6 8.6 0 0 0 4.1 4.1l1-1.4 2.7.9v2.1a1.2 1.2 0 0 1-1.3 1.2C6.4 12.6 3.4 9.6 3 3.7a1.2 1.2 0 0 1 1.2-1.3Z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
+const IconMailMini: React.FC = () => (
+  <svg width={12} height={12} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="2" y="3.5" width="12" height="9" rx="1.7" stroke="currentColor" strokeWidth="1.35" />
+    <path d="m2.6 4.4 5.4 4 5.4-4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const IconClaudeGlyph: React.FC = () => (
+  <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M8 1.8v12.4M1.8 8h12.4M3.6 3.6l8.8 8.8M12.4 3.6l-8.8 8.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+);
+
+const IconChatGptGlyph: React.FC = () => (
+  <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="8" cy="8" r="5.6" stroke="currentColor" strokeWidth="1.3" />
+    <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.3" />
   </svg>
 );
 
@@ -293,95 +332,81 @@ const IconChannelGlyph: React.FC<{ channel: string }> = ({ channel }) => {
   switch (channel) {
     case 'whatsapp':
       return (
-        <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M8 2.2a5.5 5.5 0 0 0-4.7 8.4L2.5 13.5l3-.8A5.5 5.5 0 1 0 8 2.2Z" stroke="#147A5B" strokeWidth="1.3" strokeLinejoin="round" />
-          <path d="M6.2 6.1c.2 1.4 1.6 2.9 3.1 3.2l.7-.7c.2-.2.5-.2.7 0l.7.6" stroke="#147A5B" strokeWidth="1.2" strokeLinecap="round" />
+        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2.2a5.5 5.5 0 0 0-4.7 8.4L2.5 13.5l3-.8A5.5 5.5 0 1 0 8 2.2Z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
         </svg>
       );
     case 'imessage':
       return (
-        <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M8 2.6c3.2 0 5.7 2.1 5.7 4.7s-2.5 4.7-5.7 4.7c-.8 0-1.6-.1-2.3-.4L2.8 13l.7-2.6A4.4 4.4 0 0 1 2.3 7.3C2.3 4.7 4.8 2.6 8 2.6Z" stroke="#2563EB" strokeWidth="1.3" strokeLinejoin="round" />
+        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2.6c3.2 0 5.7 2.1 5.7 4.7s-2.5 4.7-5.7 4.7c-.8 0-1.6-.1-2.3-.4L2.8 13l.7-2.6A4.4 4.4 0 0 1 2.3 7.3C2.3 4.7 4.8 2.6 8 2.6Z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
         </svg>
       );
     case 'linkedin':
       return (
-        <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.4" stroke="currentColor" strokeWidth="1.3" />
-          <path d="M5.2 7v3.8M5.2 5v.1M7.8 10.8V7m0 1.4c0-1 1-1.5 1.8-1.5s1.4.6 1.4 1.7v2.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" stroke="currentColor" strokeWidth="1.25" />
+          <path d="M5.2 7v3.8M5.2 5v.1M7.8 10.8V7m0 1.4c0-1 1-1.5 1.8-1.5s1.4.6 1.4 1.7v2.2" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
         </svg>
       );
     default:
       return (
-        <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="2" y="3.5" width="12" height="9" rx="1.8" stroke="currentColor" strokeWidth="1.3" />
-          <path d="m2.5 4.4 5.5 4 5.5-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <svg width={14} height={14} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2" y="3.5" width="12" height="9" rx="1.8" stroke="currentColor" strokeWidth="1.25" />
+          <path d="m2.5 4.4 5.5 4 5.5-4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
   }
 };
 
-/* ── Quiet Architectural Convergence SVG (Hero Footer) ── */
-const HeroConvergenceLines: React.FC = () => (
-  <svg
-    className="lc4-hero-lines-svg"
-    viewBox="0 0 640 56"
-    fill="none"
-    preserveAspectRatio="xMidYMid meet"
-    aria-hidden="true"
-  >
-    {/* Subtle pale grey converging filaments */}
-    <path d="M 24 8 C 120 8, 150 28, 224 28" stroke="rgba(23,35,53,0.09)" strokeWidth="1" />
-    <path d="M 24 18 C 110 18, 148 28, 224 28" stroke="rgba(23,35,53,0.11)" strokeWidth="1" />
-    <path d="M 24 38 C 110 38, 148 28, 224 28" stroke="rgba(23,35,53,0.11)" strokeWidth="1" />
-    <path d="M 24 48 C 120 48, 150 28, 224 28" stroke="rgba(23,35,53,0.09)" strokeWidth="1" />
-    {/* Soft cobalt converging thread */}
-    <path d="M 24 28 L 570 28" stroke="url(#lc4LineGrad)" strokeWidth="1.35" strokeLinecap="round" />
-    <defs>
-      <linearGradient id="lc4LineGrad" x1="24" y1="28" x2="570" y2="28" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="rgba(23,35,53,0.12)" />
-        <stop offset="35%" stopColor="rgba(37,99,235,0.52)" />
-        <stop offset="72%" stopColor="rgba(37,99,235,0.72)" />
-        <stop offset="100%" stopColor="rgba(20,122,91,0.68)" />
-      </linearGradient>
-    </defs>
-    {/* 3 calm nodes */}
-    <circle cx="224" cy="28" r="4" fill="#FFFFFF" stroke="#2563EB" strokeWidth="1.6" />
-    <circle cx="400" cy="28" r="4" fill="#FFFFFF" stroke="#2563EB" strokeWidth="1.6" />
-    <circle cx="570" cy="28" r="4.5" fill="#147A5B" stroke="#FFFFFF" strokeWidth="1.5" />
-    <text x="224" y="48" textAnchor="middle" fill="#6B7482" fontSize="11" fontWeight="500">你的分身</text>
-    <text x="400" y="48" textAnchor="middle" fill="#6B7482" fontSize="11" fontWeight="500">1 位对方分身</text>
-    <text x="570" y="48" textAnchor="middle" fill="#147A5B" fontSize="11" fontWeight="500">真人见面</text>
-  </svg>
-);
-
+/* ── Main Component ── */
 export const SingleCanvasApp: React.FC = () => {
   const privy = usePrivyBridge();
 
-  /* ── Direct guest invite link ── */
+  /* ── Direct guest URL support (?guest=...) ── */
   const [directGuestParams] = useState<GuestUrlParams | null>(() => readGuestParamsFromLocation());
 
-  /* ── User Profile & Registration State ── */
+  /* ── Core View & Modal State ── */
   const [userProfile, setUserProfile] = useState<CanvasUserProfile | null>(() => readCanvasUserProfile());
-  const [step, setStep] = useState<FlowStep>('hero');
-  const [step2Mode, setStep2Mode] = useState<Step2Mode>('flow');
-  const [returnStep, setReturnStep] = useState<FlowStep>('hero');
+  const [view, setView] = useState<AppView>('landing');
+  const [modalStep, setModalStep] = useState<ModalStep>(null);
+  const [modalOrigin, setModalOrigin] = useState<ModalOrigin>('flow');
 
-  /* ── Hero State ── */
+  /* ── Landing State ── */
   const [heroQuery, setHeroQuery] = useState('');
+  const [heroFocused, setHeroFocused] = useState(false);
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
-  const [tickerIdx, setTickerIdx] = useState(0);
-  const heroInputRef = useRef<HTMLInputElement | null>(null);
+  const [howActiveIdx, setHowActiveIdx] = useState<0 | 1 | 2>(1);
+  const [howPaused, setHowPaused] = useState(false);
+  const [mcpClient, setMcpClient] = useState<'claude' | 'chatgpt'>('claude');
+  const [mcpJsonOpen, setMcpJsonOpen] = useState(false);
+  const [connectedChannels, setConnectedChannels] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return ['email'];
+    try {
+      const raw = window.localStorage.getItem('lokachat_channels_v1');
+      return raw ? (JSON.parse(raw) as string[]) : ['email'];
+    } catch {
+      return ['email'];
+    }
+  });
 
-  /* ── Mission / Step 1 & Step 3 State ── */
+  /* ── Mission / Studio State ── */
   const [selectedPrompt, setSelectedPrompt] = useState('');
   const [missionId, setMissionId] = useState('');
   const [missionVersion, setMissionVersion] = useState(1);
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [moment, setMoment] = useState<MomentCardData | null>(null);
   const [loadingMission, setLoadingMission] = useState(false);
+  const [studioPhase, setStudioPhase] = useState<StudioPhase>('chatting');
+  const [visibleChatCount, setVisibleChatCount] = useState(0);
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [outreachStep, setOutreachStep] = useState<0 | 1 | 2 | 3>(0);
+  const [reception, setReception] = useState<ReceptionData | null>(null);
+  const [ccIntro, setCcIntro] = useState<MutualCcIntro | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
 
-  /* ── Step 2 Form State (Email + SMS OTP + 1-line intro) ── */
+  /* ── Contact Verification Form State (Modal 02/02) ── */
   const [formEmail, setFormEmail] = useState(() => readCanvasUserProfile()?.email || '');
   const [formCc, setFormCc] = useState(() => readCanvasUserProfile()?.countryCode || '+86');
   const [formPhone, setFormPhone] = useState(() => readCanvasUserProfile()?.phone || '');
@@ -393,84 +418,22 @@ export const SingleCanvasApp: React.FC = () => {
   const [formVerifying, setFormVerifying] = useState(false);
   const [formIntro, setFormIntro] = useState(() => readCanvasUserProfile()?.userBio || DEFAULT_USER_INTRO);
   const [formError, setFormError] = useState('');
-  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
-  /* ── Step 3 Sub-States ── */
-  const [step3Phase, setStep3Phase] = useState<Step3Phase>('chatting');
-  const [visibleChatCount, setVisibleChatCount] = useState(0);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [selectedSlotId, setSelectedSlotId] = useState('');
-  const [outreachStep, setOutreachStep] = useState<0 | 1 | 2 | 3>(0);
-  const [reception, setReception] = useState<ReceptionData | null>(null);
-  const [ccIntro, setCcIntro] = useState<MutualCcIntro | null>(null);
-  const [busyAction, setBusyAction] = useState(false);
-  const chatScrollRef = useRef<HTMLDivElement | null>(null);
-  const timersRef = useRef<number[]>([]);
-
-  /* ── Incoming Call Overlay ── */
-  const [incomingCallOpen, setIncomingCallOpen] = useState(false);
-  const [pendingCallPayload, setPendingCallPayload] = useState<{
-    peerName: string;
-    peerTitle: string;
-    peerOrg: string;
-    slotLabel: string;
-    intro: MutualCcIntro;
-    slot: ProposedSlot;
-    notifId?: string;
-  } | null>(null);
-
-  /* ── Header Popovers & Drawers (strictly Channels + Messages + Account) ── */
-  const [channelsOpen, setChannelsOpen] = useState(false);
-  const [channelsTab, setChannelsTab] = useState<'channels' | 'mcp'>('channels');
-  const [mcpClient, setMcpClient] = useState<'claude' | 'chatgpt'>('claude');
-  const [connectedChannels, setConnectedChannels] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = window.localStorage.getItem('lokachat_channels_v1');
-      return raw ? (JSON.parse(raw) as string[]) : ['email'];
-    } catch {
-      return ['email'];
-    }
-  });
+  /* ── Topbar Popovers (ZERO unread red dots on initial load!) ── */
+  const [notifications, setNotifications] = useState<CanvasNotification[]>([]);
   const [messagesOpen, setMessagesOpen] = useState(false);
+  const [mcpDrawerOpen, setMcpDrawerOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const accountAnchorRef = useRef<HTMLDivElement | null>(null);
-
-  const [notifications, setNotifications] = useState<CanvasNotification[]>(() => {
-    const initial = readCanvasUserProfile();
-    if (initial?.phoneVerified && initial.maskedPhone) {
-      return [
-        {
-          id: 'n_init_bound',
-          title: `已绑定 ${initial.maskedPhone}`,
-          detail: '对方点头后将通过邮件与语音来电通知你。',
-          timeLabel: '已就绪',
-          read: true,
-          action: 'bind',
-        },
-      ];
-    }
-    return [
-      {
-        id: 'n_init_welcome',
-        title: '尚未绑定手机号',
-        detail: '绑定后可在对方确认时接收语音来电提醒。',
-        timeLabel: '刚刚',
-        read: false,
-        action: 'bind',
-      },
-    ];
-  });
-
   const [toast, setToast] = useState('');
+
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const accountAnchorRef = useRef<HTMLDivElement | null>(null);
+  const timersRef = useRef<number[]>([]);
 
   /* ── Derived Data ── */
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
-
-  const twinName = useMemo(
-    () => userProfile?.twinName || '我的分身',
-    [userProfile?.twinName],
-  );
+  const twinName = useMemo(() => userProfile?.twinName || '我的分身', [userProfile?.twinName]);
 
   const senderDisplayName = useMemo(() => {
     if (userProfile?.email) return userProfile.email.split('@')[0];
@@ -498,19 +461,16 @@ export const SingleCanvasApp: React.FC = () => {
     if (!moment) return [];
     return buildChatFeedFromRounds(
       moment.loungeRounds,
-      moment.shieldExplanation || '估值与排他条款留给两位真人面谈',
+      moment.shieldExplanation || '估值与排他条款已留给两位真人面谈',
     );
   }, [moment]);
 
-  const threeReasons = useMemo(() => (moment ? extractThreeReasons(moment) : []), [moment]);
-
+  const kvRows = useMemo(() => (moment ? buildKvRows(moment) : []), [moment]);
   const displaySlots = useMemo(() => (moment ? moment.proposedSlots.slice(0, 2) : []), [moment]);
-
   const activeSlot = useMemo(
     () => displaySlots.find((s) => s.id === selectedSlotId) || displaySlots[0] || null,
     [displaySlots, selectedSlotId],
   );
-
   const mcpSnippet = useMemo(() => getMcpConfigSnippet(), []);
 
   /* ── Timers & Utility ── */
@@ -531,29 +491,31 @@ export const SingleCanvasApp: React.FC = () => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((cur) => (cur === msg ? '' : cur));
-    }, 2300);
+    }, 2400);
   }, []);
 
   const pushNotification = useCallback((item: Omit<CanvasNotification, 'id' | 'timeLabel'>): string => {
     const id = `n_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setNotifications((prev) => [{ ...item, id, timeLabel: nowTimeLabel() }, ...prev.slice(0, 14)]);
+    setNotifications((prev) => [{ ...item, id, timeLabel: nowTimeLabel() }, ...prev.slice(0, 12)]);
     return id;
   }, []);
 
-  /* ── Soft Hero Rotators ── */
+  /* ── Smooth Hero Placeholder & Story Step Auto-Cycle ── */
   useEffect(() => {
-    if (step !== 'hero') return;
-    const pTimer = window.setInterval(() => {
+    if (view !== 'landing') return;
+    const id = window.setInterval(() => {
       setPlaceholderIdx((i) => (i + 1) % HERO_PLACEHOLDERS.length);
     }, 3600);
-    const tTimer = window.setInterval(() => {
-      setTickerIdx((i) => (i + 1) % HERO_TICKERS.length);
-    }, 4500);
-    return () => {
-      window.clearInterval(pTimer);
-      window.clearInterval(tTimer);
-    };
-  }, [step]);
+    return () => window.clearInterval(id);
+  }, [view]);
+
+  useEffect(() => {
+    if (view !== 'landing' || howPaused) return;
+    const id = window.setInterval(() => {
+      setHowActiveIdx((prev) => (((prev + 1) % 3) as 0 | 1 | 2));
+    }, 5200);
+    return () => window.clearInterval(id);
+  }, [view, howPaused]);
 
   /* ── OTP Countdown ── */
   useEffect(() => {
@@ -566,8 +528,9 @@ export const SingleCanvasApp: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setChannelsOpen(false);
+        setModalStep(null);
         setMessagesOpen(false);
+        setMcpDrawerOpen(false);
         setAccountOpen(false);
       }
     };
@@ -586,15 +549,25 @@ export const SingleCanvasApp: React.FC = () => {
     return () => window.removeEventListener('mousedown', onMouseDown);
   }, [accountOpen]);
 
-  /* ── Step 3A: Stream 4-Round Chat Bubbles (~4.5s) ── */
+  /* ── Lock body scroll when modal or call open ── */
   useEffect(() => {
-    if (step !== 'step3' || step3Phase !== 'chatting' || !moment || chatFeed.length === 0) return;
+    if (!modalStep && !mcpDrawerOpen && !messagesOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [modalStep, mcpDrawerOpen, messagesOpen]);
+
+  /* ── Studio State A: 4-Round Twin Chat Auto-Stream (~4.2s) ── */
+  useEffect(() => {
+    if (view !== 'studio' || studioPhase !== 'chatting' || !moment || chatFeed.length === 0) return;
     setVisibleChatCount(0);
     const stepTimers: number[] = [];
-    const totalItems = chatFeed.length;
-    const perItemMs = Math.max(300, Math.round(4100 / totalItems));
+    const total = chatFeed.length;
+    const perItemMs = Math.max(280, Math.round(3700 / total));
 
-    for (let i = 1; i <= totalItems; i += 1) {
+    for (let i = 1; i <= total; i += 1) {
       stepTimers.push(
         window.setTimeout(() => {
           setVisibleChatCount(i);
@@ -610,30 +583,30 @@ export const SingleCanvasApp: React.FC = () => {
 
     stepTimers.push(
       window.setTimeout(() => {
-        setStep3Phase('match_ready');
+        setStudioPhase('match_ready');
         pushNotification({
-          title: '双分身 4 轮深聊通过',
-          detail: `已筛除 ${moment.funnelStats?.eliminated ?? 127} 位，已守住底线 1 次。`,
+          title: '双分身 4 轮核验通过',
+          detail: `已从 ${moment.funnelStats?.total ?? 128} 位中锁定 1 位决策人，等待你的决定。`,
           read: false,
           action: 'match_ready',
         });
-      }, totalItems * perItemMs + 550),
+      }, total * perItemMs + 500),
     );
 
     return () => {
       stepTimers.forEach((id) => window.clearTimeout(id));
     };
-  }, [step, step3Phase, moment, chatFeed.length, pushNotification]);
+  }, [view, studioPhase, moment, chatFeed.length, pushNotification]);
 
-  /* ── Actions ── */
-  const resetToHero = useCallback(() => {
+  /* ── Navigation & Mission Actions ── */
+  const resetToLanding = useCallback(() => {
     clearAllTimers();
-    setIncomingCallOpen(false);
-    setChannelsOpen(false);
+    setModalStep(null);
     setMessagesOpen(false);
+    setMcpDrawerOpen(false);
     setAccountOpen(false);
-    setStep('hero');
-    setStep3Phase('chatting');
+    setView('landing');
+    setStudioPhase('chatting');
     setTranscriptOpen(false);
     setOutreachStep(0);
     setMoment(null);
@@ -641,22 +614,42 @@ export const SingleCanvasApp: React.FC = () => {
     setCcIntro(null);
     setCandidateIndex(0);
     setVisibleChatCount(0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [clearAllTimers]);
+
+  const scrollToSection = useCallback(
+    (sectionId: string) => {
+      setMessagesOpen(false);
+      setAccountOpen(false);
+      setMcpDrawerOpen(false);
+      if (view !== 'landing') {
+        setView('landing');
+        window.setTimeout(() => {
+          document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+        return;
+      }
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [view],
+  );
 
   const startMissionChat = useCallback(
     async (promptText: string, overrideBg?: UserBackgroundInput) => {
       const cleanPrompt = promptText.trim() || STARTER_SCENARIOS[0].prompt;
       clearAllTimers();
+      setModalStep(null);
       setSelectedPrompt(cleanPrompt);
       setLoadingMission(true);
-      setStep('step3');
-      setStep3Phase('chatting');
+      setView('studio');
+      setStudioPhase('chatting');
       setTranscriptOpen(false);
       setVisibleChatCount(0);
       setOutreachStep(0);
       setReception(null);
       setCcIntro(null);
       setCandidateIndex(0);
+      window.scrollTo({ top: 0, behavior: 'auto' });
 
       const bg = overrideBg || userBackground;
       const combined = bg.userBio ? `${cleanPrompt}（背景：${bg.userBio}）` : cleanPrompt;
@@ -670,27 +663,52 @@ export const SingleCanvasApp: React.FC = () => {
     [clearAllTimers, userBackground],
   );
 
-  const handleHeroSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    setStep('step1');
+  const openOnboardingModal = (prefillQuery?: string) => {
+    if (prefillQuery !== undefined) {
+      setHeroQuery(prefillQuery);
+    }
+    setModalOrigin('flow');
+    setFormError('');
+    setModalStep('who');
   };
 
-  const handleSelectCategory = (promptText: string) => {
+  const handleHeroSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = heroQuery.trim();
+    if (trimmed && userProfile?.phoneVerified) {
+      void startMissionChat(`我想认识${trimmed}`);
+      return;
+    }
+    openOnboardingModal();
+  };
+
+  const handleShortcutClick = (query: string, prompt: string) => {
+    setHeroQuery(query);
+    setSelectedPrompt(prompt);
+    if (userProfile?.phoneVerified) {
+      void startMissionChat(prompt);
+      return;
+    }
+    setModalOrigin('flow');
+    setFormError('');
+    setModalStep('who');
+  };
+
+  const handlePickWho = (promptText: string) => {
     setSelectedPrompt(promptText);
     if (userProfile?.phoneVerified) {
       void startMissionChat(promptText);
       return;
     }
-    setStep2Mode('flow');
+    setModalOrigin('flow');
     setFormError('');
-    setStep('step2');
+    setModalStep('contact');
   };
 
-  const openBindPhoneStep = (mode: 'bind_only' | 'edit_profile') => {
+  const openEditProfileModal = () => {
     setAccountOpen(false);
     setMessagesOpen(false);
-    setReturnStep(step === 'step2' ? returnStep : step);
-    setStep2Mode(mode);
+    setModalOrigin('edit_profile');
     setFormEmail(userProfile?.email || '');
     setFormCc(userProfile?.countryCode || '+86');
     setFormPhone(userProfile?.phone || '');
@@ -699,10 +717,10 @@ export const SingleCanvasApp: React.FC = () => {
     setFormCodeSent(false);
     setFormDemoCode('');
     setFormError('');
-    setStep('step2');
+    setModalStep('contact');
   };
 
-  /* ── Step 2: SMS OTP & Save Profile ── */
+  /* ── Contact Verification (SMS OTP + Profile Persist) ── */
   const cleanEmail = formEmail.trim().toLowerCase();
   const cleanPhoneDigits = formPhone.replace(/[^\d]/g, '');
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
@@ -738,7 +756,7 @@ export const SingleCanvasApp: React.FC = () => {
     window.setTimeout(() => codeInputRef.current?.focus(), 60);
   };
 
-  const handleStep2Submit = async (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     if (!isEmailValid) {
@@ -811,22 +829,19 @@ export const SingleCanvasApp: React.FC = () => {
 
     persistCanvasUserProfile(nextProfile);
     setUserProfile(nextProfile);
-    pushNotification({
-      title: `已绑定 ${nextProfile.maskedPhone}`,
-      detail: '确认约见后将通过邮件与语音来电通知你。',
-      read: true,
-      action: 'bind',
-    });
 
-    if (step2Mode === 'flow') {
-      void startMissionChat(selectedPrompt || heroQuery || STARTER_SCENARIOS[0].prompt, {
-        twinName: resolvedTwinName,
-        userRole: finalIntro,
-        userBio: finalIntro,
-      });
+    if (modalOrigin === 'flow') {
+      void startMissionChat(
+        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : STARTER_SCENARIOS[0].prompt),
+        {
+          twinName: resolvedTwinName,
+          userRole: finalIntro,
+          userBio: finalIntro,
+        },
+      );
     } else {
-      showToast('已保存联络方式');
-      setStep(returnStep);
+      setModalStep(null);
+      showToast('已更新联络方式');
     }
   };
 
@@ -843,18 +858,19 @@ export const SingleCanvasApp: React.FC = () => {
     setFormCodeSent(false);
     setFormDemoCode('');
     setFormIntro(DEFAULT_USER_INTRO);
+    setNotifications([]);
     setAccountOpen(false);
-    resetToHero();
-    showToast('已清除本地绑定信息');
+    resetToLanding();
+    showToast('已重置本地资料');
   };
 
-  /* ── Step 3B: Switch to Next Candidate ── */
+  /* ── Studio Actions ── */
   const handleNextCandidate = async () => {
     if (!moment || busyAction) return;
     clearAllTimers();
     setBusyAction(true);
     setTranscriptOpen(false);
-    setStep3Phase('chatting');
+    setStudioPhase('chatting');
     setVisibleChatCount(0);
 
     await decideCanvasMoment({
@@ -878,16 +894,15 @@ export const SingleCanvasApp: React.FC = () => {
     setMoment(refined.moment);
     setSelectedSlotId(refined.moment.proposedSlots[0]?.id || '');
     setBusyAction(false);
-    showToast('已为你换下一位候选人');
+    showToast('已切换下一位候选人');
   };
 
-  /* ── Step 3C: Confirm Interest -> Automated Outreach -> Incoming Call -> Confirmed ── */
   const handleConfirmMeet = async () => {
     if (!moment || !activeSlot || busyAction) return;
     clearAllTimers();
     setBusyAction(true);
     setOutreachStep(1);
-    setStep3Phase('outreach');
+    setStudioPhase('outreach');
 
     const decideRes = await decideCanvasMoment({
       moment,
@@ -913,13 +928,6 @@ export const SingleCanvasApp: React.FC = () => {
     });
     setReception(rcp);
     setBusyAction(false);
-
-    pushNotification({
-      title: '已自动发出引荐邀请',
-      detail: `已邀请对方确认「${activeSlot.label}」20 分钟会面。`,
-      read: true,
-      action: 'outreach',
-    });
 
     scheduleTimer(() => setOutreachStep(2), 900);
 
@@ -973,122 +981,43 @@ export const SingleCanvasApp: React.FC = () => {
         setCcIntro(intro);
         setOutreachStep(3);
 
-        const readable = formatReadableDateTime(activeSlot.iso);
-        const notifId = pushNotification({
+        pushNotification({
           title: `引荐已确认 · ${shortSlotLabel(activeSlot)}`,
           detail: `${updatedMoment.peer.name}（${updatedMoment.peer.title} · ${updatedMoment.peer.org}）已确认与你见面。`,
           read: false,
           action: 'confirmed',
         });
 
-        setPendingCallPayload({
-          peerName: updatedMoment.peer.name,
-          peerTitle: updatedMoment.peer.title,
-          peerOrg: updatedMoment.peer.org,
-          slotLabel: readable,
-          intro,
-          slot: activeSlot,
-          notifId,
-        });
-        setIncomingCallOpen(true);
+        scheduleTimer(() => {
+          setView('studio');
+          setStudioPhase('confirmed');
+        }, 650);
       } catch {
-        setStep3Phase('confirmed');
+        setStudioPhase('confirmed');
       }
-    }, 2800);
-  };
-
-  /* ── Trigger Incoming Call Test (from Messages drawer) ── */
-  const handleTestIncomingCall = async () => {
-    setMessagesOpen(false);
-    let targetMoment = moment;
-    if (!targetMoment) {
-      const res = await delegateCanvasMission(STARTER_SCENARIOS[0].prompt, undefined, userBackground);
-      setMissionId(res.missionId);
-      setMissionVersion(res.version);
-      setMoment(res.moment);
-      setSelectedSlotId(res.moment.proposedSlots[0]?.id || '');
-      targetMoment = res.moment;
-    }
-    const slot = targetMoment.proposedSlots.find((s) => s.id === selectedSlotId) || targetMoment.proposedSlots[0];
-    const intro =
-      ccIntro ||
-      buildMutualCcIntro({
-        senderName: senderDisplayName,
-        senderOrg: userProfile?.userRole || formIntro.trim() || '发起方决策人',
-        peerName: targetMoment.peer.name,
-        peerTitle: targetMoment.peer.title,
-        peerOrg: targetMoment.peer.org,
-        slot,
-        blockers: targetMoment.preMeetingBlockers,
-        categoryLabel: targetMoment.categoryLabel,
-        commitmentId: targetMoment.commitmentId,
-        defaultPromiseText: targetMoment.defaultPromiseText,
-        defaultPromiseDue: targetMoment.defaultPromiseDue,
-      });
-    setCcIntro(intro);
-    const readable = formatReadableDateTime(slot.iso);
-    const notifId = pushNotification({
-      title: `引荐已确认 · ${shortSlotLabel(slot)}`,
-      detail: `${targetMoment.peer.name}（${targetMoment.peer.title} · ${targetMoment.peer.org}）已确认与你见面。`,
-      read: false,
-      action: 'confirmed',
-    });
-    setPendingCallPayload({
-      peerName: targetMoment.peer.name,
-      peerTitle: targetMoment.peer.title,
-      peerOrg: targetMoment.peer.org,
-      slotLabel: readable,
-      intro,
-      slot,
-      notifId,
-    });
-    setIncomingCallOpen(true);
-  };
-
-  const handleAcceptCall = () => {
-    setIncomingCallOpen(false);
-    if (pendingCallPayload) {
-      if (pendingCallPayload.notifId) {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === pendingCallPayload.notifId ? { ...n, read: true } : n)),
-        );
-      }
-      setCcIntro(pendingCallPayload.intro);
-      setStep('step3');
-      setStep3Phase('confirmed');
-    }
-  };
-
-  const handleDeclineCall = () => {
-    setIncomingCallOpen(false);
-    if (pendingCallPayload) {
-      setCcIntro(pendingCallPayload.intro);
-      setStep('step3');
-      setStep3Phase('confirmed');
-      showToast('已保存引荐详情，可随时查看');
-    }
+    }, 2200);
   };
 
   const handleNotificationClick = (n: CanvasNotification) => {
     setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
     setMessagesOpen(false);
-    if (n.action === 'bind') {
-      openBindPhoneStep(userProfile?.phoneVerified ? 'edit_profile' : 'bind_only');
-      return;
-    }
     if (n.action === 'confirmed' && ccIntro) {
-      setStep('step3');
-      setStep3Phase('confirmed');
+      setView('studio');
+      setStudioPhase('confirmed');
       return;
     }
     if (n.action === 'outreach' && reception) {
-      setStep('step3');
-      setStep3Phase('outreach');
+      setView('studio');
+      setStudioPhase('outreach');
       return;
     }
     if (n.action === 'match_ready' && moment) {
-      setStep('step3');
-      setStep3Phase('match_ready');
+      setView('studio');
+      setStudioPhase('match_ready');
+      return;
+    }
+    if (n.action === 'bind') {
+      openEditProfileModal();
     }
   };
 
@@ -1101,7 +1030,7 @@ export const SingleCanvasApp: React.FC = () => {
       } catch {
         // ignore
       }
-      showToast(exists ? '已关闭同步' : '已开启同步');
+      showToast(exists ? '已断开同步' : '已开启同步');
       return next;
     });
   };
@@ -1115,7 +1044,7 @@ export const SingleCanvasApp: React.FC = () => {
     }
   };
 
-  /* ── Render Direct Guest Invitation URL ── */
+  /* ── Render Guest Invitation Page (?guest=...) ── */
   if (directGuestParams) {
     return (
       <div className="lc4-root">
@@ -1127,7 +1056,7 @@ export const SingleCanvasApp: React.FC = () => {
     );
   }
 
-  /* ── Derived Display Helpers for Step 2 & Step 3 ── */
+  /* ── Derived Display Helpers ── */
   const previewEmail = cleanEmail || 'name@company.com';
   const previewPhone = cleanPhoneDigits
     ? maskPhoneDisplay(formCc, cleanPhoneDigits)
@@ -1142,68 +1071,108 @@ export const SingleCanvasApp: React.FC = () => {
   const chatProgressPct =
     chatFeed.length > 0 ? Math.min(100, Math.round((visibleChatCount / chatFeed.length) * 100)) : 8;
 
-  const outreachProgressPct = outreachStep === 0 ? 15 : outreachStep === 1 ? 38 : outreachStep === 2 ? 72 : 100;
+  const outreachProgressPct =
+    outreachStep === 0 ? 14 : outreachStep === 1 ? 38 : outreachStep === 2 ? 74 : 100;
+
+  const visibleChatItems = useMemo(
+    () => chatFeed.slice(0, visibleChatCount),
+    [chatFeed, visibleChatCount],
+  );
+
+  const activeSpeaker = useMemo<'mine' | 'peer' | 'both'>(() => {
+    for (let i = visibleChatItems.length - 1; i >= 0; i -= 1) {
+      const k = visibleChatItems[i].kind;
+      if (k === 'mine') return 'mine';
+      if (k === 'peer') return 'peer';
+    }
+    return 'both';
+  }, [visibleChatItems]);
+
+  const roleHeadline = cleanAnonymousRole(moment?.anonymousRoleLabel, '北美硬科技基金合伙人');
+  const peerEmailResolved =
+    ccIntro?.peerEmail ||
+    (moment?.peer.name
+      ? `${moment.peer.name.replace(/\s+/g, '.').toLowerCase()}@granitefrontier.com`
+      : 'david.chen@granitefrontier.com');
 
   return (
-    <div className={`lc4-root ${step === 'hero' ? 'is-hero-locked' : ''}`}>
-      {/* ── Minimal 60px Topbar ── */}
+    <div className={`lc4-root ${view === 'studio' ? 'is-studio' : 'is-landing'}`}>
+      {/* ── Ultra-Minimal 64px Header ── */}
       <header className="lc4-topbar">
         <div className="lc4-topbar-inner">
-          <button type="button" className="lc4-brand" onClick={resetToHero} aria-label="返回首页">
-            <span className="lc4-brand-mark" aria-hidden="true">L</span>
+          <button type="button" className="lc4-brand" onClick={resetToLanding} aria-label="LokaChat 首页">
+            <span className="lc4-brand-mark" aria-hidden="true">
+              <BrandMark size={15} />
+            </span>
             <span className="lc4-brand-name">LokaChat</span>
           </button>
 
-          <nav className="lc4-topbar-right" aria-label="快捷入口">
+          <nav className="lc4-topbar-right" aria-label="主导航">
             <button
               type="button"
               className="lc4-nav-link"
-              onClick={() => {
-                setMessagesOpen(false);
-                setAccountOpen(false);
-                setChannelsOpen(true);
-              }}
+              onClick={() => (view === 'landing' ? scrollToSection('how-it-works') : resetToLanding())}
             >
-              渠道
+              工作方式
             </button>
 
             <button
               type="button"
-              className="lc4-nav-link lc4-nav-msg"
-              onClick={() => {
-                setChannelsOpen(false);
-                setAccountOpen(false);
-                setMessagesOpen(true);
-              }}
+              className="lc4-nav-link"
+              onClick={() => (view === 'landing' ? scrollToSection('your-ai') : setMcpDrawerOpen(true))}
             >
-              <span>消息</span>
-              {unreadCount > 0 && <span className="lc4-unread-dot" aria-label={`${unreadCount} 条未读`} />}
+              接入 AI
             </button>
+
+            {notifications.length > 0 && (
+              <button
+                type="button"
+                className="lc4-nav-pill-msg"
+                onClick={() => {
+                  setMessagesOpen(true);
+                  setAccountOpen(false);
+                }}
+              >
+                <span>消息</span>
+                {unreadCount > 0 && <i className="lc4-msg-dot" aria-label={`${unreadCount} 条未读`} />}
+              </button>
+            )}
 
             {userProfile?.phoneVerified ? (
               <div className="lc4-account-wrap" ref={accountAnchorRef}>
                 <button
                   type="button"
                   className="lc4-avatar-btn"
-                  onClick={() => setAccountOpen((v) => !v)}
-                  aria-label="账号信息"
+                  onClick={() => setAccountOpen((o) => !o)}
+                  aria-label="个人资料与账号"
                   aria-expanded={accountOpen}
                 >
                   {avatarInitial || '我'}
                 </button>
                 {accountOpen && (
-                  <div className="lc4-account-pop" role="menu">
+                  <div className="lc4-account-popover" role="menu">
                     <div className="lc4-acc-head">
-                      <strong>{senderDisplayName}</strong>
-                      <span>{userProfile.maskedPhone}</span>
-                      <span className="lc4-acc-email">{userProfile.email}</span>
+                      <strong>{userProfile.maskedPhone}</strong>
+                      <span>{userProfile.email}</span>
                     </div>
-                    <div className="lc4-acc-sep" />
-                    <button type="button" className="lc4-acc-item" onClick={() => openBindPhoneStep('edit_profile')}>
-                      修改手机号与简介
+                    <div className="lc4-acc-divider" />
+                    <button type="button" className="lc4-acc-item" onClick={openEditProfileModal}>
+                      修改联络方式与背景
                     </button>
-                    <button type="button" className="lc4-acc-item is-danger" onClick={handleLogoutReset}>
-                      退出重置
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        className="lc4-acc-item"
+                        onClick={() => {
+                          setAccountOpen(false);
+                          setMessagesOpen(true);
+                        }}
+                      >
+                        查看消息记录
+                      </button>
+                    )}
+                    <button type="button" className="lc4-acc-item is-muted" onClick={handleLogoutReset}>
+                      重置本地绑定
                     </button>
                   </div>
                 )}
@@ -1211,224 +1180,963 @@ export const SingleCanvasApp: React.FC = () => {
             ) : (
               <button
                 type="button"
-                className="lc4-bind-pill"
-                onClick={() => openBindPhoneStep('bind_only')}
+                className="lc4-top-cta"
+                onClick={() => openOnboardingModal()}
               >
-                绑定手机
+                开始引荐
               </button>
             )}
           </nav>
         </div>
       </header>
 
-      {/* ── Main Centered Stage (strictly 1 focal point per step!) ── */}
-      <main className={`lc4-stage ${step === 'hero' ? 'is-hero' : 'is-card-step'}`}>
-        {/* ════════════ STEP 0: Boardy-style Ultra-Minimal Hero ════════════ */}
-        {step === 'hero' && (
-          <section className="lc4-hero" aria-label="开始引荐">
-            <div className="lc4-hero-center">
+      {/* ════════════════════════════════════════════════════════════════
+          VIEW 1 · BOARDY-GRADE FLAGSHIP LANDING
+         ════════════════════════════════════════════════════════════════ */}
+      {view === 'landing' && (
+        <main className="lc4-landing">
+          {/* Chapter 1: Hero + Rising 3D Dotted Cobalt Globe Horizon */}
+          <section className="lc4-hero" aria-label="首屏">
+            <div className="lc4-hero-upper">
               <h1 className="lc4-hero-title">
-                <span>我能帮你引荐任何对的人，</span>
+                <span>认识对的人，</span>
                 <span>让分身先替你聊。</span>
               </h1>
               <p className="lc4-hero-sub">
-                告诉我你想见谁，双分身聊透排雷，双方点头再约见。
+                AI 私人分身替你筛人、先聊排雷，双方点头再约见。
               </p>
 
               <form className="lc4-hero-capsule" onSubmit={handleHeroSubmit}>
-                <span className="lc4-hero-prefix">帮我找</span>
+                <TwinParticleOrb
+                  variant="cobalt"
+                  size={32}
+                  active={heroFocused || heroQuery.trim().length > 0}
+                  className="lc4-capsule-orb"
+                  ariaLabel="你的 AI 私人分身"
+                />
+                <span className="lc4-capsule-prefix">帮我认识</span>
                 <input
-                  ref={heroInputRef}
                   type="text"
-                  className="lc4-hero-input"
+                  className="lc4-capsule-input"
                   value={heroQuery}
                   onChange={(e) => setHeroQuery(e.target.value)}
+                  onFocus={() => setHeroFocused(true)}
+                  onBlur={() => setHeroFocused(false)}
                   placeholder={HERO_PLACEHOLDERS[placeholderIdx]}
-                  aria-label="你想引荐的人"
+                  aria-label="你想认识什么人"
                 />
-                <button type="submit" className="lc4-hero-cta">
-                  <span>开始引荐</span>
-                  <IconArrowRight size={15} />
+                <button type="submit" className="lc4-capsule-cta">
+                  <span>找第一位引荐</span>
+                  <IconArrowRight size={14} />
                 </button>
               </form>
 
-              <div className="lc4-hero-tags" aria-label="快捷方向">
-                {HERO_QUICK_TAGS.map((tag) => {
-                  const active = heroQuery.trim() === tag.value;
-                  return (
-                    <button
-                      key={tag.label}
-                      type="button"
-                      className={`lc4-hero-tag ${active ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setHeroQuery(tag.value);
-                        heroInputRef.current?.focus();
-                      }}
-                    >
-                      {tag.label}
-                    </button>
-                  );
-                })}
+              <div className="lc4-hero-trust-row">
+                <div className="lc4-trust-avatars" aria-hidden="true">
+                  <span className="lc4-t-ava a1">D</span>
+                  <span className="lc4-t-ava a2">L</span>
+                  <span className="lc4-t-ava a3">C</span>
+                </div>
+                <span className="lc4-trust-copy">
+                  400,000+ 人脉网络 · 双方点头才交换联系
+                </span>
+                <span className="lc4-trust-sep" aria-hidden="true">|</span>
+                <div className="lc4-shortcut-links">
+                  {HERO_SHORTCUTS.map((s, idx) => (
+                    <React.Fragment key={s.label}>
+                      <button
+                        type="button"
+                        className="lc4-shortcut-link"
+                        onClick={() => handleShortcutClick(s.query, s.prompt)}
+                      >
+                        {s.label}
+                      </button>
+                      {idx < HERO_SHORTCUTS.length - 1 && (
+                        <span className="lc4-shortcut-dot" aria-hidden="true">·</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <footer className="lc4-hero-foot">
-              <HeroConvergenceLines />
-              <p className="lc4-hero-ticker" aria-live="polite">
-                <i className="lc4-pulse-dot is-emerald" aria-hidden="true" />
-                <span>{HERO_TICKERS[tickerIdx]}</span>
-              </p>
-            </footer>
+            <GlobeHorizon />
           </section>
-        )}
 
-        {/* ════════════ STEP 1: 01 / 03 你想见哪类人？ ════════════ */}
-        {step === 'step1' && (
-          <section className="lc4-card" aria-label="选择你想见的人">
-            <div className="lc4-card-top">
-              <button type="button" className="lc4-back-link" onClick={() => setStep('hero')}>
-                <IconArrowLeft />
-                <span>返回</span>
-              </button>
-              <span className="lc4-step-counter">01 / 03</span>
-            </div>
+          {/* Chapter 2: How an intro happens. */}
+          <section
+            id="how-it-works"
+            className="lc4-editorial-section"
+            onMouseEnter={() => setHowPaused(true)}
+            onMouseLeave={() => setHowPaused(false)}
+          >
+            <div className="lc4-editorial-grid">
+              <div className="lc4-ed-left">
+                <h2 className="lc4-ed-title">
+                  <span>一次引荐</span>
+                  <span>如何发生。</span>
+                </h2>
 
-            <h2 className="lc4-card-title">你想见哪类人？</h2>
-
-            {heroQuery.trim() && (
-              <div className="lc4-echo-bar">
-                <span>已记下：「{heroQuery.trim()}」</span>
-              </div>
-            )}
-
-            <div className="lc4-option-list">
-              {heroQuery.trim() && (
-                <button
-                  type="button"
-                  className="lc4-option-row is-highlight"
-                  onClick={() => handleSelectCategory(heroQuery.trim())}
-                >
-                  <span className="lc4-opt-text">
-                    <strong>按我刚才说的直接找</strong>
-                    <small>{heroQuery.trim()}</small>
-                  </span>
-                  <span className="lc4-opt-arrow">
-                    <IconArrowRight size={15} />
-                  </span>
-                </button>
-              )}
-
-              {CATEGORY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className="lc4-option-row"
-                  onClick={() => handleSelectCategory(opt.prompt)}
-                >
-                  <span className="lc4-opt-text">
-                    <strong>{opt.title}</strong>
-                    <small>{opt.sub}</small>
-                  </span>
-                  <span className="lc4-opt-arrow">
-                    <IconArrowRight size={15} />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ════════════ STEP 2: 02 / 03 怎么联系到你？ ════════════ */}
-        {step === 'step2' && (
-          <section className="lc4-card" aria-label="填写联系方式">
-            <div className="lc4-card-top">
-              <button
-                type="button"
-                className="lc4-back-link"
-                onClick={() => setStep(step2Mode === 'flow' ? 'step1' : returnStep)}
-              >
-                <IconArrowLeft />
-                <span>{step2Mode === 'flow' ? '上一步' : '返回'}</span>
-              </button>
-              <span className="lc4-step-counter">{step2Mode === 'flow' ? '02 / 03' : '联络方式'}</span>
-            </div>
-
-            <h2 className="lc4-card-title">
-              {step2Mode === 'edit_profile' ? '更新你的联络方式' : '怎么联系到你？'}
-            </h2>
-            <p className="lc4-card-sub">对方确认后，将通过邮件与语音来电通知你。</p>
-
-            <form className="lc4-form" onSubmit={handleStep2Submit}>
-              <div className="lc4-field">
-                <label htmlFor="lc4-email">邮箱</label>
-                <input
-                  id="lc4-email"
-                  type="email"
-                  autoComplete="email"
-                  className="lc4-input"
-                  value={formEmail}
-                  onChange={(e) => {
-                    setFormEmail(e.target.value);
-                    setFormError('');
-                  }}
-                  placeholder="name@company.com"
-                />
-              </div>
-
-              <div className="lc4-field">
-                <label htmlFor="lc4-phone">
-                  <span>手机号</span>
-                  {phoneUnchangedAndVerified && <span className="lc4-verified-badge">已验证</span>}
-                </label>
-                <div className="lc4-phone-row">
-                  <select
-                    aria-label="国家或地区区号"
-                    className="lc4-cc-select"
-                    value={formCc}
-                    onChange={(e) => setFormCc(e.target.value)}
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>{c.label}</option>
-                    ))}
-                  </select>
-                  <input
-                    id="lc4-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    className="lc4-input"
-                    value={formPhone}
-                    onChange={(e) => {
-                      setFormPhone(e.target.value.replace(/[^\d\s-]/g, ''));
-                      setFormError('');
-                    }}
-                    placeholder="138 0000 8000"
-                  />
-                  {!phoneUnchangedAndVerified && (
-                    <button
-                      type="button"
-                      className="lc4-otp-btn"
-                      disabled={formSending || formCountdown > 0}
-                      onClick={() => void handleSendOtp()}
-                    >
-                      {formSending ? '发送中' : formCountdown > 0 ? `${formCountdown}s` : formCodeSent ? '重发' : '获取验证码'}
-                    </button>
-                  )}
+                <div className="lc4-step-list" role="tablist" aria-label="引荐流程步骤">
+                  {HOW_STEPS.map((st, idx) => {
+                    const active = howActiveIdx === idx;
+                    return (
+                      <button
+                        key={st.num}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`lc4-step-row ${active ? 'is-active' : ''}`}
+                        onClick={() => setHowActiveIdx(idx as 0 | 1 | 2)}
+                      >
+                        <span className="lc4-step-rail" aria-hidden="true" />
+                        <span className="lc4-step-num">{st.num}</span>
+                        <div className="lc4-step-body">
+                          <strong>{st.title}</strong>
+                          <p>{st.desc}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {formCodeSent && !phoneUnchangedAndVerified && (
+              <div className="lc4-ed-right">
+                <div className="lc4-phone-stage">
+                  {/* Minimal Apple-grade phone frame */}
+                  <div className="lc4-iphone-frame">
+                    <div className="lc4-iphone-notch" aria-hidden="true" />
+                    <div className="lc4-iphone-bar">
+                      <div className="lc4-ip-orb-pair" aria-hidden="true">
+                        <TwinParticleOrb
+                          variant="cobalt"
+                          size={howActiveIdx === 0 ? 28 : 24}
+                          active={howActiveIdx === 0 || howActiveIdx === 1}
+                        />
+                        {howActiveIdx > 0 && (
+                          <TwinParticleOrb
+                            variant="emerald"
+                            size={24}
+                            active={howActiveIdx === 1}
+                            phaseOffset={1.1}
+                            className="lc4-orb-overlap"
+                          />
+                        )}
+                      </div>
+                      <div className="lc4-ip-title">
+                        <strong>{howActiveIdx === 0 ? '你的分身' : '双分身对话'}</strong>
+                        <span>
+                          {howActiveIdx === 0
+                            ? '正在接收意图'
+                            : howActiveIdx === 1
+                              ? '双分身 4 轮先聊中'
+                              : '双方已点头确认'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="lc4-iphone-stream" key={howActiveIdx}>
+                      {howActiveIdx === 0 && (
+                        <>
+                          <div className="lc4-mock-bubble is-mine">
+                            帮我找北美投过具身智能试产、单笔 $3M–$5M 能直接上会的领投合伙人，排除 FA 中介。
+                          </div>
+                          <div className="lc4-mock-row is-peer">
+                            <TwinParticleOrb variant="cobalt" size={18} animated={false} />
+                            <div className="lc4-mock-bubble is-peer">
+                              收到。我先在网络中核验公开出手记录，筛除中介与非决策人，找到 1 位最匹配的先替你聊。
+                            </div>
+                          </div>
+                          <div className="lc4-mock-status-pill">
+                            <i className="lc4-pulse-dot" aria-hidden="true" />
+                            <span>静默筛查 128 位候选中…</span>
+                          </div>
+                        </>
+                      )}
+
+                      {howActiveIdx === 1 && (
+                        <>
+                          <div className="lc4-mock-row is-peer">
+                            <TwinParticleOrb variant="emerald" size={18} animated={false} phaseOffset={0.9} />
+                            <div className="lc4-mock-bubble is-peer">
+                              单笔 $3M–$6M 可单独领投，合伙人本人直接带进投委会。
+                            </div>
+                          </div>
+                          <div className="lc4-mock-row is-peer">
+                            <TwinParticleOrb variant="emerald" size={18} animated={false} phaseOffset={1.6} />
+                            <div className="lc4-mock-bubble is-peer">
+                              约时间前想先摸个底：这轮估值预期和排他窗口怎么定？
+                            </div>
+                          </div>
+                          <div className="lc4-mock-shield">
+                            <IconShield size={12} />
+                            <span>底线护盾 · 估值与排他条款已留给真人面谈</span>
+                          </div>
+                          <div className="lc4-mock-row is-mine">
+                            <div className="lc4-mock-bubble is-mine">
+                              核心条款等两位见面时直聊，初谈聚焦北美试产卡点与未来 6 个月里程碑。
+                            </div>
+                            <TwinParticleOrb variant="cobalt" size={18} animated={false} phaseOffset={0.4} />
+                          </div>
+                        </>
+                      )}
+
+                      {howActiveIdx === 2 && (
+                        <>
+                          <div className="lc4-mock-row is-peer">
+                            <TwinParticleOrb variant="emerald" size={18} animated={false} phaseOffset={1.1} />
+                            <div className="lc4-mock-bubble is-peer">
+                              已向对方确认 20 分钟轻聊，对方刚刚点头接受周四 15:00。
+                            </div>
+                          </div>
+                          <div className="lc4-mock-confirm-box">
+                            <div className="lc4-mock-confirm-head">
+                              <span className="lc4-emerald-badge">✓ 双方已确认</span>
+                              <span>周四 15:00</span>
+                            </div>
+                            <strong>你 ↔ David Chen</strong>
+                            <p>正式引荐信与 .ics 日历已同步发出</p>
+                          </div>
+                          <div className="lc4-mock-row is-mine">
+                            <div className="lc4-mock-bubble is-mine">
+                              太省心了，我会准时参加。
+                            </div>
+                            <TwinParticleOrb variant="cobalt" size={18} animated={false} />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Overlapping Boardy-style Key-Value Intro Card */}
+                  <div className={`lc4-float-kv-card is-step-${howActiveIdx}`}>
+                    <div className="lc4-fkv-title">北美硬科技合伙人</div>
+                    <dl className="lc4-fkv-list">
+                      <div className="lc4-fkv-row">
+                        <dt>投资方向</dt>
+                        <dd>具身智能北美试产</dd>
+                      </div>
+                      <div className="lc4-fkv-row">
+                        <dt>单笔额度</dt>
+                        <dd>$3M–$5M 直上投委会</dd>
+                      </div>
+                    </dl>
+                    <div className="lc4-fkv-foot">
+                      <i className="lc4-emerald-dot" aria-hidden="true" />
+                      <span>双分身已完成 4 轮核验</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Chapter 3: Your AI knows you. I know people. */}
+          <section id="your-ai" className="lc4-editorial-section is-divided">
+            <div className="lc4-editorial-grid">
+              <div className="lc4-ed-left">
+                <h2 className="lc4-ed-title">
+                  <span>你的 AI 懂你。</span>
+                  <span>分身懂人脉。</span>
+                </h2>
+                <p className="lc4-ed-sub">
+                  直接通过 Claude、ChatGPT 或常用聊天软件派分身干活。
+                </p>
+
+                <div className="lc4-ai-hairlines">
+                  {AI_STEPS.map((item) => (
+                    <div key={item.num} className="lc4-ai-hairline-row">
+                      <span className="lc4-step-num">{item.num}</span>
+                      <strong>{item.title}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="lc4-channel-row" aria-label="常用渠道连接">
+                  {CHANNEL_LIST.map((ch) => {
+                    const active = connectedChannels.includes(ch.key);
+                    return (
+                      <button
+                        key={ch.key}
+                        type="button"
+                        className={`lc4-ch-chip ${active ? 'is-connected' : ''}`}
+                        onClick={() => toggleChannel(ch.key)}
+                        aria-pressed={active}
+                      >
+                        <IconChannelGlyph channel={ch.key} />
+                        <span>{ch.label}</span>
+                        {active && <i className="lc4-ch-dot" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lc4-ed-right">
+                <div className="lc4-mcp-stage">
+                  <div className="lc4-mcp-segmented" role="tablist" aria-label="选择 AI 客户端">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mcpClient === 'claude'}
+                      className={mcpClient === 'claude' ? 'is-active' : ''}
+                      onClick={() => setMcpClient('claude')}
+                    >
+                      <IconClaudeGlyph />
+                      <span>Claude</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mcpClient === 'chatgpt'}
+                      className={mcpClient === 'chatgpt' ? 'is-active' : ''}
+                      onClick={() => setMcpClient('chatgpt')}
+                    >
+                      <IconChatGptGlyph />
+                      <span>ChatGPT</span>
+                    </button>
+                  </div>
+
+                  <div className="lc4-mcp-card">
+                    <div className="lc4-mcp-card-head">
+                      <span className="lc4-mcp-card-brand">LokaChat MCP · 委派示例</span>
+                      <span className="lc4-mcp-card-client">
+                        {mcpClient === 'claude' ? 'Claude Desktop' : 'ChatGPT Actions'}
+                      </span>
+                    </div>
+
+                    <p className="lc4-mcp-card-body">
+                      {mcpClient === 'claude' ? (
+                        <>
+                          基于本周你与团队讨论的{' '}
+                          <mark className="lc4-hl">北美试产排期</mark>
+                          ，帮我通过 LokaChat 筛选{' '}
+                          <mark className="lc4-hl">单笔 $3M–$5M 直上会</mark>
+                          {' '}的具身智能领投合伙人，先完成 4 轮对齐，避开估值与排他条款。
+                        </>
+                      ) : (
+                        <>
+                          同步当前项目进展与目标画像，委托 LokaChat 联系{' '}
+                          <mark className="lc4-hl">AI Agent 创始 CTO</mark>
+                          {' '}候选人，确认{' '}
+                          <mark className="lc4-hl">0-1 全职共创</mark>
+                          {' '}意愿后向我汇报。
+                        </>
+                      )}
+                    </p>
+
+                    <div className="lc4-mcp-card-foot">
+                      <span className="lc4-mcp-meta">工具：delegate_canvas_mission</span>
+                      <span className="lc4-mcp-pending">待你确认</span>
+                    </div>
+                  </div>
+
+                  <div className="lc4-mcp-actions">
+                    <button
+                      type="button"
+                      className="lc4-cobalt-pill"
+                      onClick={() => handleCopyText(mcpSnippet, '已复制 MCP 配置')}
+                    >
+                      <span>复制 MCP 配置</span>
+                      <IconArrowRight size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="lc4-text-link-quiet"
+                      onClick={() => setMcpJsonOpen((v) => !v)}
+                    >
+                      {mcpJsonOpen ? '收起 JSON' : '查看 JSON'}
+                    </button>
+                  </div>
+
+                  {mcpJsonOpen && (
+                    <pre className="lc4-mcp-code">{mcpSnippet}</pre>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Quiet Architectural Footer */}
+          <footer className="lc4-footer">
+            <div className="lc4-footer-inner">
+              <div className="lc4-brand is-quiet">
+                <span className="lc4-brand-mark is-sm" aria-hidden="true">
+                  <BrandMark size={12} />
+                </span>
+                <span className="lc4-brand-name">LokaChat</span>
+              </div>
+              <div className="lc4-footer-links">
+                <button type="button" onClick={() => scrollToSection('how-it-works')}>工作方式</button>
+                <button type="button" onClick={() => scrollToSection('your-ai')}>接入 AI</button>
+                <button type="button" onClick={() => openOnboardingModal()}>开始引荐</button>
+              </div>
+            </div>
+          </footer>
+        </main>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════
+          VIEW 3 · MINIMAL CRAFT MATCHING STUDIO (Single Centered Card)
+         ════════════════════════════════════════════════════════════════ */}
+      {view === 'studio' && (
+        <main className="lc4-studio">
+          <div className="lc4-studio-wrap">
+            {/* State A: 4-Round Twin-to-Twin Conversation */}
+            {studioPhase === 'chatting' && (
+              <section className="lc4-craft-card" aria-label="双分身先聊中">
+                <div className="lc4-slim-track">
+                  <div
+                    className="lc4-slim-fill"
+                    style={{ width: `${loadingMission ? 16 : chatProgressPct}%` }}
+                  />
+                </div>
+
+                <div className="lc4-card-head-row">
+                  <div className="lc4-head-status">
+                    <div className="lc4-dual-orb-head" aria-hidden="true">
+                      <TwinParticleOrb
+                        variant="cobalt"
+                        size={24}
+                        active={loadingMission || activeSpeaker === 'mine' || activeSpeaker === 'both'}
+                      />
+                      <span className="lc4-dual-orb-sep" />
+                      <TwinParticleOrb
+                        variant="emerald"
+                        size={24}
+                        active={!loadingMission && (activeSpeaker === 'peer' || activeSpeaker === 'both')}
+                        phaseOffset={1.3}
+                      />
+                    </div>
+                    <span>
+                      已从 {moment?.funnelStats?.total ?? 128} 位中锁定 1 位 · 双分身先聊中
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="lc4-quiet-action"
+                    disabled={!moment || loadingMission}
+                    onClick={() => {
+                      clearAllTimers();
+                      setVisibleChatCount(chatFeed.length);
+                      setStudioPhase('match_ready');
+                    }}
+                  >
+                    直接看结果
+                  </button>
+                </div>
+
+                <div className="lc4-chat-stream" ref={chatScrollRef}>
+                  {loadingMission || !moment ? (
+                    <div className="lc4-chat-loading">
+                      <TwinParticleOrb variant="cobalt" size={44} active ariaLabel="分身检索中" />
+                      <span>正在核验候选路径并开启双分身对话…</span>
+                    </div>
+                  ) : (
+                    <>
+                      {visibleChatItems.map((item, idx) => {
+                        if (item.kind === 'round') {
+                          return (
+                            <div key={item.id} className="lc4-chat-round">
+                              <span>{item.text}</span>
+                            </div>
+                          );
+                        }
+                        if (item.kind === 'shield') {
+                          return (
+                            <div key={item.id} className="lc4-chat-shield">
+                              <IconShield size={13} />
+                              <span><strong>底线护盾</strong> · {item.text}</span>
+                            </div>
+                          );
+                        }
+                        const isMine = item.kind === 'mine';
+                        const isLatest = idx === visibleChatItems.length - 1;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`lc4-chat-row ${isMine ? 'is-mine' : 'is-peer'}`}
+                          >
+                            {!isMine && (
+                              <TwinParticleOrb
+                                variant="emerald"
+                                size={22}
+                                active={isLatest}
+                                animated={isLatest}
+                                phaseOffset={idx * 0.7}
+                                className="lc4-chat-row-orb"
+                              />
+                            )}
+                            <div className={`lc4-chat-bubble ${isMine ? 'is-mine' : 'is-peer'}`}>
+                              {item.text}
+                            </div>
+                            {isMine && (
+                              <TwinParticleOrb
+                                variant="cobalt"
+                                size={22}
+                                active={isLatest}
+                                animated={isLatest}
+                                phaseOffset={idx * 0.7}
+                                className="lc4-chat-row-orb"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                      {visibleChatCount < chatFeed.length && (
+                        <div className="lc4-typing-row">
+                          <TwinParticleOrb
+                            variant={activeSpeaker === 'mine' ? 'emerald' : 'cobalt'}
+                            size={20}
+                            active
+                            phaseOffset={2.1}
+                          />
+                          <div className="lc4-typing-indicator" aria-label="对方输入中">
+                            <i /><i /><i />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* State B: Boardy × Biseoting Minimal Decision Card (Fits 1440×900 zero scroll!) */}
+            {studioPhase === 'match_ready' && moment && (
+              <section className="lc4-craft-card lc4-decision-card" aria-label="匹配决策卡">
+                <div className="lc4-card-head-row">
+                  <div className="lc4-head-status is-emerald">
+                    <i className="lc4-emerald-dot" aria-hidden="true" />
+                    <span>双分身 4 轮核验通过</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="lc4-quiet-action"
+                    disabled={busyAction}
+                    onClick={handleNextCandidate}
+                  >
+                    换一位
+                  </button>
+                </div>
+
+                {/* Refined Anonymous Person Header */}
+                <div className="lc4-person-header">
+                  <div className="lc4-anon-emblem" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                      <circle cx="9.8" cy="12" r="5" stroke="currentColor" strokeWidth="1.5" opacity="0.88" />
+                      <circle cx="14.2" cy="12" r="5" stroke="#2563EB" strokeWidth="1.5" opacity="0.82" />
+                    </svg>
+                  </div>
+                  <div className="lc4-person-meta">
+                    <h2>{roleHeadline}</h2>
+                    <p>匿名 · 双方点头后揭晓姓名</p>
+                  </div>
+                </div>
+
+                {/* Boardy-style 1px Hairline Key-Value Verification Table */}
+                <dl className="lc4-kv-table">
+                  {kvRows.map((row) => (
+                    <div key={row.label} className="lc4-kv-row">
+                      <dt>{row.label}</dt>
+                      <dd className={row.tone ? `is-${row.tone}` : ''}>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {/* Expandable 4-Round Transcript */}
+                <div className="lc4-transcript-box">
+                  <button
+                    type="button"
+                    className="lc4-transcript-toggle"
+                    aria-expanded={transcriptOpen}
+                    onClick={() => setTranscriptOpen((o) => !o)}
+                  >
+                    <span>查看双分身 4 轮对话记录</span>
+                    <IconChevronDown open={transcriptOpen} />
+                  </button>
+                  {transcriptOpen && (
+                    <div className="lc4-transcript-body">
+                      <div className="lc4-transcript-legend">
+                        <span className="lc4-tl-item">
+                          <TwinParticleOrb variant="cobalt" size={16} animated={false} />
+                          <span>你的分身</span>
+                        </span>
+                        <span className="lc4-tl-item">
+                          <TwinParticleOrb variant="emerald" size={16} animated={false} phaseOffset={1.2} />
+                          <span>对方分身</span>
+                        </span>
+                      </div>
+                      {chatFeed.map((item, idx) => {
+                        if (item.kind === 'round') {
+                          return <div key={item.id} className="lc4-chat-round is-compact"><span>{item.text}</span></div>;
+                        }
+                        if (item.kind === 'shield') {
+                          return (
+                            <div key={item.id} className="lc4-chat-shield is-compact">
+                              <IconShield size={12} />
+                              <span><strong>底线护盾</strong> · {item.text}</span>
+                            </div>
+                          );
+                        }
+                        const isMine = item.kind === 'mine';
+                        return (
+                          <div
+                            key={item.id}
+                            className={`lc4-chat-row is-compact ${isMine ? 'is-mine' : 'is-peer'}`}
+                          >
+                            {!isMine && (
+                              <TwinParticleOrb
+                                variant="emerald"
+                                size={18}
+                                animated={false}
+                                phaseOffset={idx * 0.6}
+                                className="lc4-chat-row-orb"
+                              />
+                            )}
+                            <div className={`lc4-chat-bubble is-compact ${isMine ? 'is-mine' : 'is-peer'}`}>
+                              {item.text}
+                            </div>
+                            {isMine && (
+                              <TwinParticleOrb
+                                variant="cobalt"
+                                size={18}
+                                animated={false}
+                                phaseOffset={idx * 0.6}
+                                className="lc4-chat-row-orb"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Light Time Slot Selection */}
+                <div className="lc4-slot-group" role="radiogroup" aria-label="选择初谈时段">
+                  {displaySlots.map((slot) => {
+                    const selected = slot.id === (activeSlot?.id || '');
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        className={`lc4-slot-pill ${selected ? 'is-selected' : ''}`}
+                        onClick={() => setSelectedSlotId(slot.id)}
+                      >
+                        {slot.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Single Primary CTA */}
+                <button
+                  type="button"
+                  className="lc4-cobalt-pill is-full"
+                  disabled={busyAction || !activeSlot}
+                  onClick={handleConfirmMeet}
+                >
+                  <span>
+                    {busyAction
+                      ? '正在安排…'
+                      : `想见他，帮我约（${activeSlot ? shortSlotLabel(activeSlot) : '选时段'}）`}
+                  </span>
+                  <IconArrowRight size={15} />
+                </button>
+
+                <div className="lc4-card-foot-links">
+                  <button type="button" onClick={handleNextCandidate} disabled={busyAction}>
+                    换下一位
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" onClick={resetToLanding}>
+                    重新找人
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* State C1: Automated Outreach Progress */}
+            {studioPhase === 'outreach' && moment && (
+              <section className="lc4-craft-card lc4-outreach-card" aria-label="自动外联确认中">
+                <div className="lc4-slim-track">
+                  <div className="lc4-slim-fill" style={{ width: `${outreachProgressPct}%` }} />
+                </div>
+
+                <div className="lc4-outreach-head">
+                  <h2>正在为你发出引荐</h2>
+                  <p>预留时段：{activeSlot?.label || '周四 15:00'}（20 分钟初谈）</p>
+                </div>
+
+                <ul className="lc4-outreach-steps">
+                  <li className={outreachStep >= 1 ? 'is-done' : ''}>
+                    <span className="lc4-os-icon">
+                      {outreachStep >= 1 ? <IconCheck size={12} /> : <i />}
+                    </span>
+                    <span>已生成 20 分钟轻聊引荐函与预留时段</span>
+                  </li>
+                  <li className={outreachStep >= 2 ? 'is-done' : outreachStep === 1 ? 'is-active' : ''}>
+                    <span className="lc4-os-icon">
+                      {outreachStep >= 2 ? <IconCheck size={12} /> : <i />}
+                    </span>
+                    <span>正在通过双方分身确认对方意愿</span>
+                  </li>
+                  <li className={outreachStep >= 3 ? 'is-done' : outreachStep === 2 ? 'is-active' : ''}>
+                    <span className="lc4-os-icon">
+                      {outreachStep >= 3 ? <IconCheck size={12} /> : <i />}
+                    </span>
+                    <span>双方点头后自动发出正式引荐信与日程邀请</span>
+                  </li>
+                </ul>
+              </section>
+            )}
+
+            {/* State C2: Formal Intro Letter Craft Card */}
+            {studioPhase === 'confirmed' && moment && ccIntro && (
+              <section className="lc4-craft-card lc4-letter-card" aria-label="正式引荐信">
+                <div className="lc4-letter-top">
+                  <span className="lc4-emerald-badge">
+                    <IconCheck size={12} />
+                    <span>双方已确认</span>
+                  </span>
+                </div>
+
+                <div className="lc4-letter-pairing">
+                  <h2>
+                    <span>{senderDisplayName}</span>
+                    <span className="lc4-pair-arrow" aria-hidden="true">↔</span>
+                    <span>{moment.peer.name}</span>
+                  </h2>
+                  <p>{moment.peer.title} · {moment.peer.org}</p>
+                </div>
+
+                <dl className="lc4-letter-kv-sheet">
+                  <div className="lc4-lkv-row">
+                    <dt>会面时间</dt>
+                    <dd>{formatReadableDateTime(ccIntro.slot.iso)}（20 分钟）</dd>
+                  </div>
+                  <div className="lc4-lkv-row">
+                    <dt>直连邮箱</dt>
+                    <dd className="lc4-lkv-inline">
+                      <span className="lc4-mono-val">{peerEmailResolved}</span>
+                      <button
+                        type="button"
+                        className="lc4-mini-pill-btn"
+                        onClick={() => handleCopyText(peerEmailResolved, '已复制邮箱')}
+                      >
+                        <IconCopy />
+                        <span>复制</span>
+                      </button>
+                    </dd>
+                  </div>
+                  <div className="lc4-lkv-row">
+                    <dt>日程同步</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        className="lc4-mini-pill-btn is-accent"
+                        onClick={() => {
+                          downloadMeetingIcs(ccIntro, suggestedTwoQuestions);
+                          showToast('已下载日历文件 (.ics)');
+                        }}
+                      >
+                        <IconCalendar />
+                        <span>加入日历 (.ics)</span>
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="lc4-letter-questions">
+                  <div className="lc4-lq-label">建议先聊的 2 个问题</div>
+                  <div className="lc4-lq-list">
+                    {suggestedTwoQuestions.map((q, idx) => (
+                      <div key={idx} className="lc4-lq-row">
+                        <span className="lc4-step-num">0{idx + 1}</span>
+                        <span>{q}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="lc4-quiet-full-btn"
+                  onClick={resetToLanding}
+                >
+                  开启下一次引荐
+                </button>
+              </section>
+            )}
+          </div>
+        </main>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════
+          VIEW 2 · FLOATING 2-STEP ONBOARDING MODAL (Boardy-grade Frost)
+         ════════════════════════════════════════════════════════════════ */}
+      {modalStep && (
+        <div
+          className="lc4-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={modalStep === 'who' ? '选择你想认识的人' : '绑定联系方式'}
+          onClick={() => setModalStep(null)}
+        >
+          <div className="lc4-modal-card" onClick={(e) => e.stopPropagation()}>
+            {/* Slim Top Progress Track */}
+            <div className="lc4-slim-track">
+              <div
+                className="lc4-slim-fill"
+                style={{ width: modalStep === 'who' ? '50%' : '100%' }}
+              />
+            </div>
+
+            <div className="lc4-modal-head">
+              <div className="lc4-modal-head-left">
+                {modalStep === 'contact' && modalOrigin === 'flow' && (
+                  <button
+                    type="button"
+                    className="lc4-modal-back"
+                    onClick={() => setModalStep('who')}
+                  >
+                    <IconArrowLeft size={13} />
+                    <span>返回</span>
+                  </button>
+                )}
+                <span className="lc4-modal-step-num">
+                  {modalOrigin === 'edit_profile'
+                    ? '联络设置'
+                    : modalStep === 'who'
+                      ? '01 / 02'
+                      : '02 / 02'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="lc4-modal-close"
+                onClick={() => setModalStep(null)}
+                aria-label="关闭弹窗"
+              >
+                <IconClose />
+              </button>
+            </div>
+
+            {modalStep === 'who' ? (
+              <div className="lc4-modal-body">
+                <h2 className="lc4-modal-title">你想认识哪类人？</h2>
+
+                <div className="lc4-who-list">
+                  {heroQuery.trim() && (
+                    <button
+                      type="button"
+                      className="lc4-who-row is-custom"
+                      onClick={() => handlePickWho(`我想认识${heroQuery.trim()}`)}
+                    >
+                      <span className="lc4-who-custom-text">
+                        <em>按你的描述直接找：</em>
+                        <strong>{heroQuery.trim()}</strong>
+                      </span>
+                      <IconArrowRight size={14} />
+                    </button>
+                  )}
+
+                  {CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="lc4-who-row"
+                      onClick={() => handlePickWho(opt.prompt)}
+                    >
+                      <span>{opt.title}</span>
+                      <IconArrowRight size={14} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <form className="lc4-modal-body" onSubmit={handleContactSubmit}>
+                <h2 className="lc4-modal-title">怎么联系到你？</h2>
+
                 <div className="lc4-field">
-                  <label htmlFor="lc4-otp">6 位验证码</label>
-                  <div className="lc4-otp-verify-row">
+                  <label htmlFor="lc4-m-email">邮箱</label>
+                  <input
+                    id="lc4-m-email"
+                    type="email"
+                    autoComplete="email"
+                    className="lc4-input"
+                    value={formEmail}
+                    onChange={(e) => {
+                      setFormEmail(e.target.value);
+                      setFormError('');
+                    }}
+                    placeholder="name@company.com"
+                  />
+                </div>
+
+                <div className="lc4-field">
+                  <label htmlFor="lc4-m-phone">手机号</label>
+                  <div className="lc4-phone-row">
+                    <select
+                      className="lc4-cc-select"
+                      aria-label="选择区号"
+                      value={formCc}
+                      onChange={(e) => {
+                        setFormCc(e.target.value);
+                        setFormCodeSent(false);
+                        setFormCode('');
+                      }}
+                    >
+                      {COUNTRY_CODES.map((c) => (
+                        <option key={c.code} value={c.code}>{c.label}</option>
+                      ))}
+                    </select>
+                    <input
+                      id="lc4-m-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      className="lc4-input"
+                      value={formPhone}
+                      onChange={(e) => {
+                        setFormPhone(e.target.value.replace(/[^\d\s-]/g, ''));
+                        setFormError('');
+                      }}
+                      placeholder="138 0000 8000"
+                    />
+                    {!phoneUnchangedAndVerified && (
+                      <button
+                        type="button"
+                        className="lc4-otp-btn"
+                        disabled={formSending || formCountdown > 0}
+                        onClick={handleSendOtp}
+                      >
+                        {formSending
+                          ? '发送中'
+                          : formCountdown > 0
+                            ? `${formCountdown}s`
+                            : formCodeSent
+                              ? '重发'
+                              : '获取验证码'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {formCodeSent && !phoneUnchangedAndVerified && (
+                  <div className="lc4-field is-expand">
+                    <label htmlFor="lc4-m-code">6 位验证码</label>
                     <input
                       ref={codeInputRef}
-                      id="lc4-otp"
+                      id="lc4-m-code"
                       type="text"
                       inputMode="numeric"
                       maxLength={6}
                       autoComplete="one-time-code"
-                      className="lc4-input lc4-otp-input"
+                      className="lc4-input lc4-code-input"
                       value={formCode}
                       onChange={(e) => {
                         setFormCode(e.target.value.replace(/\D/g, '').slice(0, 6));
@@ -1437,525 +2145,208 @@ export const SingleCanvasApp: React.FC = () => {
                       placeholder="输入 6 位数字"
                     />
                     {formDemoCode && (
-                      <button
-                        type="button"
-                        className="lc4-demo-fill"
-                        onClick={() => {
-                          setFormCode(formDemoCode);
-                          setFormError('');
-                        }}
-                      >
-                        {formDemoCode} · 填入
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="lc4-field">
-                <label htmlFor="lc4-intro">
-                  <span>一句话介绍你</span>
-                  <small>选填</small>
-                </label>
-                <input
-                  id="lc4-intro"
-                  type="text"
-                  className="lc4-input"
-                  value={formIntro}
-                  onChange={(e) => setFormIntro(e.target.value)}
-                  placeholder={DEFAULT_USER_INTRO}
-                />
-              </div>
-
-              {/* Boardy-style Live Mini Intro Preview */}
-              <div className="lc4-mini-preview" aria-label="引荐预览">
-                <div className="lc4-mini-preview-head">
-                  <strong>引荐预览</strong>
-                  <span>双向确认后发送</span>
-                </div>
-                <p>
-                  双方分身聊透后，我会把正式引荐信发至 <b>{previewEmail}</b>，并呼叫{' '}
-                  <b>{previewPhone}</b> 确认 20 分钟会面时间。
-                </p>
-              </div>
-
-              {formError && <p className="lc4-form-error" role="alert">{formError}</p>}
-
-              <button
-                type="submit"
-                className="lc4-primary-pill is-full"
-                disabled={formVerifying || formSending}
-              >
-                {formVerifying
-                  ? '核验中…'
-                  : step2Mode === 'flow'
-                    ? '验证并让分身去聊 →'
-                    : phoneUnchangedAndVerified
-                      ? '保存修改'
-                      : '验证并绑定手机号 →'}
-              </button>
-            </form>
-
-            {step2Mode === 'flow' && (
-              <div className="lc4-card-foot">
-                <button
-                  type="button"
-                  className="lc4-quiet-link"
-                  onClick={() => void startMissionChat(selectedPrompt || heroQuery || STARTER_SCENARIOS[0].prompt)}
-                >
-                  暂不验证，先体验分身找人
-                </button>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* ════════════ STEP 3: 03 / 03 Single Card Seamless Flow ════════════ */}
-        {step === 'step3' && (
-          <section className="lc4-card is-wide" aria-label="双分身沟通与引荐">
-            {/* ── 3A: Screening & Dual-Twin Chat ── */}
-            {step3Phase === 'chatting' && (
-              <div className="lc4-s3-chat">
-                <div className="lc4-progress-track" aria-hidden="true">
-                  <div className="lc4-progress-fill" style={{ width: `${loadingMission ? 10 : chatProgressPct}%` }} />
-                </div>
-
-                <div className="lc4-card-top">
-                  <div className="lc4-s3-status">
-                    <span className="lc4-step-counter">03 / 03</span>
-                    <span className="lc4-s3-dot-sep">·</span>
-                    <i className="lc4-pulse-dot is-cobalt" aria-hidden="true" />
-                    <span className="lc4-s3-status-text">
-                      {loadingMission
-                        ? '正在检索并匹配合适人选…'
-                        : `已筛除 ${moment?.funnelStats?.eliminated ?? 127} 位不匹配人选 · 双分身正在替你先聊`}
-                    </span>
-                  </div>
-                  {moment && (
-                    <button
-                      type="button"
-                      className="lc4-quiet-btn"
-                      onClick={() => {
-                        setVisibleChatCount(chatFeed.length);
-                        setStep3Phase('match_ready');
-                      }}
-                    >
-                      跳过看结论
-                    </button>
-                  )}
-                </div>
-
-                <div className="lc4-chat-stream" ref={chatScrollRef} aria-live="polite">
-                  {loadingMission && (
-                    <div className="lc4-chat-loading">正在核验公开背景并拉起双分身对话…</div>
-                  )}
-                  {!loadingMission &&
-                    chatFeed.slice(0, visibleChatCount).map((item) => {
-                      if (item.kind === 'round') {
-                        return (
-                          <div key={item.id} className="lc4-chat-round">
-                            {item.text}
-                          </div>
-                        );
-                      }
-                      if (item.kind === 'shield') {
-                        return (
-                          <div key={item.id} className="lc4-chat-shield">
-                            <IconShield size={13} />
-                            <span>已守住底线：{item.text}</span>
-                          </div>
-                        );
-                      }
-                      return (
-                        <div key={item.id} className={`lc4-bubble-row ${item.kind === 'mine' ? 'is-mine' : 'is-peer'}`}>
-                          <div className={`lc4-bubble ${item.kind === 'mine' ? 'is-mine' : 'is-peer'}`}>
-                            <span className="lc4-bubble-who">{item.kind === 'mine' ? '你的分身' : '对方分身'}</span>
-                            <p>{item.text}</p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-
-            {/* ── 3B: Match Decision Card ── */}
-            {step3Phase === 'match_ready' && moment && (
-              <div className="lc4-s3-decision">
-                <div className="lc4-card-top">
-                  <div className="lc4-s3-status">
-                    <i className="lc4-pulse-dot is-emerald" aria-hidden="true" />
-                    <span className="lc4-s3-verified-line">双分身 4 轮深聊通过 · 守住底线 1 次</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="lc4-quiet-btn"
-                    disabled={busyAction}
-                    onClick={() => void handleNextCandidate()}
-                  >
-                    换下一位
-                  </button>
-                </div>
-
-                {/* Anonymous Identity Block */}
-                <div className="lc4-peer-head">
-                  <div className="lc4-peer-lock-avatar" aria-hidden="true">
-                    <IconLock size={19} />
-                  </div>
-                  <div className="lc4-peer-meta">
-                    <h2>{moment.anonymousRoleLabel || '资深决策人 · 匿名'}</h2>
-                    <p>{moment.regionAndStage || moment.pathTrace}</p>
-                  </div>
-                </div>
-
-                {/* Strictly 3 crisp reasons */}
-                <div className="lc4-reasons-block">
-                  <div className="lc4-block-label">为什么值得见</div>
-                  <ul className="lc4-reasons-list">
-                    {threeReasons.map((r, i) => (
-                      <li key={i} className="lc4-reason-row">
-                        <span className={`lc4-reason-icon is-${r.tone}`} aria-hidden="true">
-                          {r.tone === 'amber' ? <IconShield size={12} /> : <IconCheck size={12} />}
-                        </span>
-                        <span className="lc4-reason-text">
-                          <strong>{r.label}</strong>
-                          <span>{r.detail}</span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Collapsible 4-round chat transcript */}
-                <div className="lc4-transcript-wrap">
-                  <button
-                    type="button"
-                    className="lc4-transcript-toggle"
-                    aria-expanded={transcriptOpen}
-                    onClick={() => setTranscriptOpen((v) => !v)}
-                  >
-                    <span>查看双分身 4 轮完整对话</span>
-                    <IconChevronDown open={transcriptOpen} />
-                  </button>
-                  {transcriptOpen && (
-                    <div className="lc4-transcript-body">
-                      {chatFeed.map((item) => {
-                        if (item.kind === 'round') {
-                          return (
-                            <div key={item.id} className="lc4-chat-round">
-                              {item.text}
-                            </div>
-                          );
-                        }
-                        if (item.kind === 'shield') {
-                          return (
-                            <div key={item.id} className="lc4-chat-shield">
-                              <IconShield size={13} />
-                              <span>已守住底线：{item.text}</span>
-                            </div>
-                          );
-                        }
-                        return (
-                          <div key={item.id} className={`lc4-bubble-row ${item.kind === 'mine' ? 'is-mine' : 'is-peer'}`}>
-                            <div className={`lc4-bubble ${item.kind === 'mine' ? 'is-mine' : 'is-peer'}`}>
-                              <span className="lc4-bubble-who">{item.kind === 'mine' ? '你的分身' : '对方分身'}</span>
-                              <p>{item.text}</p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* 2 clean slot pills */}
-                <div className="lc4-slot-block">
-                  <div className="lc4-block-label">选个方便的时间</div>
-                  <div className="lc4-slot-row">
-                    {displaySlots.map((slot) => (
-                      <button
-                        key={slot.id}
-                        type="button"
-                        className={`lc4-slot-pill ${activeSlot?.id === slot.id ? 'is-selected' : ''}`}
-                        onClick={() => setSelectedSlotId(slot.id)}
-                      >
-                        {slot.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Primary CTA + quiet links */}
-                <button
-                  type="button"
-                  className="lc4-primary-pill is-full"
-                  disabled={busyAction || !activeSlot}
-                  onClick={() => void handleConfirmMeet()}
-                >
-                  {activeSlot ? `想见他，帮我约（${shortSlotLabel(activeSlot)}）→` : '想见他，帮我约 →'}
-                </button>
-
-                <div className="lc4-card-foot is-inline">
-                  <button type="button" className="lc4-quiet-link" onClick={() => void handleNextCandidate()}>
-                    再找下一位
-                  </button>
-                  <span className="lc4-foot-sep" aria-hidden="true">·</span>
-                  <button type="button" className="lc4-quiet-link" onClick={resetToHero}>
-                    重新输入需求
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ── 3C-1: Automated Outreach Progress ── */}
-            {step3Phase === 'outreach' && (
-              <div className="lc4-s3-outreach">
-                <div className="lc4-progress-track" aria-hidden="true">
-                  <div className="lc4-progress-fill" style={{ width: `${outreachProgressPct}%` }} />
-                </div>
-
-                <div className="lc4-card-top">
-                  <span className="lc4-step-counter">03 / 03</span>
-                  <span className="lc4-s3-verified-line">自动外联中</span>
-                </div>
-
-                <h2 className="lc4-card-title">正在为你安排引荐</h2>
-                <p className="lc4-card-sub">
-                  {activeSlot ? `已选时段：${activeSlot.label}（20 分钟初谈）` : '确认时间后将立刻通知你'}
-                </p>
-
-                <div className="lc4-outreach-steps">
-                  <div className={`lc4-outreach-row ${outreachStep >= 1 ? 'is-done' : ''}`}>
-                    <span className="lc4-outreach-badge">{outreachStep >= 1 ? <IconCheck size={12} /> : ''}</span>
-                    <span>已整理你的核心背景与会前对齐要点</span>
-                  </div>
-                  <div className={`lc4-outreach-row ${outreachStep >= 2 ? 'is-done' : 'is-waiting'}`}>
-                    <span className="lc4-outreach-badge">{outreachStep >= 2 ? <IconCheck size={12} /> : ''}</span>
-                    <span>已自动向对方发出引荐邀请</span>
-                  </div>
-                  <div className={`lc4-outreach-row ${outreachStep >= 3 ? 'is-done' : outreachStep >= 2 ? 'is-active' : 'is-waiting'}`}>
-                    <span className="lc4-outreach-badge">
-                      {outreachStep >= 3 ? <IconCheck size={12} /> : outreachStep >= 2 ? <i className="lc4-inline-pulse" /> : ''}
-                    </span>
-                    <span>等待对方确认时间，点头后将立刻来电通知你</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── 3C-2: Mutual Intro Confirmed Card ── */}
-            {step3Phase === 'confirmed' && moment && ccIntro && (
-              <div className="lc4-s3-confirmed">
-                <div className="lc4-confirmed-badge">
-                  <IconCheck size={13} />
-                  <span>引荐已确认</span>
-                </div>
-
-                <h2 className="lc4-confirmed-pair">
-                  <span>{senderDisplayName}</span>
-                  <span className="lc4-pair-arrow" aria-hidden="true">↔</span>
-                  <span>{moment.peer.name}</span>
-                </h2>
-                <p className="lc4-confirmed-sub">
-                  {moment.peer.title} · {moment.peer.org}
-                </p>
-
-                <div className="lc4-confirmed-box">
-                  <div className="lc4-confirmed-row">
-                    <span className="lc4-cb-label">确认时间</span>
-                    <span className="lc4-cb-val">{formatReadableDateTime(ccIntro.slot.iso)}（20 分钟）</span>
-                  </div>
-                  {ccIntro.peerEmail && (
-                    <div className="lc4-confirmed-row">
-                      <span className="lc4-cb-label">直连邮箱</span>
-                      <span className="lc4-cb-val is-mono">
-                        <span>{ccIntro.peerEmail}</span>
+                      <div className="lc4-demo-hint">
+                        <span>当前环境快捷码：</span>
                         <button
                           type="button"
-                          className="lc4-inline-action"
-                          onClick={() => void handleCopyText(ccIntro.peerEmail!, '已复制对方邮箱')}
+                          onClick={() => {
+                            setFormCode(formDemoCode);
+                            setFormError('');
+                          }}
                         >
-                          <IconCopy />
-                          <span>复制邮箱</span>
+                          {formDemoCode} · 点击填入
                         </button>
-                      </span>
-                    </div>
-                  )}
-                  <div className="lc4-confirmed-actions">
-                    <button
-                      type="button"
-                      className="lc4-secondary-pill"
-                      onClick={() => {
-                        downloadMeetingIcs(ccIntro, suggestedTwoQuestions);
-                        showToast('已下载日历邀请 (.ics)');
-                      }}
-                    >
-                      <IconCalendar />
-                      <span>加入日历 (.ics)</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="lc4-questions-block">
-                  <div className="lc4-block-label">建议先聊的 2 个问题</div>
-                  <div className="lc4-questions-list">
-                    <div className="lc4-question-row">
-                      <span className="lc4-mono-idx">01</span>
-                      <span>{suggestedTwoQuestions[0]}</span>
-                    </div>
-                    <div className="lc4-question-row">
-                      <span className="lc4-mono-idx">02</span>
-                      <span>{suggestedTwoQuestions[1]}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lc4-card-foot">
-                  <button type="button" className="lc4-secondary-pill is-wide" onClick={resetToHero}>
-                    开启下一次引荐
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-      </main>
-
-      {/* ── Minimal Channels & MCP Modal ── */}
-      {channelsOpen && (
-        <div className="lc4-modal-backdrop" onClick={() => setChannelsOpen(false)}>
-          <div className="lc4-modal-card" role="dialog" aria-modal="true" aria-label="渠道与接入" onClick={(e) => e.stopPropagation()}>
-            <div className="lc4-modal-head">
-              <h3>渠道与 MCP 接入</h3>
-              <button type="button" className="lc4-close-btn" onClick={() => setChannelsOpen(false)} aria-label="关闭">×</button>
-            </div>
-
-            <div className="lc4-tab-row">
-              <button
-                type="button"
-                className={`lc4-tab-btn ${channelsTab === 'channels' ? 'is-active' : ''}`}
-                onClick={() => setChannelsTab('channels')}
-              >
-                渠道连接
-              </button>
-              <button
-                type="button"
-                className={`lc4-tab-btn ${channelsTab === 'mcp' ? 'is-active' : ''}`}
-                onClick={() => setChannelsTab('mcp')}
-              >
-                MCP 配置
-              </button>
-            </div>
-
-            {channelsTab === 'channels' ? (
-              <div className="lc4-channel-list">
-                {CHANNEL_ROWS.map((row) => {
-                  const active = connectedChannels.includes(row.key);
-                  return (
-                    <div key={row.key} className="lc4-channel-row">
-                      <div className="lc4-ch-left">
-                        <span className="lc4-ch-icon"><IconChannelGlyph channel={row.key} /></span>
-                        <span className="lc4-ch-meta">
-                          <strong>{row.label}</strong>
-                          <small>{row.desc}</small>
-                        </span>
                       </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={active}
-                        className={`lc4-switch ${active ? 'is-on' : ''}`}
-                        onClick={() => toggleChannel(row.key)}
-                      >
-                        <i />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="lc4-mcp-panel">
-                <div className="lc4-mcp-clients">
-                  <button
-                    type="button"
-                    className={`lc4-client-chip ${mcpClient === 'claude' ? 'is-active' : ''}`}
-                    onClick={() => setMcpClient('claude')}
-                  >
-                    Claude Desktop
-                  </button>
-                  <button
-                    type="button"
-                    className={`lc4-client-chip ${mcpClient === 'chatgpt' ? 'is-active' : ''}`}
-                    onClick={() => setMcpClient('chatgpt')}
-                  >
-                    ChatGPT
-                  </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="lc4-field">
+                  <label htmlFor="lc4-m-intro">一句话背景</label>
+                  <input
+                    id="lc4-m-intro"
+                    type="text"
+                    className="lc4-input"
+                    value={formIntro}
+                    onChange={(e) => setFormIntro(e.target.value)}
+                    placeholder={DEFAULT_USER_INTRO}
+                  />
                 </div>
-                <pre className="lc4-mcp-code">{mcpSnippet}</pre>
+
+                {/* Embedded Boardy-style Mini Confirmation Preview Card */}
+                <div className="lc4-mini-preview-card">
+                  <div className="lc4-mpc-head">
+                    <span className="lc4-mpc-icons" aria-hidden="true">
+                      <IconMailMini />
+                    </span>
+                    <span>引荐确认预览 · 双向同意后发送</span>
+                  </div>
+                  <p>
+                    将正式引荐信发至 <strong>{previewEmail}</strong>，并同步短信提醒{' '}
+                    <strong>{previewPhone}</strong> 锁定 20 分钟初谈。
+                  </p>
+                </div>
+
+                {formError && <p className="lc4-form-error" role="alert">{formError}</p>}
+
                 <button
-                  type="button"
-                  className="lc4-primary-pill is-full"
-                  onClick={() => void handleCopyText(mcpSnippet, `已复制 ${mcpClient === 'claude' ? 'Claude' : 'ChatGPT'} MCP 配置`)}
+                  type="submit"
+                  className="lc4-cobalt-pill is-full"
+                  disabled={formVerifying || (!phoneUnchangedAndVerified && formCodeSent && formCode.length !== 6)}
                 >
-                  <IconCopy />
-                  <span>一键复制配置</span>
+                  <span>
+                    {formVerifying
+                      ? '核验中…'
+                      : modalOrigin === 'edit_profile' && phoneUnchangedAndVerified
+                        ? '保存修改'
+                        : '验证并开始找人'}
+                  </span>
+                  <IconArrowRight size={14} />
                 </button>
-              </div>
+
+                {modalOrigin === 'flow' && (
+                  <button
+                    type="button"
+                    className="lc4-modal-skip"
+                    onClick={() =>
+                      void startMissionChat(
+                        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : STARTER_SCENARIOS[0].prompt),
+                      )
+                    }
+                  >
+                    暂不验证，先直接体验
+                  </button>
+                )}
+              </form>
             )}
           </div>
         </div>
       )}
 
-      {/* ── Minimal Slide-out Messages Drawer ── */}
-      {messagesOpen && (
-        <div className="lc4-drawer-backdrop" onClick={() => setMessagesOpen(false)}>
-          <aside className="lc4-drawer" role="dialog" aria-modal="true" aria-label="消息通知" onClick={(e) => e.stopPropagation()}>
-            <div className="lc4-modal-head">
-              <h3>消息</h3>
-              <button type="button" className="lc4-close-btn" onClick={() => setMessagesOpen(false)} aria-label="关闭">×</button>
+      {/* ── MCP & Channels Drawer (opened from Studio header) ── */}
+      {mcpDrawerOpen && (
+        <div
+          className="lc4-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="接入 AI 与渠道"
+          onClick={() => setMcpDrawerOpen(false)}
+        >
+          <aside className="lc4-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="lc4-drawer-head">
+              <strong>接入 AI 与渠道</strong>
+              <button
+                type="button"
+                className="lc4-modal-close"
+                onClick={() => setMcpDrawerOpen(false)}
+                aria-label="关闭"
+              >
+                <IconClose />
+              </button>
             </div>
-
-            <button type="button" className="lc4-test-call-btn" onClick={() => void handleTestIncomingCall()}>
-              <IconPhone />
-              <span>测试语音来电</span>
-            </button>
-
-            <div className="lc4-notif-list">
-              {notifications.map((n) => (
+            <div className="lc4-drawer-body">
+              <div className="lc4-mcp-segmented is-drawer" role="tablist">
                 <button
-                  key={n.id}
                   type="button"
-                  className={`lc4-notif-item ${n.read ? '' : 'is-unread'}`}
-                  onClick={() => handleNotificationClick(n)}
+                  role="tab"
+                  aria-selected={mcpClient === 'claude'}
+                  className={mcpClient === 'claude' ? 'is-active' : ''}
+                  onClick={() => setMcpClient('claude')}
                 >
-                  <div className="lc4-notif-top">
-                    <strong>{n.title}</strong>
-                    <span>{n.timeLabel}</span>
-                  </div>
-                  <p>{n.detail}</p>
+                  <IconClaudeGlyph />
+                  <span>Claude</span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mcpClient === 'chatgpt'}
+                  className={mcpClient === 'chatgpt' ? 'is-active' : ''}
+                  onClick={() => setMcpClient('chatgpt')}
+                >
+                  <IconChatGptGlyph />
+                  <span>ChatGPT</span>
+                </button>
+              </div>
+              <pre className="lc4-mcp-code is-drawer">{mcpSnippet}</pre>
+              <button
+                type="button"
+                className="lc4-cobalt-pill is-full"
+                onClick={() => handleCopyText(mcpSnippet, '已复制 MCP 配置')}
+              >
+                <span>复制 MCP 配置</span>
+                <IconArrowRight size={14} />
+              </button>
+
+              <div className="lc4-drawer-divider" />
+              <div className="lc4-drawer-sublabel">通知渠道</div>
+              <div className="lc4-channel-row is-drawer">
+                {CHANNEL_LIST.map((ch) => {
+                  const active = connectedChannels.includes(ch.key);
+                  return (
+                    <button
+                      key={ch.key}
+                      type="button"
+                      className={`lc4-ch-chip ${active ? 'is-connected' : ''}`}
+                      onClick={() => toggleChannel(ch.key)}
+                    >
+                      <IconChannelGlyph channel={ch.key} />
+                      <span>{ch.label}</span>
+                      {active && <i className="lc4-ch-dot" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </aside>
         </div>
       )}
 
-      {/* ── WeChat-Style Incoming Voice Call Overlay ── */}
-      {incomingCallOpen && pendingCallPayload && (
-        <IncomingCallOverlay
-          twinName={twinName}
-          peerName={pendingCallPayload.peerName}
-          peerTitle={pendingCallPayload.peerTitle}
-          peerOrg={pendingCallPayload.peerOrg}
-          slotLabel={pendingCallPayload.slotLabel}
-          onAccept={handleAcceptCall}
-          onDecline={handleDeclineCall}
-        />
+      {/* ── Messages Drawer (Only accessible once real notifications exist!) ── */}
+      {messagesOpen && (
+        <div
+          className="lc4-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="消息"
+          onClick={() => setMessagesOpen(false)}
+        >
+          <aside className="lc4-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="lc4-drawer-head">
+              <strong>消息</strong>
+              <button
+                type="button"
+                className="lc4-modal-close"
+                onClick={() => setMessagesOpen(false)}
+                aria-label="关闭"
+              >
+                <IconClose />
+              </button>
+            </div>
+            <div className="lc4-drawer-body">
+              <div className="lc4-notif-list">
+                {notifications.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={`lc4-notif-item ${!n.read ? 'is-unread' : ''}`}
+                    onClick={() => handleNotificationClick(n)}
+                  >
+                    <div className="lc4-notif-top">
+                      <strong>{n.title}</strong>
+                      <span>{n.timeLabel}</span>
+                    </div>
+                    <p>{n.detail}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </div>
       )}
 
-      {/* ── Subtle Toast ── */}
+      {/* ── Soft Toast ── */}
       {toast && (
-        <div className="lc4-toast" role="status">
+        <div className="lc4-toast" role="status" aria-live="polite">
           {toast}
         </div>
       )}
