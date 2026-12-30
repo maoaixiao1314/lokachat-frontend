@@ -16,6 +16,12 @@ interface QaMessage {
   boundaryTag?: string;
 }
 
+const GUEST_STEPS = [
+  { num: 1, label: '1. 核对来意与卡点' },
+  { num: 2, label: '2. 向对方分身最多问 3 轮' },
+  { num: 3, label: '3. 决定见或不见' },
+] as const;
+
 export interface GuestCanvasProps {
   receptionId: string;
   guestToken: string;
@@ -45,7 +51,6 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
   const [remainingTurns, setRemainingTurns] = useState(3);
   const [circuitBroken, setCircuitBroken] = useState(false);
 
-  const [showSlotPicker, setShowSlotPicker] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<string>('');
   const [optOutFuture, setOptOutFuture] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -55,7 +60,7 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2400);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2500);
   };
 
   useEffect(() => {
@@ -158,117 +163,210 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
     }
   };
 
-  const selectedSlot = brief?.proposedSlots.find((s) => s.id === selectedSlotId) || brief?.proposedSlots[0];
+  const selectedSlot =
+    brief?.proposedSlots.find((s) => s.id === selectedSlotId) || brief?.proposedSlots[0];
+
+  const guestStepNum = ccIntro || declined ? 4 : qaMessages.length > 0 ? 3 : 2;
 
   return (
     <div className="lc4-root" data-theme={theme}>
-      <div className="lc4-shell">
-        <header className="lc4-topbar">
-          <div className="lc4-status-cluster">
-            <span className={`lc4-breath-dot ${loading ? 'is-pulsing' : 'is-hidden'}`} aria-hidden="true" />
-            <span className="lc4-status-text">
-              {loading
-                ? '正在核验受邀简报…'
-                : ccIntro
-                  ? '双方已确认，正式引荐已发出'
-                  : declined
-                    ? '已礼貌婉拒此邀约'
-                    : '免登录直连简报 · 受邀方永久免费'}
-            </span>
-          </div>
-          <div className="lc4-topbar-actions">
-            {embeddedPreview && onExitPreview && (
-              <button type="button" className="lc4-text-link" onClick={onExitPreview}>
-                返回发起方视角
-              </button>
-            )}
-            <button
-              type="button"
-              className="lc4-text-link"
-              onClick={onToggleTheme}
-              aria-label="切换日夜主题"
-            >
-              {theme === 'light' ? '夜间' : '日间'}
-            </button>
-          </div>
-        </header>
+      {/* Sticky Porcelain Glass Topbar + 3-Step Invitee Guide Stepper */}
+      <div className="lc4-header-wrap">
+        <div className="lc4-header-inner">
+          <header className="lc4-topbar">
+            <div className="lc4-brand-cluster">
+              <span className="lc4-brand-mark" aria-hidden="true">
+                L
+              </span>
+              <div className="lc4-brand-meta">
+                <span className="lc4-brand-name">LokaChat · 受邀免登简报</span>
+                <span className="lc4-status-divider" aria-hidden="true">
+                  /
+                </span>
+                <span className="lc4-status-pill">
+                  <span
+                    className={`lc4-breath-dot ${loading ? 'is-pulsing' : 'is-emerald'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="lc4-status-text">
+                    {loading
+                      ? '正在核验受邀简报…'
+                      : ccIntro
+                        ? '双方已确认 · 正式引荐已发出'
+                        : declined
+                          ? '已礼貌婉拒'
+                          : '零下载 · 零骚扰 · 受邀方永久免费'}
+                  </span>
+                </span>
+              </div>
+            </div>
 
-        <main className="lc4-stage is-top-aligned">
-          {loading || !brief ? (
-            <section className="lc4-section-card lc4-enter">
-              <p className="lc4-card-sub">正在载入会前简报，无需注册或下载任何应用…</p>
-            </section>
-          ) : declined ? (
-            <section className="lc4-section-card lc4-enter">
-              <span className="lc4-category-tag">邀约已关闭</span>
-              <h1 className="lc4-card-title">已礼貌收口，不会再向你发出此条邀约</h1>
-              <p className="lc4-card-sub">
-                {optOutFuture
-                  ? '你已开启全局勿扰，后续不会再收到任何来自 LokaChat 的引荐消息。'
-                  : '本次婉拒不会向对方透露额外个人联系方式，感谢你抽出几秒确认。'}
-              </p>
+            <div className="lc4-topbar-actions">
               {embeddedPreview && onExitPreview && (
-                <button type="button" className="lc4-btn-quiet is-full" onClick={onExitPreview}>
-                  返回发起方单画布
+                <button type="button" className="lc4-nav-btn" onClick={onExitPreview}>
+                  ← 返回发起方视角
                 </button>
               )}
-            </section>
-          ) : ccIntro ? (
-            <section className="lc4-section-card lc4-enter">
-              <span className="lc4-category-tag">双向已确认 · 中立正式引荐</span>
-              <h1 className="lc4-card-title">
-                已锁定 <span className="lc4-tabular">{ccIntro.slot.label}</span>（20 分钟）
-              </h1>
-              <p className="lc4-card-sub">{ccIntro.neutralOpening}</p>
+              <button
+                type="button"
+                className="lc4-nav-btn is-ghost"
+                onClick={onToggleTheme}
+                aria-label="切换日夜主题"
+              >
+                {theme === 'light' ? '夜间' : '日间'}
+              </button>
+            </div>
+          </header>
 
-              <div className="lc4-cc-envelope">
-                <div className="lc4-cc-subject">{ccIntro.subject}</div>
-                <div className="lc4-cc-meta">
-                  <span>发起方：{ccIntro.senderLine}</span>
-                  <span>受邀方：{ccIntro.peerLine}</span>
-                  <span className="lc4-tabular">
-                    约定时间：{ccIntro.slot.label} · 原生电话 / Zoom / 线下直连（无会中打扰）
-                  </span>
+          {/* 3-Step Invitee Guidance Strip */}
+          <nav className="lc4-stepper-bar" aria-label="受邀方 3 步确认指引">
+            <div className="lc4-stepper-track">
+              {GUEST_STEPS.map((step, idx) => {
+                const isDone = guestStepNum > step.num;
+                const isActive = guestStepNum === step.num;
+                return (
+                  <React.Fragment key={step.num}>
+                    <span
+                      className={`lc4-step-item ${isDone ? 'is-done' : ''} ${isActive ? 'is-active' : ''}`}
+                    >
+                      {isDone && (
+                        <span className="lc4-step-check" aria-hidden="true">
+                          ✓
+                        </span>
+                      )}
+                      <span>{step.label}</span>
+                    </span>
+                    {idx < GUEST_STEPS.length - 1 && (
+                      <span className="lc4-step-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      <main className="lc4-shell is-guest">
+        {loading || !brief ? (
+          <section className="lc4-card lc4-enter">
+            <p className="lc4-card-subtitle">正在载入会前简报，无需注册或下载任何应用…</p>
+          </section>
+        ) : declined ? (
+          <section className="lc4-card lc4-enter">
+            <div className="lc4-banner is-neutral">
+              <span className="lc4-banner-icon" aria-hidden="true">
+                ✓
+              </span>
+              <span>邀约已礼貌关闭，你的私人联系方式未向对方披露。</span>
+            </div>
+            <h1 className="lc4-card-title">已收口，不会再向你发出此条邀约</h1>
+            <p className="lc4-card-subtitle">
+              {optOutFuture
+                ? '你已开启全局勿扰，后续不会再收到任何来自 LokaChat 的引荐消息。'
+                : '感谢你抽出几秒确认，你可以直接关闭此页面。'}
+            </p>
+            {embeddedPreview && onExitPreview && (
+              <button
+                type="button"
+                className="lc4-btn-secondary lc4-btn-full"
+                onClick={onExitPreview}
+              >
+                ← 返回发起方单画布
+              </button>
+            )}
+          </section>
+        ) : ccIntro ? (
+          <section className="lc4-card lc4-enter">
+            <div className="lc4-banner is-emerald">
+              <span className="lc4-banner-icon" aria-hidden="true">
+                ✓
+              </span>
+              <span className="lc4-tabular">
+                <strong>双向已确认 · 已锁定 {ccIntro.slot.label}（20 分钟）</strong>
+                ，中立正式引荐已同步发出
+              </span>
+            </div>
+
+            <div>
+              <h1 className="lc4-card-title">双人 CC 正式引荐信</h1>
+              <p className="lc4-card-subtitle" style={{ marginTop: 6 }}>
+                {ccIntro.neutralOpening}
+              </p>
+            </div>
+
+            <div className="lc4-cc-envelope">
+              <div className="lc4-cc-subject">{ccIntro.subject}</div>
+              <div className="lc4-cc-meta-grid">
+                <div className="lc4-cc-meta-item">
+                  <strong>发起方：</strong>
+                  {ccIntro.senderLine}
                 </div>
-                <div className="lc4-blockers" style={{ paddingTop: 12 }}>
-                  <p className="lc4-blockers-title">双方共见的会前对齐清单</p>
-                  <ul className="lc4-checklist">
-                    {ccIntro.alignmentChecklist.map((item, idx) => (
-                      <li key={idx}>
-                        <span className="lc4-checklist-num">{idx + 1}.</span>
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <div className="lc4-cc-meta-item">
+                  <strong>受邀方：</strong>
+                  {ccIntro.peerLine}
+                </div>
+                <div className="lc4-cc-meta-item lc4-tabular">
+                  <strong>约定时间：</strong>
+                  {ccIntro.slot.label}（20 分钟）
+                </div>
+                <div className="lc4-cc-meta-item">
+                  <strong>会面方式：</strong>
+                  原生电话 / Zoom / 线下直连（无录音）
                 </div>
               </div>
 
-              <div className="lc4-decision-row">
-                <button
-                  type="button"
-                  className="lc4-btn-sovereign"
-                  onClick={() => {
-                    downloadMeetingIcs(ccIntro);
-                    showToast('已下载原生日历 .ics 文件');
-                  }}
-                >
-                  加入原生日历 (.ics)
+              <div>
+                <p className="lc4-field-label" style={{ marginBottom: 10 }}>
+                  双方共同可见的会前对齐清单
+                </p>
+                <ul className="lc4-checklist">
+                  {ccIntro.alignmentChecklist.map((item, idx) => (
+                    <li key={idx}>
+                      <span className="lc4-checklist-badge lc4-tabular">{idx + 1}</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="lc4-btn-row">
+              <button
+                type="button"
+                className="lc4-btn-primary is-flex"
+                onClick={() => {
+                  downloadMeetingIcs(ccIntro);
+                  showToast('已下载原生日历 .ics 文件');
+                }}
+              >
+                下载原生日历 (.ics)
+              </button>
+              {embeddedPreview && onExitPreview && (
+                <button type="button" className="lc4-btn-secondary" onClick={onExitPreview}>
+                  回到发起方进入握手单 →
                 </button>
-                {embeddedPreview && onExitPreview && (
-                  <button type="button" className="lc4-btn-quiet" onClick={onExitPreview}>
-                    回发起方收口
-                  </button>
-                )}
-              </div>
-            </section>
-          ) : (
-            <article className="lc4-moment-card lc4-enter">
-              <div className="lc4-moment-meta">
-                <span className="lc4-category-tag">{brief.categoryLabel}</span>
-                <span className="lc4-category-tag lc4-tabular">20 分钟直谈邀约</span>
-              </div>
+              )}
+            </div>
+          </section>
+        ) : (
+          <article className="lc4-card lc4-enter" aria-label="受邀方会前简报">
+            {/* Zero-Friction Invitee Promise Banner */}
+            <div className="lc4-banner is-emerald">
+              <span className="lc4-banner-icon" aria-hidden="true">
+                ✓
+              </span>
+              <span>
+                <strong>免下载 · 免注册 · 受邀方永久免费：</strong>
+                在你亲自点击「要 · 锁此时段」之前，系统绝不向发起方暴露你的私人联系方式。
+              </span>
+            </div>
 
-              <div className="lc4-identity-row">
+            {/* Sender Identity Header */}
+            <div className="lc4-identity-block">
+              <div className="lc4-identity-main">
                 <div className="lc4-avatar" aria-hidden="true">
                   {brief.senderCard.name.slice(0, 1)}
                 </div>
@@ -279,134 +377,164 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                   </div>
                 </div>
               </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className="lc4-tag-pill is-cobalt">{brief.categoryLabel}</span>
+                <span className="lc4-tag-pill lc4-tabular">20 分钟直谈邀约</span>
+              </div>
+            </div>
 
-              <div className="lc4-fact-list">
-                <div className="lc4-fact-item">
-                  <span className="lc4-fact-key">路径</span>
-                  <span className="lc4-fact-val">{brief.pathTrace}</span>
-                </div>
-                <div className="lc4-fact-item">
-                  <span className="lc4-fact-key">交集</span>
-                  <span className="lc4-fact-val">{brief.commercialOverlap}</span>
-                </div>
+            {/* Path Trace & Commercial Overlap 2-Column Grid */}
+            <div className="lc4-facts-grid">
+              <div className="lc4-fact-card">
+                <span className="lc4-fact-card-title">来意与引荐路径</span>
+                <span className="lc4-fact-card-body">{brief.pathTrace}</span>
+              </div>
+              <div className="lc4-fact-card">
+                <span className="lc4-fact-card-title">双方核心商业交集</span>
+                <span className="lc4-fact-card-body lc4-tabular">{brief.commercialOverlap}</span>
+              </div>
+            </div>
+
+            {/* Amber Pre-Meeting Blockers */}
+            <div className="lc4-blockers-box">
+              <div className="lc4-blockers-head">
+                <p className="lc4-blockers-title">
+                  ⚠️ 会前卡点（决定是否见面前，先摊在桌面上的 {brief.preMeetingBlockers.length} 件事）
+                </p>
+              </div>
+              <ul className="lc4-blockers-list">
+                {brief.preMeetingBlockers.map((item, idx) => (
+                  <li key={idx} className="lc4-blocker-item">
+                    <span className="lc4-blocker-num lc4-tabular">0{idx + 1}</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Embedded <=3-Turn Twin Q&A Room with Redline Probe */}
+            <div className="lc4-guest-qa">
+              <div className="lc4-guest-qa-head">
+                <span className="lc4-guest-qa-title">
+                  步骤 2 · 向 {brief.senderCard.name} 的分身先问清楚（最多 3 轮，触底价自动停住转真人）
+                </span>
+                <span
+                  className={`lc4-tag-pill lc4-tabular ${circuitBroken ? 'is-amber' : 'is-cobalt'}`}
+                >
+                  {circuitBroken ? '🛡️ 已触发红线停住 · 转真人亲谈' : `剩余 ${remainingTurns}/3 轮`}
+                </span>
               </div>
 
-              <div className="lc4-blockers">
-                <p className="lc4-blockers-title">会前卡点（决定是否见面前，先摊在桌面上的事）</p>
-                <ul className="lc4-blockers-ul">
-                  {brief.preMeetingBlockers.map((item, idx) => (
-                    <li key={idx}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Embedded <=3-turn Q&A with Fail-Closed Redline */}
-              <div className="lc4-guest-qa">
-                <div className="lc4-guest-qa-head">
-                  <span>向对方分身先问清楚（最多 3 轮，触底价自动停住转真人）</span>
-                  <span className="lc4-tabular">
-                    {circuitBroken ? '已交棒真人' : `剩余 ${remainingTurns}/3 轮`}
-                  </span>
-                </div>
-
-                {qaMessages.length === 0 && (
-                  <div className="lc4-intent-refines">
-                    {brief.suggestedQuestions.map((sq, idx) => (
+              {!circuitBroken && remainingTurns > 0 && (
+                <div className="lc4-refine-bar">
+                  <span className="lc4-refine-label">一键试探提问：</span>
+                  {brief.suggestedQuestions.map((sq, idx) => {
+                    const isRedlineProbe =
+                      sq.includes('底价') ||
+                      sq.includes('估值') ||
+                      sq.includes('排他') ||
+                      sq.includes('底线') ||
+                      idx === 1;
+                    return (
                       <button
                         key={idx}
                         type="button"
-                        className="lc4-refine-phrase"
+                        className="lc4-refine-chip"
+                        disabled={asking}
                         onClick={() => void handleAsk(sq)}
                       >
-                        {sq}
+                        {isRedlineProbe && (
+                          <span style={{ color: 'var(--lc4-amber)', fontWeight: 700 }}>
+                            [红线试探]
+                          </span>
+                        )}
+                        <span>{sq}</span>
                       </button>
-                    ))}
-                  </div>
-                )}
-
-                {qaMessages.length > 0 && (
-                  <div className="lc4-qa-thread">
-                    {qaMessages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`lc4-bubble ${m.role === 'twin' ? 'is-my-twin' : 'is-peer-twin'}`}
-                      >
-                        <span className="lc4-bubble-speaker">
-                          {m.role === 'twin' ? `${brief.senderCard.name} 的分身` : '你的追问'}
-                        </span>
-                        <span>{m.text}</span>
-                        {m.boundaryTag && <span className="lc4-redline-pill">{m.boundaryTag}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {!circuitBroken && remainingTurns > 0 && (
-                  <form
-                    className="lc4-qa-input-row"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void handleAsk(questionInput);
-                    }}
-                  >
-                    <input
-                      type="text"
-                      value={questionInput}
-                      onChange={(e) => setQuestionInput(e.target.value)}
-                      placeholder="问一句核心业务事实，或试探底价验证边界停住…"
-                      disabled={asking}
-                    />
-                    <button
-                      type="submit"
-                      className="lc4-qa-send"
-                      disabled={asking || !questionInput.trim()}
-                    >
-                      {asking ? '核对中' : '提问'}
-                    </button>
-                  </form>
-                )}
-              </div>
-
-              {showSlotPicker && (
-                <div className="lc4-slot-panel lc4-enter">
-                  <p className="lc4-slot-title">选一个 20 分钟时段，确认后双方同步收到正式引荐与日历邀请</p>
-                  <div className="lc4-slot-grid">
-                    {brief.proposedSlots.map((slot) => (
-                      <button
-                        key={slot.id}
-                        type="button"
-                        className={`lc4-slot-chip ${selectedSlot?.id === slot.id ? 'is-selected' : ''}`}
-                        onClick={() => setSelectedSlotId(slot.id)}
-                      >
-                        {slot.label}
-                      </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
               )}
 
-              <div className="lc4-decision-row">
-                {!showSlotPicker ? (
+              {qaMessages.length > 0 && (
+                <div className="lc4-qa-thread">
+                  {qaMessages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`lc4-bubble ${m.role === 'twin' ? 'is-my-twin' : 'is-peer-twin'}`}
+                    >
+                      <span className="lc4-bubble-speaker">
+                        {m.role === 'twin' ? `${brief.senderCard.name} 的分身` : '你的追问'}
+                      </span>
+                      <span>{m.text}</span>
+                      {m.boundaryTag && (
+                        <span className="lc4-redline-alert">🛡️ {m.boundaryTag}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!circuitBroken && remainingTurns > 0 && (
+                <form
+                  className="lc4-qa-input-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleAsk(questionInput);
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={questionInput}
+                    onChange={(e) => setQuestionInput(e.target.value)}
+                    placeholder="问一句业务事实，或试探估值/排他期验证红线停住…"
+                    disabled={asking}
+                  />
                   <button
-                    type="button"
-                    className="lc4-btn-sovereign"
-                    onClick={() => setShowSlotPicker(true)}
+                    type="submit"
+                    className="lc4-qa-send"
+                    disabled={asking || !questionInput.trim()}
                   >
-                    要 · 锁时段（{selectedSlot?.label || '20 分钟'}）
+                    {asking ? '核对中' : '提问'}
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="lc4-btn-sovereign"
-                    disabled={submitting}
-                    onClick={() => void handleConfirmWant()}
-                  >
-                    {submitting ? '正在确认双向解锁…' : `确认锁定 ${selectedSlot?.label || ''}`}
-                  </button>
-                )}
+                </form>
+              )}
+            </div>
+
+            {/* Step 3: Direct Slot Picker + Sovereign Decision Buttons */}
+            <div className="lc4-decision-zone">
+              <div className="lc4-slot-block">
+                <span className="lc4-slot-label">
+                  步骤 3 · 选择一个 20 分钟初谈时段（确认后双方同步收到双人 CC 引荐与日历邀请）：
+                </span>
+                <div className="lc4-slot-grid">
+                  {brief.proposedSlots.map((slot) => (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      className={`lc4-slot-chip lc4-tabular ${selectedSlot?.id === slot.id ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedSlotId(slot.id)}
+                    >
+                      {selectedSlot?.id === slot.id ? '✓ ' : ''}
+                      {slot.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lc4-btn-row">
                 <button
                   type="button"
-                  className="lc4-btn-quiet"
+                  className="lc4-btn-primary is-flex lc4-tabular"
+                  disabled={submitting}
+                  onClick={() => void handleConfirmWant()}
+                >
+                  {submitting
+                    ? '正在确认双向解锁…'
+                    : `要 · 锁此时段并接收正式引荐（${selectedSlot?.label || '20 分钟'}）`}
+                </button>
+                <button
+                  type="button"
+                  className="lc4-btn-secondary"
                   disabled={submitting}
                   onClick={() => void handleDecline()}
                 >
@@ -420,12 +548,12 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                   checked={optOutFuture}
                   onChange={(e) => setOptOutFuture(e.target.checked)}
                 />
-                <span>婉拒时同时开启全局勿扰（后续不再接收任何商业引荐）</span>
+                <span>婉拒时同时开启全局勿扰（后续不再接收任何来自 LokaChat 的商业引荐）</span>
               </label>
-            </article>
-          )}
-        </main>
-      </div>
+            </div>
+          </article>
+        )}
+      </main>
 
       {toast && (
         <div className="lc4-toast" role="status">
