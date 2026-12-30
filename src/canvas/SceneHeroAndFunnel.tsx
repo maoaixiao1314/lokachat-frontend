@@ -152,6 +152,74 @@ const BLANK_CONFIG: Array<{
   },
 ];
 
+const LIVE_PULSE_ITEMS = [
+  {
+    time: '刚刚',
+    text: '旧金山与上海两位分身聊完 4 轮，已确认周四 10:00 见面',
+  },
+  {
+    time: '2 分钟前',
+    text: '平行试探 128 位候选人，自动筛掉 127 位并锁定 1 位领投合伙人',
+  },
+  {
+    time: '5 分钟前',
+    text: '第 3 轮触发底线护盾，守住估值区间后完成双方约见',
+  },
+  {
+    time: '8 分钟前',
+    text: 'Claude 助手通过 MCP 委派分身，完成 1 位 AI 创始 CTO 排雷',
+  },
+] as const;
+
+const LiveActivityPulseBar: React.FC = () => {
+  const reducedMotion = useMemo(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }, []);
+  const [index, setIndex] = useState(0);
+  const [fading, setFading] = useState(false);
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    let fadeTimer = 0;
+    const interval = window.setInterval(() => {
+      setFading(true);
+      fadeTimer = window.setTimeout(() => {
+        setIndex((prev) => (prev + 1) % LIVE_PULSE_ITEMS.length);
+        setFading(false);
+      }, 240);
+    }, 4200);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(fadeTimer);
+    };
+  }, [reducedMotion]);
+
+  const current = LIVE_PULSE_ITEMS[index];
+
+  return (
+    <div className="lc4-live-pulse-bar" role="status" aria-live="polite" aria-label="平行网络实时动态">
+      <div className="lc4-lp-left">
+        <span className="lc4-lp-avatars" aria-hidden="true">
+          <i className="a1">L</i>
+          <i className="a2">H</i>
+          <i className="a3" />
+        </span>
+        <span className="lc4-lp-status">
+          <i className="lc4-lp-live-dot" aria-hidden="true" />
+          <span>平行网络实时运行中</span>
+        </span>
+      </div>
+      <span className="lc4-lp-sep" aria-hidden="true" />
+      <div className={`lc4-lp-ticker ${fading ? 'is-fading' : ''}`}>
+        <span className="lc4-lp-time">{current.time}</span>
+        <span className="lc4-lp-dot-sep" aria-hidden="true">·</span>
+        <span className="lc4-lp-text">{current.text}</span>
+      </div>
+    </div>
+  );
+};
+
 interface HeroSceneProps {
   twinName: string;
   onTwinNameChange: (name: string) => void;
@@ -528,30 +596,38 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
               className="lc4-context-toggle"
               onClick={() => setContextOpen((v) => !v)}
             >
-              {contextOpen ? '收起背景' : contextNote.trim() ? '已带背景 ✎' : '+ 补一句背景'}
+              {contextOpen ? '收起背景' : contextNote.trim() ? '背景 ✎' : '+ 背景'}
             </button>
           </div>
 
-          <button
-            type="button"
-            className="lc4-mode-switch-btn"
-            onClick={() => {
-              setOpenBlankKey(null);
-              setComposerMode((prev) => {
-                const next = prev === 'madlibs' ? 'freeform' : 'madlibs';
-                if (next === 'freeform') {
-                  if (!inputValue.trim()) {
-                    onInputChange(composePromptFromBlanks(blanks));
-                  }
-                  window.setTimeout(() => textareaRef.current?.focus(), 20);
+          <div className="lc4-mode-seg" role="group" aria-label="输入模式">
+            <button
+              type="button"
+              className={`lc4-mode-seg-btn ${composerMode === 'madlibs' ? 'is-active' : ''}`}
+              aria-pressed={composerMode === 'madlibs'}
+              onClick={() => {
+                setOpenBlankKey(null);
+                setComposerMode('madlibs');
+              }}
+            >
+              填空
+            </button>
+            <button
+              type="button"
+              className={`lc4-mode-seg-btn ${composerMode === 'freeform' ? 'is-active' : ''}`}
+              aria-pressed={composerMode === 'freeform'}
+              onClick={() => {
+                setOpenBlankKey(null);
+                setComposerMode('freeform');
+                if (!inputValue.trim()) {
+                  onInputChange(composePromptFromBlanks(blanks));
                 }
-                return next;
-              });
-            }}
-          >
-            <IconEdit size={11} />
-            <span>{composerMode === 'madlibs' ? '自由编辑整句' : '返回填空引导'}</span>
-          </button>
+                window.setTimeout(() => textareaRef.current?.focus(), 20);
+              }}
+            >
+              自由输入
+            </button>
+          </div>
         </div>
 
         {contextOpen && (
@@ -697,11 +773,8 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
         ))}
       </div>
 
-      {/* Concise product status line */}
-      <p className="lc4-hero-privacy">
-        <IconLock size={12} className="lc4-privacy-lock" />
-        <span>双方确认前隐藏姓名与联系方式</span>
-      </p>
+      {/* Live Dual-Twin Activity Pulse Bar */}
+      <LiveActivityPulseBar />
     </section>
   );
 };
@@ -1247,12 +1320,12 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
 
   const displaySamples = samples.slice(0, 6);
   const chipPositions = [
-    { left: '21%', top: '10%' },
-    { left: '21%', top: '81%' },
-    { left: '41%', top: '19%' },
-    { left: '40%', top: '72%' },
-    { left: '56%', top: '30%' },
-    { left: '54%', top: '61%' },
+    { left: '19%', top: '9%' },
+    { left: '19%', top: '82%' },
+    { left: '38%', top: '18%' },
+    { left: '35%', top: '74%' },
+    { left: '51%', top: '27%' },
+    { left: '43%', top: '65%' },
   ];
   const mobileChipSlots = [
     { side: 'left', top: '80px' },

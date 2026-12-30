@@ -477,14 +477,16 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
         {/* Dual-Avatar Facing Header */}
         <header className="lc4-salon-header">
           <div className="lc4-salon-stage-row">
-            {/* Left: My Twin */}
-            <div className={`lc4-avatar-side is-me ${activeSpeaker === 'my_twin' ? 'is-speaking' : ''}`}>
-              <div className="lc4-twin-ring is-cobalt">
-                <div className="lc4-twin-core is-cobalt">{getInitials(twinName)}</div>
+            {/* Left: Peer Twin (Strictly anonymous frosted ring before mutual consent) */}
+            <div className={`lc4-avatar-side is-peer ${activeSpeaker === 'peer_twin' ? 'is-speaking' : ''}`}>
+              <div className="lc4-twin-ring is-frosted">
+                <div className="lc4-twin-core is-frosted">
+                  <IconLock size={14} />
+                </div>
               </div>
               <div className="lc4-avatar-meta">
-                <strong>{twinName}</strong>
-                <span>你的分身</span>
+                <strong>对方分身</strong>
+                <span>{anonLabel}</span>
               </div>
             </div>
 
@@ -515,16 +517,14 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
               </div>
             </div>
 
-            {/* Right: Peer Twin (Strictly anonymous frosted ring before mutual consent) */}
-            <div className={`lc4-avatar-side is-peer ${activeSpeaker === 'peer_twin' ? 'is-speaking' : ''}`}>
-              <div className="lc4-twin-ring is-frosted">
-                <div className="lc4-twin-core is-frosted">
-                  <IconLock size={14} />
-                </div>
+            {/* Right: My Twin */}
+            <div className={`lc4-avatar-side is-me ${activeSpeaker === 'my_twin' ? 'is-speaking' : ''}`}>
+              <div className="lc4-twin-ring is-cobalt">
+                <div className="lc4-twin-core is-cobalt">{getInitials(twinName)}</div>
               </div>
               <div className="lc4-avatar-meta">
-                <strong>对方分身</strong>
-                <span>{anonLabel}</span>
+                <strong>{twinName}</strong>
+                <span>你的分身</span>
               </div>
             </div>
           </div>
@@ -927,6 +927,21 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
         ) : (
           /* Automated Direct Outreach Live Status Card (ZERO copy-paste burden!) */
           <footer className="lc4-dec-dock lc4-outreach-dock" aria-live="polite">
+            <div className="lc4-outreach-rail" aria-hidden="true">
+              <div
+                className="lc4-outreach-rail-fill"
+                style={{
+                  width:
+                    outreachPhase >= 3
+                      ? '100%'
+                      : outreachPhase === 2
+                        ? '68%'
+                        : outreachPhase === 1
+                          ? '36%'
+                          : '12%',
+                }}
+              />
+            </div>
             <div className="lc4-waiting-head">
               <div className="lc4-waiting-title">
                 <span className="lc4-wait-emerald-dot" aria-hidden="true" />

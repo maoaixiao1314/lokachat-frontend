@@ -154,6 +154,26 @@ interface RegistrationGateProps {
   onCancelEdit?: () => void;
 }
 
+function getPreviewInitials(name: string): string {
+  const cleaned = name.trim();
+  if (!cleaned) return '分';
+  if (/^[A-Za-z\s]+$/.test(cleaned)) {
+    return cleaned
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase() || '')
+      .join('');
+  }
+  return cleaned.slice(0, 1);
+}
+
+const PREVIEW_DIMENSIONS = [
+  { idx: '01', label: '需求契合', tone: 'cobalt' },
+  { idx: '02', label: '决策权', tone: 'emerald' },
+  { idx: '03', label: '活跃窗口', tone: 'ink' },
+  { idx: '04', label: '底线护盾', tone: 'amber' },
+] as const;
+
 const IconPhoneBell: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path
@@ -161,6 +181,31 @@ const IconPhoneBell: React.FC<{ size?: number }> = ({ size = 14 }) => (
       stroke="currentColor"
       strokeWidth="1.3"
       strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const IconMailMini: React.FC<{ size?: number }> = ({ size = 13 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="2" y="3.5" width="12" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
+    <path d="m2.5 4.3 5.5 4.2 5.5-4.2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const IconCallAcceptMini: React.FC = () => (
+  <svg width={14} height={14} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M6.6 4.2h3l1.3 3.8-2 1.5a12.3 12.3 0 0 0 5.6 5.6l1.5-2 3.8 1.3v3a1.7 1.7 0 0 1-1.9 1.7C9.6 18.6 5.4 14.4 4.9 6.1A1.7 1.7 0 0 1 6.6 4.2Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+const IconCallHangupMini: React.FC = () => (
+  <svg width={14} height={14} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M4.2 14.3c4.7-3.4 10.9-3.4 15.6 0 .7.5.9 1.4.4 2.1l-1.3 1.7c-.4.6-1.2.8-1.8.5l-2.3-1.1a1.2 1.2 0 0 1-.7-1.1v-1.5a11.3 11.3 0 0 0-4.2 0v1.5c0 .5-.3.9-.7 1.1l-2.3 1.1c-.6.3-1.4.1-1.8-.5l-1.3-1.7c-.5-.7-.3-1.6.4-2.1Z"
+      fill="currentColor"
     />
   </svg>
 );
@@ -325,261 +370,350 @@ export const RegistrationGate: React.FC<RegistrationGateProps> = ({
   };
 
   const maskedPreview = maskPhoneDisplay(countryCode, cleanPhoneDigits || '13800008000');
+  const displayTwinName = twinName.trim() || '我的分身';
+  const displayRole = userRole.trim() || ROLE_PRESETS[0].role;
+  const displayBio = userBio.trim() || ROLE_PRESETS[0].bio;
+  const emailPreview = cleanEmail || 'name@company.com';
 
   return (
-    <div className="lc4-reg-overlay" role="dialog" aria-modal="true" aria-label={editMode ? '修改资料与分身背景' : '开启你的私人分身'}>
-      {/* Subtle porcelain top bar brand continuity */}
-      {!editMode && (
-        <header className="lc4-reg-topbar">
-          <div className="lc4-brand">
-            <span className="lc4-brand-mark" aria-hidden="true">L</span>
-            <span className="lc4-brand-name">LokaChat</span>
-          </div>
-          <span className="lc4-idle-status">
-            <i className="lc4-status-dot is-emerald" aria-hidden="true" />
-            <span>私人分身 · 替你先聊再见</span>
-          </span>
-        </header>
+    <div
+      className="lc4-reg-dual-shell"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editMode ? '修改资料与分身背景' : '绑定联络方式并激活分身'}
+    >
+      {onCancelEdit && (
+        <button
+          type="button"
+          className="lc4-drawer-close lc4-reg-modal-close"
+          onClick={onCancelEdit}
+          aria-label="关闭弹窗"
+        >
+          ×
+        </button>
       )}
 
-      {/* Architectural converging hairlines behind the card (strictly matches 4.2 porcelain aesthetic) */}
-      {!editMode && (
-        <svg className="lc4-reg-arch-svg" viewBox="0 0 1200 220" preserveAspectRatio="none" fill="none" aria-hidden="true">
-          <path d="M 0 190 C 260 185, 360 64, 600 64 C 840 64, 940 185, 1200 190" stroke="currentColor" strokeOpacity="0.06" strokeWidth="1" />
-          <path d="M 40 140 C 280 140, 390 88, 600 88 C 810 88, 920 140, 1160 140" stroke="currentColor" strokeOpacity="0.045" strokeWidth="1" strokeDasharray="3 5" />
-          <path d="M 160 20 C 340 20, 440 112, 600 112 C 760 112, 860 20, 1040 20" stroke="#2563EB" strokeOpacity="0.09" strokeWidth="1" />
-        </svg>
-      )}
-
-      <div className="lc4-reg-card">
-        {/* Stepper micro-rail */}
-        <div className="lc4-reg-head">
-          <div className="lc4-reg-steps" aria-label={`步骤 ${step} / 2`}>
-            <button
-              type="button"
-              className={`lc4-reg-step-pill ${step === 1 ? 'is-active' : 'is-done'}`}
-              onClick={() => setStep(1)}
-            >
-              <span>01</span>
-              <strong>验证联络方式</strong>
-            </button>
-            <i className={`lc4-reg-step-line ${step === 2 ? 'is-done' : ''}`} aria-hidden="true" />
-            <button
-              type="button"
-              className={`lc4-reg-step-pill ${step === 2 ? 'is-active' : ''}`}
-              onClick={() => {
-                if (editMode && initialProfile?.phoneVerified) setStep(2);
-              }}
-            >
-              <span>02</span>
-              <strong>建档你的分身</strong>
-            </button>
+      <div className="lc4-reg-dual-grid">
+        {/* Left column: minimal 2-step form */}
+        <div className="lc4-reg-col-form">
+          <div className="lc4-reg-head">
+            <div className="lc4-reg-steps" aria-label={`步骤 ${step} / 2`}>
+              <button
+                type="button"
+                className={`lc4-reg-step-pill ${step === 1 ? 'is-active' : 'is-done'}`}
+                onClick={() => setStep(1)}
+              >
+                <span>01</span>
+                <strong>验证联络</strong>
+              </button>
+              <i className={`lc4-reg-step-line ${step === 2 ? 'is-done' : ''}`} aria-hidden="true" />
+              <button
+                type="button"
+                className={`lc4-reg-step-pill ${step === 2 ? 'is-active' : ''}`}
+                onClick={() => {
+                  if (editMode && initialProfile?.phoneVerified) setStep(2);
+                }}
+              >
+                <span>02</span>
+                <strong>建档分身</strong>
+              </button>
+            </div>
           </div>
-          {editMode && onCancelEdit && (
-            <button type="button" className="lc4-drawer-close" onClick={onCancelEdit} aria-label="关闭">×</button>
+
+          {step === 1 ? (
+            <form className="lc4-reg-body" onSubmit={handleVerifyStep1}>
+              <div className="lc4-reg-title-wrap">
+                <h1>{editMode ? '更新邮箱与手机号' : '绑定手机与邮箱，立即出发'}</h1>
+                <p className="lc4-reg-sub">
+                  <IconPhoneBell size={13} />
+                  <span>对方点头约见时，分身通过来电与邮件通知你</span>
+                </p>
+              </div>
+
+              <div className="lc4-reg-field">
+                <label htmlFor="lc4-reg-email">工作 / 常用邮箱</label>
+                <input
+                  id="lc4-reg-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setErrorMsg('');
+                  }}
+                  placeholder="name@company.com"
+                  className="lc4-reg-input"
+                />
+              </div>
+
+              <div className="lc4-reg-field">
+                <label htmlFor="lc4-reg-phone">手机号</label>
+                <div className="lc4-reg-phone-row">
+                  <select
+                    aria-label="选择国家或地区区号"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    className="lc4-reg-cc-select"
+                  >
+                    {COUNTRY_CODES.map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    id="lc4-reg-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value.replace(/[^\d\s-]/g, ''));
+                      setErrorMsg('');
+                    }}
+                    placeholder="138 0000 8000"
+                    className="lc4-reg-input"
+                  />
+                  <button
+                    type="button"
+                    className={`lc4-reg-send-btn ${countdown > 0 ? 'is-counting' : ''}`}
+                    disabled={sendingCode || countdown > 0}
+                    onClick={handleSendCode}
+                  >
+                    {sendingCode ? '发送中…' : countdown > 0 ? `${countdown}s` : codeSent ? '重发' : '获取验证码'}
+                  </button>
+                </div>
+              </div>
+
+              {codeSent && (
+                <div className="lc4-reg-field">
+                  <label htmlFor="lc4-reg-code">6 位验证码</label>
+                  <input
+                    ref={codeInputRef}
+                    id="lc4-reg-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      setErrorMsg('');
+                    }}
+                    placeholder="输入 6 位数字"
+                    className="lc4-reg-input lc4-reg-code-input"
+                  />
+                  <div className="lc4-reg-code-hint">
+                    <span>
+                      已发至 {maskedPreview}
+                      {demoHintCode ? ' · 快捷码：' : '，请查收短信'}
+                    </span>
+                    {demoHintCode && (
+                      <button
+                        type="button"
+                        className="lc4-reg-demo-code"
+                        onClick={() => {
+                          setCode(demoHintCode);
+                          setErrorMsg('');
+                        }}
+                        title="点击自动填入验证码"
+                      >
+                        {demoHintCode} · 点我填入
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {errorMsg && <p className="lc4-reg-error" role="alert">{errorMsg}</p>}
+
+              <button
+                type="submit"
+                className={`lc4-cta-obsidian lc4-reg-cta ${!codeSent || code.length !== 6 ? 'is-empty' : ''}`}
+                disabled={verifyingCode || !codeSent || code.length !== 6}
+              >
+                {verifyingCode ? '核验中…' : '验证并继续 →'}
+              </button>
+            </form>
+          ) : (
+            <form className="lc4-reg-body" onSubmit={handleActivateTwin}>
+              <div className="lc4-reg-title-wrap">
+                <h1>{editMode ? '更新分身名字与背景' : '给你的分身起名并留句话'}</h1>
+                <p className="lc4-reg-sub">
+                  <span>用于自动代入四维度匹配判断</span>
+                </p>
+              </div>
+
+              <div className="lc4-reg-field">
+                <label htmlFor="lc4-reg-twin-name">分身名字</label>
+                <div className="lc4-reg-name-row">
+                  <input
+                    id="lc4-reg-twin-name"
+                    type="text"
+                    maxLength={14}
+                    value={twinName}
+                    onChange={(e) => setTwinName(e.target.value)}
+                    placeholder="我的分身"
+                    className="lc4-reg-input"
+                  />
+                  <div className="lc4-reg-sugg-pills">
+                    {TWIN_NAME_SUGGESTIONS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className={`lc4-reg-chip ${twinName === s ? 'is-active' : ''}`}
+                        onClick={() => setTwinName(s)}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="lc4-reg-field">
+                <label>一键选当前身份</label>
+                <div className="lc4-reg-preset-grid">
+                  {ROLE_PRESETS.map((preset) => {
+                    const active = userRole === preset.role;
+                    return (
+                      <button
+                        key={preset.role}
+                        type="button"
+                        className={`lc4-reg-role-pill ${active ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setUserRole(preset.role);
+                          setUserBio(preset.bio);
+                        }}
+                      >
+                        {preset.role}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lc4-reg-field">
+                <label htmlFor="lc4-reg-bio">一句话背景</label>
+                <textarea
+                  id="lc4-reg-bio"
+                  rows={2}
+                  value={userBio}
+                  onChange={(e) => setUserBio(e.target.value)}
+                  placeholder="例如：具身智能灵巧手项目，种子轮已完成，推进北美试产"
+                  className="lc4-reg-textarea"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="lc4-cta-obsidian lc4-reg-cta"
+                disabled={savingProfile}
+              >
+                {savingProfile ? '正在激活…' : editMode ? '保存并更新分身 →' : '激活分身并立即出发 →'}
+              </button>
+            </form>
+          )}
+
+          {!editMode && (
+            <footer className="lc4-reg-foot-links">
+              <button type="button" onClick={onSkip} className="lc4-reg-skip-btn">
+                暂不验证，直接看分身先聊 →
+              </button>
+            </footer>
           )}
         </div>
 
-        {step === 1 ? (
-          <form className="lc4-reg-body" onSubmit={handleVerifyStep1}>
-            <div className="lc4-reg-title-wrap">
-              <h1>{editMode ? '更新邮箱与手机号' : '先绑定手机与邮箱，让好消息不错过'}</h1>
-              <p className="lc4-reg-sub">
-                <IconPhoneBell size={13} />
-                <span>用于约见确认后的语音来电与消息提醒</span>
-              </p>
-            </div>
-
-            <div className="lc4-reg-field">
-              <label htmlFor="lc4-reg-email">工作 / 常用邮箱</label>
-              <input
-                id="lc4-reg-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setErrorMsg('');
-                }}
-                placeholder="name@company.com"
-                className="lc4-reg-input"
-              />
-            </div>
-
-            <div className="lc4-reg-field">
-              <label htmlFor="lc4-reg-phone">手机号</label>
-              <div className="lc4-reg-phone-row">
-                <select
-                  aria-label="选择国家或地区区号"
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className="lc4-reg-cc-select"
-                >
-                  {COUNTRY_CODES.map((c) => (
-                    <option key={c.code} value={c.code}>{c.label}</option>
-                  ))}
-                </select>
-                <input
-                  id="lc4-reg-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel-national"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value.replace(/[^\d\s-]/g, ''));
-                    setErrorMsg('');
-                  }}
-                  placeholder="138 0000 8000"
-                  className="lc4-reg-input"
-                />
-                <button
-                  type="button"
-                  className={`lc4-reg-send-btn ${countdown > 0 ? 'is-counting' : ''}`}
-                  disabled={sendingCode || countdown > 0}
-                  onClick={handleSendCode}
-                >
-                  {sendingCode ? '发送中…' : countdown > 0 ? `${countdown}s 后重发` : codeSent ? '重新获取' : '获取验证码'}
-                </button>
+        {/* Right column: live reactive preview card (surpasses Boardy static email preview) */}
+        <aside className="lc4-reg-col-preview" aria-label="实时预览">
+          {step === 1 ? (
+            <div className="lc4-reg-preview-stack">
+              <div className="lc4-reg-prev-kicker">
+                <i className="lc4-status-dot is-emerald" aria-hidden="true" />
+                <span>实时预览 · 微信式语音来电</span>
               </div>
-            </div>
 
-            {codeSent && (
-              <div className="lc4-reg-field">
-                <label htmlFor="lc4-reg-code">6 位验证码</label>
-                <input
-                  ref={codeInputRef}
-                  id="lc4-reg-code"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoComplete="one-time-code"
-                  value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
-                    setErrorMsg('');
-                  }}
-                  placeholder="输入 6 位数字验证码"
-                  className="lc4-reg-input lc4-reg-code-input"
-                />
-                <div className="lc4-reg-code-hint">
-                  <span>
-                    验证码已发至 {cleanEmail} / {maskedPreview}
-                    {demoHintCode ? '，演示环境快捷码：' : '，请注意查收短信与邮件'}
+              <div className="lc4-reg-call-mock">
+                <div className="lc4-rcm-top">
+                  <span className="lc4-rcm-pill">
+                    <i aria-hidden="true" />
+                    <span>{displayTwinName} · 来电通知</span>
                   </span>
-                  {demoHintCode && (
-                    <button
-                      type="button"
-                      className="lc4-reg-demo-code"
-                      onClick={() => {
-                        setCode(demoHintCode);
-                        setErrorMsg('');
-                      }}
-                      title="点击自动填入验证码"
-                    >
-                      {demoHintCode} · 点我填入
-                    </button>
-                  )}
+                  <span className="lc4-rcm-time">刚刚</span>
+                </div>
+
+                <div className="lc4-rcm-avatar-wrap">
+                  <span className="lc4-rcm-ring r1" aria-hidden="true" />
+                  <span className="lc4-rcm-ring r2" aria-hidden="true" />
+                  <div className="lc4-rcm-avatar">{getPreviewInitials(displayTwinName)}</div>
+                </div>
+
+                <strong className="lc4-rcm-title">对方确认周四 10:00 见面</strong>
+                <p className="lc4-rcm-sub">分身正在呼叫你 · 20 分钟初谈已预留</p>
+
+                <div className="lc4-rcm-btns" aria-hidden="true">
+                  <span className="lc4-rcm-circle is-decline"><IconCallHangupMini /></span>
+                  <span className="lc4-rcm-circle is-accept"><IconCallAcceptMini /></span>
                 </div>
               </div>
-            )}
 
-            {errorMsg && <p className="lc4-reg-error" role="alert">{errorMsg}</p>}
-
-            <button
-              type="submit"
-              className={`lc4-cta-obsidian lc4-reg-cta ${!codeSent || code.length !== 6 ? 'is-empty' : ''}`}
-              disabled={verifyingCode || !codeSent || code.length !== 6}
-            >
-              {verifyingCode ? '核验中…' : '验证并继续 →'}
-            </button>
-          </form>
-        ) : (
-          <form className="lc4-reg-body" onSubmit={handleActivateTwin}>
-            <div className="lc4-reg-title-wrap">
-              <h1>{editMode ? '更新分身名字与个人背景' : '创建你的分身 & 一句话背景'}</h1>
-              <p className="lc4-reg-sub">
-                <span>用于生成四维度匹配判断</span>
-              </p>
+              <div className="lc4-reg-receipt">
+                <div className="lc4-reg-receipt-row">
+                  <span className="lc4-rr-label">
+                    <IconPhoneBell size={12} />
+                    <span>语音来电</span>
+                  </span>
+                  <strong className={`lc4-rr-val ${cleanPhoneDigits ? 'is-filled' : ''}`}>
+                    {maskedPreview}
+                  </strong>
+                </div>
+                <div className="lc4-reg-receipt-row">
+                  <span className="lc4-rr-label">
+                    <IconMailMini size={12} />
+                    <span>直连邮件</span>
+                  </span>
+                  <strong className={`lc4-rr-val ${cleanEmail ? 'is-filled' : ''}`}>
+                    {emailPreview}
+                  </strong>
+                </div>
+              </div>
             </div>
+          ) : (
+            <div className="lc4-reg-preview-stack">
+              <div className="lc4-reg-prev-kicker">
+                <i className="lc4-status-dot is-cobalt" aria-hidden="true" />
+                <span>实时预览 · 你的分身档案</span>
+              </div>
 
-            <div className="lc4-reg-field">
-              <label htmlFor="lc4-reg-twin-name">分身名字</label>
-              <div className="lc4-reg-name-row">
-                <input
-                  id="lc4-reg-twin-name"
-                  type="text"
-                  maxLength={14}
-                  value={twinName}
-                  onChange={(e) => setTwinName(e.target.value)}
-                  placeholder="我的分身"
-                  className="lc4-reg-input"
-                />
-                <div className="lc4-reg-sugg-pills">
-                  {TWIN_NAME_SUGGESTIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={`lc4-reg-chip ${twinName === s ? 'is-active' : ''}`}
-                      onClick={() => setTwinName(s)}
-                    >
-                      {s}
-                    </button>
+              <div className="lc4-reg-profile-mock">
+                <div className="lc4-rpm-head">
+                  <div className="lc4-rpm-avatar">{getPreviewInitials(displayTwinName)}</div>
+                  <div className="lc4-rpm-meta">
+                    <strong>{displayTwinName}</strong>
+                    <span>{displayRole}</span>
+                  </div>
+                </div>
+
+                <p className="lc4-rpm-bio">{displayBio}</p>
+
+                <div className="lc4-rpm-divider" />
+
+                <div className="lc4-rpm-4d-label">自动代入 · 四维度深度判断</div>
+                <div className="lc4-rpm-4d-grid">
+                  {PREVIEW_DIMENSIONS.map((d) => (
+                    <div key={d.idx} className={`lc4-rpm-4d-cell is-${d.tone}`}>
+                      <span className="lc4-rpm-4d-idx">{d.idx}</span>
+                      <i className="lc4-rpm-4d-dot" aria-hidden="true" />
+                      <strong>{d.label}</strong>
+                    </div>
                   ))}
                 </div>
               </div>
-            </div>
 
-            <div className="lc4-reg-field">
-              <label>一键选你的当前身份</label>
-              <div className="lc4-reg-preset-grid">
-                {ROLE_PRESETS.map((preset) => {
-                  const active = userRole === preset.role;
-                  return (
-                    <button
-                      key={preset.role}
-                      type="button"
-                      className={`lc4-reg-role-pill ${active ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setUserRole(preset.role);
-                        setUserBio(preset.bio);
-                      }}
-                    >
-                      {preset.role}
-                    </button>
-                  );
-                })}
+              <div className="lc4-reg-receipt-note">
+                <span>联络方式：{maskedPreview} · {emailPreview}</span>
               </div>
             </div>
-
-            <div className="lc4-reg-field">
-              <label htmlFor="lc4-reg-bio">一句话背景</label>
-              <textarea
-                id="lc4-reg-bio"
-                rows={2}
-                value={userBio}
-                onChange={(e) => setUserBio(e.target.value)}
-                placeholder="例如：我负责具身智能灵巧手项目，已完成种子轮，正在推进北美试产"
-                className="lc4-reg-textarea"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="lc4-cta-obsidian lc4-reg-cta"
-              disabled={savingProfile}
-            >
-              {savingProfile ? '正在激活…' : editMode ? '保存并更新分身 →' : '激活分身，开始找人 →'}
-            </button>
-          </form>
-        )}
-
-        {!editMode && (
-          <footer className="lc4-reg-foot-links">
-            <button type="button" onClick={onSkip}>已有账号直接进入</button>
-            <span aria-hidden="true">·</span>
-            <button type="button" onClick={onSkip}>暂不验证先体验</button>
-          </footer>
-        )}
+          )}
+        </aside>
       </div>
     </div>
   );

@@ -162,7 +162,7 @@ export const IncomingCallOverlay: React.FC<IncomingCallOverlayProps> = ({
               void ringtoneEngine.unlockAndResume();
             }}
           >
-            轻点开启清脆来电铃声
+            轻点开启来电铃声
           </button>
         )}
 
