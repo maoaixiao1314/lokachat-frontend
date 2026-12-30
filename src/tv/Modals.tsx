@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   customAgentToPlatformPerson,
   deleteCustomExternalAgent,
@@ -17,6 +17,7 @@ import {
   type DirectLlmTestResult,
 } from '../api/directLlm';
 import {
+  TWIN_TRAINING_STORAGE_KEY,
   createPassportCommitment,
   fetchGitHubAgents,
   fetchSystemIntegrations,
@@ -26,6 +27,7 @@ import {
   readByokConfig,
   readServerUrl,
   saveTwinPermissions,
+  saveTwinTraining,
   verifyPassportCommitment,
   writeByokConfig,
   writeServerUrl,
@@ -90,6 +92,8 @@ interface StudioModalsProps {
   onSignOutSetup?: () => void;
   initialSourcesTab?: SourcesTab;
   trainingEntries?: TwinTrainingEntry[];
+  onAddTrainingConclusion?: (text: string) => Promise<void>;
+  onDeleteTrainingConclusion?: (id: string) => Promise<void>;
   scopes: Record<string, boolean>;
   actions: Record<string, boolean>;
   onUpdatePermissions: (nextScopes: Record<string, boolean>, nextActions: Record<string, boolean>) => void;
@@ -101,33 +105,33 @@ interface StudioModalsProps {
 }
 
 const READONLY_SCOPE_ITEMS = [
-  { id: 'calendar_readonly', label: 'Calendar (Read-Only)', desc: 'Read-only schedule blocks and meeting availability' },
-  { id: 'email_readonly', label: 'Email (Read-Only)', desc: 'Read-only research threads and project correspondence' },
-  { id: 'notes_readonly', label: 'Notes & Docs (Read-Only)', desc: 'Read-only local drafts, lab notebooks, and papers' },
-  { id: 'github_readonly', label: 'GitHub & Contacts (Read-Only)', desc: 'Read-only repositories, issues, and verified collaborators' },
-  { id: 'social_readonly', label: 'Chats & Social (Read-Only)', desc: 'Read-only workspace threads and public social signals' },
+  { id: 'calendar_readonly', label: 'Calendar (Read-Only)', desc: 'Check open time blocks and meeting availability' },
+  { id: 'email_readonly', label: 'Email (Read-Only)', desc: 'Understand past intros and ongoing conversations' },
+  { id: 'notes_readonly', label: 'Notes & Docs (Read-Only)', desc: 'Reference your briefs, memos, and personal notes' },
+  { id: 'github_readonly', label: 'GitHub & Contacts (Read-Only)', desc: 'See public projects and verified collaborators' },
+  { id: 'social_readonly', label: 'Chats & Social (Read-Only)', desc: 'Understand your public posts and domain interests' },
 ] as const;
 
 const ACTION_GRANT_ITEMS = [
   {
     id: 'auto_find_peers',
-    label: 'Auto-Find Domain Peers',
-    desc: 'Allow your 1:1 Twin to rank empirical matches across the verified founder index',
+    label: 'Discover Matching People',
+    desc: 'Let your Twin rank relevant people who fit your current goal',
   },
   {
     id: 'auto_send_invites',
-    label: 'Auto-Dispatch Outreach Invites',
-    desc: 'Allow automated email / multi-channel peer invitations when builders are offline',
+    label: 'Prepare Warm Intro Invites',
+    desc: 'Draft thoughtful double opt-in invites when matches are offline',
   },
   {
     id: 'auto_join_rooms',
-    label: 'Auto-Join Scheduled Rooms',
-    desc: 'Allow your Twin to enter encrypted voice rooms on your behalf when invited',
+    label: 'Join Scheduled Voice Rooms',
+    desc: 'Allow your Twin to step into private voice rooms when invited',
   },
   {
     id: 'auto_sign_commitments',
-    label: 'Draft Verifiable Commitments',
-    desc: 'Allow your Twin to prepare SHA-256 Trust Passport commitments for your approval',
+    label: 'Draft Trust Commitments',
+    desc: 'Let your Twin prepare verifiable commitments for your approval',
   },
 ] as const;
 
@@ -136,7 +140,7 @@ const PROVIDER_DEFAULTS: Record<
   { label: string; baseUrl: string; model: string; placeholder: string; needsKey: boolean }
 > = {
   '': {
-    label: 'Auto (Use Server Env / Local Ollama)',
+    label: 'Auto',
     baseUrl: '',
     model: '',
     placeholder: '',
@@ -150,7 +154,7 @@ const PROVIDER_DEFAULTS: Record<
     needsKey: true,
   },
   openai_compatible: {
-    label: 'OpenAI-Compatible (OpenRouter / DeepSeek)',
+    label: 'OpenRouter / DeepSeek',
     baseUrl: 'https://openrouter.ai/api/v1',
     model: 'openai/gpt-4o-mini',
     placeholder: 'sk-or-...',
@@ -171,7 +175,7 @@ const PROVIDER_DEFAULTS: Record<
     needsKey: true,
   },
   ollama: {
-    label: 'Local Ollama (127.0.0.1:11434)',
+    label: 'Local Ollama',
     baseUrl: 'http://127.0.0.1:11434',
     model: 'llama3.2',
     placeholder: 'Not required for local Ollama',
@@ -200,6 +204,27 @@ function defaultDueDateStr(): string {
   return d.toISOString().slice(0, 10);
 }
 
+function formatCommitmentStatus(status: string): string {
+  if (status === 'fulfilled_on_time') return 'Completed on time';
+  if (status === 'defaulted') return 'Defaulted';
+  if (status === 'open') return 'In progress';
+  return status.replace(/_/g, ' ');
+}
+
+function formatProviderDisplayName(provider: ByokConfig['provider']): string {
+  if (!provider) return 'Auto';
+  return PROVIDER_DEFAULTS[provider]?.label || provider;
+}
+
+function persistLocalTrainingEntries(entries: TwinTrainingEntry[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TWIN_TRAINING_STORAGE_KEY, JSON.stringify(entries.slice(0, 120)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const StudioModals: React.FC<StudioModalsProps> = ({
   activeModal,
   onClose,
@@ -216,6 +241,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   onSignOutSetup,
   initialSourcesTab = 'profile',
   trainingEntries = [],
+  onAddTrainingConclusion,
+  onDeleteTrainingConclusion,
   scopes,
   actions,
   onUpdatePermissions,
@@ -226,8 +253,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   onToast,
 }) => {
   const privy = usePrivyBridge();
-  // ---------------- Nostr E2EE State ----------------
-  const [nostrTab, setNostrTab] = useState<'stream' | 'relays' | 'api'>('stream');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // ---------------- Privacy & End-to-End Encryption State ----------------
+  const [nostrTab, setNostrTab] = useState<'overview' | 'stream' | 'relays' | 'api'>('overview');
   const [identity, setIdentity] = useState<NostrIdentitySnapshot>(() => nostrClient.getIdentity());
   const [nostrConfig, setNostrConfig] = useState<NostrConfig>(() => nostrClient.getConfig());
   const [events, setEvents] = useState<NostrEventRecord[]>(() => nostrClient.listEncryptedEvents());
@@ -236,25 +272,33 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [testNote, setTestNote] = useState('');
   const [busyNostr, setBusyNostr] = useState(false);
 
-  // ---------------- Models & Real System Integrations State ----------------
+  // ---------------- AI Models & Keys State ----------------
   const [integrations, setIntegrations] = useState<SystemIntegrationsStatus | null>(null);
   const [loadingIntegrations, setLoadingIntegrations] = useState(false);
   const [byok, setByok] = useState<ByokConfig>(() => readByokConfig());
   const [testingLlm, setTestingLlm] = useState(false);
   const [testResult, setTestResult] = useState<DirectLlmTestResult | null>(null);
   const [serverUrlInput, setServerUrlInput] = useState<string>(() => readServerUrl());
-  const [serverPanelOpen, setServerPanelOpen] = useState(false);
   const [searchKeysOpen, setSearchKeysOpen] = useState(false);
   const [accountServerInput, setAccountServerInput] = useState<string>(() => privy.accountServerUrl);
   const [privyOverrideInput, setPrivyOverrideInput] = useState<string>(() => privy.privyAppIdOverride);
   const [savingAccountServer, setSavingAccountServer] = useState(false);
 
-  // ---------------- Personal Twin Center State (SQLite or Standalone SHA-256) ----------------
+  // ---------------- Personal Twin Center State ----------------
   const [sourcesTab, setSourcesTab] = useState<SourcesTab>(initialSourcesTab);
   const [twinInput, setTwinInput] = useState(twinName);
 
+  // Twin Memory local mirror (supports both parent callback and standalone persistence)
+  const [memoryItems, setMemoryItems] = useState<TwinTrainingEntry[]>(trainingEntries);
+  const [memoryDraft, setMemoryDraft] = useState('');
+  const [addingMemory, setAddingMemory] = useState(false);
+  const [deletingMemoryId, setDeletingMemoryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMemoryItems(trainingEntries);
+  }, [trainingEntries]);
+
   const [passport, setPassport] = useState<TrustPassportLedger | null>(null);
-  const [passportStorageMode, setPassportStorageMode] = useState<'sqlite' | 'standalone_local' | null>(null);
   const [passportLoading, setPassportLoading] = useState(false);
   const [passportError, setPassportError] = useState('');
   const [cmtCounterparty, setCmtCounterparty] = useState('');
@@ -267,13 +311,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [permsSaving, setPermsSaving] = useState(false);
   const [permsUpdatedAt, setPermsUpdatedAt] = useState<string | null>(null);
 
-  // ---------------- Directory & External Agent Import State ----------------
+  // ---------------- Experts & Founders Directory State ----------------
   const [dirCategory, setDirCategory] = useState<DirectoryCategory>('all');
   const [dirQuery, setDirQuery] = useState('');
   const [dirPeople, setDirPeople] = useState<PlatformPerson[]>([]);
   const [dirTotal, setDirTotal] = useState(corpusCount);
   const [dirLoading, setDirLoading] = useState(false);
-  const [dirSource, setDirSource] = useState<'backend' | 'local'>('local');
   const [customAgents, setCustomAgents] = useState<CustomExternalAgent[]>(() => readCustomExternalAgents());
   const [connectFormOpen, setConnectFormOpen] = useState(false);
   const [extKind, setExtKind] = useState<'external_endpoint' | 'github_skill' | 'hf_weights'>('external_endpoint');
@@ -288,6 +331,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   const [extBusy, setExtBusy] = useState(false);
   const [previewSkillByKey, setPreviewSkillByKey] = useState<Record<string, FetchedUpstreamSkill | 'loading'>>({});
 
+  const sanitizedSdkSnippet = useMemo(
+    () =>
+      nostrClient
+        .getIntegrationSnippet()
+        .replace(/window\.TianshenNostrChat/g, 'window.LokaNostrVault'),
+    [],
+  );
+
   useEffect(() => {
     setTwinInput(twinName);
   }, [twinName]);
@@ -296,16 +347,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     if (activeModal === 'sources') {
       setSourcesTab(initialSourcesTab);
     }
+    if (activeModal === 'nostr') {
+      setNostrTab('overview');
+    }
   }, [activeModal, initialSourcesTab]);
 
-  // Load real backend integrations whenever Models modal opens
+  // Load backend integrations whenever Models modal opens
   const refreshIntegrations = useCallback(async () => {
     setLoadingIntegrations(true);
     try {
       const status = await fetchSystemIntegrations();
-      setIntegrations(status);
+      if (mountedRef.current) setIntegrations(status);
+    } catch {
+      if (mountedRef.current) setIntegrations(null);
     } finally {
-      setLoadingIntegrations(false);
+      if (mountedRef.current) setLoadingIntegrations(false);
     }
   }, []);
 
@@ -318,42 +374,53 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     }
   }, [activeModal, refreshIntegrations]);
 
-  // Load real Trust Passport (SQLite when online, SHA-256 Local Ledger when standalone)
+  // Load Trust Passport ledger
   const refreshPassport = useCallback(async () => {
     setPassportLoading(true);
     setPassportError('');
     try {
       const res = await fetchTrustPassport(accountId);
+      if (!mountedRef.current) return;
       if (res.ok && res.passport) {
         setPassport(res.passport);
-        setPassportStorageMode(res.storageMode || (apiConnected ? 'sqlite' : 'standalone_local'));
       } else {
         setPassport(null);
-        setPassportError(res.error || 'Could not load Trust Passport ledger.');
+        setPassportError(res.error || 'Could not load Trust Passport right now.');
+      }
+    } catch {
+      if (mountedRef.current) {
+        setPassport(null);
+        setPassportError('Could not load Trust Passport right now.');
       }
     } finally {
-      setPassportLoading(false);
+      if (mountedRef.current) setPassportLoading(false);
     }
-  }, [accountId, apiConnected]);
+  }, [accountId]);
 
   useEffect(() => {
     if (activeModal !== 'sources') return;
     void refreshPassport();
-    void fetchTwinPermissions(accountId).then((res) => {
-      if (res.ok) {
-        onUpdatePermissions(res.scopes, res.actions);
-        setPermsUpdatedAt(res.updated_at);
-      }
-    });
+    void fetchTwinPermissions(accountId)
+      .then((res) => {
+        if (!mountedRef.current) return;
+        if (res.ok) {
+          onUpdatePermissions(res.scopes, res.actions);
+          setPermsUpdatedAt(res.updated_at);
+        }
+      })
+      .catch(() => {
+        // ignore offline fallback
+      });
   }, [activeModal, accountId, refreshPassport, onUpdatePermissions]);
 
   useEffect(() => {
     const syncNostr = () => {
+      if (!mountedRef.current) return;
       setIdentity(nostrClient.getIdentity());
       setNostrConfig(nostrClient.getConfig());
       setEvents(nostrClient.listEncryptedEvents());
     };
-    void nostrClient.ensureReady().then(syncNostr);
+    void nostrClient.ensureReady().then(syncNostr).catch(() => {});
     return nostrClient.subscribe(syncNostr);
   }, []);
 
@@ -362,125 +429,125 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     let alive = true;
     const timer = window.setTimeout(async () => {
       setDirLoading(true);
-      const q = dirQuery.trim().toLowerCase();
-      const matchesQuery = (p: PlatformPerson) => {
-        if (!q) return true;
-        return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${(p.tags || []).join(' ')} ${p.githubRepo || ''} ${p.hfModelId || ''} ${p.externalEndpointUrl || ''}`
-          .toLowerCase()
-          .includes(q);
-      };
+      try {
+        const q = dirQuery.trim().toLowerCase();
+        const matchesQuery = (p: PlatformPerson) => {
+          if (!q) return true;
+          return `${p.name} ${p.org} ${p.role} ${p.domain || ''} ${p.bio} ${(p.tags || []).join(' ')} ${p.githubRepo || ''} ${p.hfModelId || ''} ${p.externalEndpointUrl || ''}`
+            .toLowerCase()
+            .includes(q);
+        };
 
-      const customList = customAgents.map(customAgentToPlatformPerson).filter(matchesQuery);
-      const legendList = LEGENDS.map(legendToPlatformPerson).filter(matchesQuery);
-      const titanList = CONTEMPORARY_TITANS.map(legendToPlatformPerson).filter(matchesQuery);
-      const localGithubAgents = GITHUB_OPEN_AGENTS.map(legendToPlatformPerson).filter(matchesQuery);
+        const customList = customAgents.map(customAgentToPlatformPerson).filter(matchesQuery);
+        const legendList = LEGENDS.map(legendToPlatformPerson).filter(matchesQuery);
+        const titanList = CONTEMPORARY_TITANS.map(legendToPlatformPerson).filter(matchesQuery);
+        const localGithubAgents = GITHUB_OPEN_AGENTS.map(legendToPlatformPerson).filter(matchesQuery);
 
-      const [ghRes, peopleRes] = await Promise.all([
-        dirCategory === 'all' || dirCategory === 'github'
-          ? fetchGitHubAgents(dirQuery)
-          : Promise.resolve({ ok: false, agents: [] as PlatformPerson[] }),
-        dirCategory === 'all' || dirCategory === 'founders'
-          ? listPeople(dirQuery, 32)
-          : Promise.resolve({ ok: false, people: [] as PlatformPerson[], total: 0 }),
-      ]);
+        const [ghRes, peopleRes] = await Promise.all([
+          dirCategory === 'all' || dirCategory === 'github'
+            ? fetchGitHubAgents(dirQuery).catch(() => ({ ok: false, agents: [] as PlatformPerson[] }))
+            : Promise.resolve({ ok: false, agents: [] as PlatformPerson[] }),
+          dirCategory === 'all' || dirCategory === 'founders'
+            ? listPeople(dirQuery, 32).catch(() => ({ ok: false, people: [] as PlatformPerson[], total: 0 }))
+            : Promise.resolve({ ok: false, people: [] as PlatformPerson[], total: 0 }),
+        ]);
 
-      if (!alive) return;
+        if (!alive || !mountedRef.current) return;
 
-      const mergedGithub = [...localGithubAgents];
-      if (ghRes.ok && ghRes.agents.length > 0) {
-        // Strictly filter backend results to github_agent only so Legends/Titans NEVER duplicate into GitHub Agents!
-        const backendGithubOnly = ghRes.agents.filter(
-          (remote) =>
-            remote.agentTier === 'github_agent' ||
-            (remote.domain || '').toLowerCase() === 'github_agent' ||
-            (remote.tags || []).some((t) => t.toLowerCase() === 'github_agent'),
-        );
+        const mergedGithub = [...localGithubAgents];
+        if (ghRes.ok && ghRes.agents.length > 0) {
+          const backendGithubOnly = ghRes.agents.filter(
+            (remote) =>
+              remote.agentTier === 'github_agent' ||
+              (remote.domain || '').toLowerCase() === 'github_agent' ||
+              (remote.tags || []).some((t) => t.toLowerCase() === 'github_agent'),
+          );
 
-        const normId = (k: string) =>
-          k
-            .replace(/^github:(?:legend|titan|agent)\|?/i, '')
-            .replace(/^(?:legend|agent):/i, '')
-            .trim()
-            .toLowerCase();
+          const normId = (k: string) =>
+            k
+              .replace(/^github:(?:legend|titan|agent)\|?/i, '')
+              .replace(/^(?:legend|agent):/i, '')
+              .trim()
+              .toLowerCase();
 
-        // Deduplicate strictly by normalized id OR upstreamSkillUrl (NEVER by githubRepo, since 11 Agency Agents share one repo!)
-        const localById = new Map<string, number>();
-        const localBySkill = new Map<string, number>();
-        mergedGithub.forEach((a, idx) => {
-          localById.set(normId(a.key), idx);
-          if (a.upstreamSkillUrl) localBySkill.set(a.upstreamSkillUrl.trim().toLowerCase(), idx);
-        });
+          const localById = new Map<string, number>();
+          const localBySkill = new Map<string, number>();
+          mergedGithub.forEach((a, idx) => {
+            localById.set(normId(a.key), idx);
+            if (a.upstreamSkillUrl) localBySkill.set(a.upstreamSkillUrl.trim().toLowerCase(), idx);
+          });
 
-        for (const remote of backendGithubOnly) {
-          const hitBySkill = remote.upstreamSkillUrl
-            ? localBySkill.get(remote.upstreamSkillUrl.trim().toLowerCase())
-            : undefined;
-          const hitById = localById.get(normId(remote.key));
-          const hitIdx = hitBySkill !== undefined ? hitBySkill : hitById;
-          if (hitIdx !== undefined) {
-            mergedGithub[hitIdx] = {
-              ...mergedGithub[hitIdx],
-              starsLabel: remote.starsLabel || mergedGithub[hitIdx].starsLabel,
-              githubUrl: remote.githubUrl || mergedGithub[hitIdx].githubUrl,
-              fromBackend: true,
-            };
-          } else if (matchesQuery(remote)) {
-            mergedGithub.push(remote);
-          }
-        }
-      }
-
-      const founderResults =
-        peopleRes.ok && peopleRes.people.length > 0
-          ? peopleRes.people
-          : dirCategory === 'all' || dirCategory === 'founders'
-            ? searchLocalFounders(dirQuery)
-            : [];
-      const founderBaseTotal = q
-        ? peopleRes.ok
-          ? peopleRes.total || founderResults.length
-          : founderResults.length
-        : Math.max(peopleRes.total || 0, corpusCount);
-
-      let combined: PlatformPerson[] = [];
-      let totalCount = 0;
-
-      if (dirCategory === 'legends') {
-        combined = [...legendList, ...titanList];
-        totalCount = combined.length;
-      } else if (dirCategory === 'github') {
-        combined = [...customList, ...mergedGithub];
-        totalCount = combined.length;
-      } else if (dirCategory === 'founders') {
-        combined = founderResults;
-        totalCount = founderBaseTotal;
-      } else {
-        const seen = new Set<string>();
-        const pushUnique = (items: PlatformPerson[]) => {
-          for (const item of items) {
-            if (!seen.has(item.key)) {
-              seen.add(item.key);
-              combined.push(item);
+          for (const remote of backendGithubOnly) {
+            const hitBySkill = remote.upstreamSkillUrl
+              ? localBySkill.get(remote.upstreamSkillUrl.trim().toLowerCase())
+              : undefined;
+            const hitById = localById.get(normId(remote.key));
+            const hitIdx = hitBySkill !== undefined ? hitBySkill : hitById;
+            if (hitIdx !== undefined) {
+              mergedGithub[hitIdx] = {
+                ...mergedGithub[hitIdx],
+                starsLabel: remote.starsLabel || mergedGithub[hitIdx].starsLabel,
+                githubUrl: remote.githubUrl || mergedGithub[hitIdx].githubUrl,
+                fromBackend: true,
+              };
+            } else if (matchesQuery(remote)) {
+              mergedGithub.push(remote);
             }
           }
-        };
-        pushUnique(customList);
-        pushUnique(legendList);
-        pushUnique(titanList);
-        pushUnique(mergedGithub);
-        pushUnique(founderResults);
-        totalCount =
-          founderBaseTotal +
-          customList.length +
-          legendList.length +
-          titanList.length +
-          mergedGithub.length;
-      }
+        }
 
-      setDirPeople(combined);
-      setDirTotal(totalCount);
-      setDirSource(peopleRes.ok || ghRes.ok ? 'backend' : 'local');
-      setDirLoading(false);
+        const founderResults =
+          peopleRes.ok && peopleRes.people.length > 0
+            ? peopleRes.people
+            : dirCategory === 'all' || dirCategory === 'founders'
+              ? searchLocalFounders(dirQuery)
+              : [];
+        const founderBaseTotal = q
+          ? peopleRes.ok
+            ? peopleRes.total || founderResults.length
+            : founderResults.length
+          : Math.max(peopleRes.total || 0, corpusCount);
+
+        let combined: PlatformPerson[] = [];
+        let totalCount = 0;
+
+        if (dirCategory === 'legends') {
+          combined = [...legendList, ...titanList];
+          totalCount = combined.length;
+        } else if (dirCategory === 'github') {
+          combined = [...customList, ...mergedGithub];
+          totalCount = combined.length;
+        } else if (dirCategory === 'founders') {
+          combined = founderResults;
+          totalCount = founderBaseTotal;
+        } else {
+          const seen = new Set<string>();
+          const pushUnique = (items: PlatformPerson[]) => {
+            for (const item of items) {
+              if (!seen.has(item.key)) {
+                seen.add(item.key);
+                combined.push(item);
+              }
+            }
+          };
+          pushUnique(customList);
+          pushUnique(legendList);
+          pushUnique(titanList);
+          pushUnique(mergedGithub);
+          pushUnique(founderResults);
+          totalCount =
+            founderBaseTotal +
+            customList.length +
+            legendList.length +
+            titanList.length +
+            mergedGithub.length;
+        }
+
+        setDirPeople(combined);
+        setDirTotal(totalCount);
+      } finally {
+        if (alive && mountedRef.current) setDirLoading(false);
+      }
     }, 150);
     return () => {
       alive = false;
@@ -518,15 +585,16 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     }
     try {
       const pt = await nostrClient.decryptEvent(ev);
+      if (!mountedRef.current) return;
       setDecryptedMap((prev) => ({ ...prev, [ev.id]: pt }));
     } catch {
-      onToast('Unable to decrypt with current key (key may have rotated).');
+      onToast('Unable to unlock with your current device key.');
     }
   };
 
   const handleSendSealedTest = async (e: React.FormEvent) => {
     e.preventDefault();
-    const text = testNote.trim() || 'Encrypted studio checkpoint sealed via AES-256-GCM.';
+    const text = testNote.trim() || 'Private test note sealed on your device.';
     setBusyNostr(true);
     try {
       const rec = await nostrClient.saveEncryptedMessage({
@@ -534,26 +602,34 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
         plaintext: text,
         senderName: 'You',
       });
+      if (!mountedRef.current) return;
       setTestNote('');
-      const parts: string[] = [];
-      if (rec.backendPersisted) parts.push('SQLite persisted');
-      if (rec.relayAckCount > 0) parts.push(`${rec.relayAckCount} Nostr relay ACK`);
-      onToast(parts.length > 0 ? `Sealed · ${parts.join(' · ')}` : 'Sealed in local AES-256-GCM vault');
+      if (rec.relayAckCount > 0) {
+        onToast(`Encrypted & synced to ${rec.relayAckCount} relay${rec.relayAckCount > 1 ? 's' : ''}`);
+      } else {
+        onToast('Encrypted and saved on your device');
+      }
+    } catch {
+      onToast('Could not encrypt test note right now.');
     } finally {
-      setBusyNostr(false);
+      if (mountedRef.current) setBusyNostr(false);
     }
   };
 
   const handleExportBundle = () => {
-    const json = nostrClient.exportSignedBundle();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lokachat-nostr-vault-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onToast('Exported signed E2EE event bundle');
+    try {
+      const json = nostrClient.exportSignedBundle();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lokachat-encrypted-backup-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast('Downloaded encrypted backup');
+    } catch {
+      onToast('Could not export encrypted backup.');
+    }
   };
 
   const handleCreateCommitment = async (e: React.FormEvent) => {
@@ -562,7 +638,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     const criterion = cmtCriterion.trim();
     const amount = Number(cmtAmount);
     if (!counterparty || !criterion || !Number.isFinite(amount) || amount <= 0) {
-      onToast('Enter counterparty, positive USD amount, and verifiable criterion.');
+      onToast('Enter a person, positive amount, and clear milestone.');
       return;
     }
     setCmtBusy(true);
@@ -575,21 +651,19 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
         due_date: cmtDueDate || defaultDueDateStr(),
         predicted_prob: 0.85,
       });
+      if (!mountedRef.current) return;
       if (res.ok && res.passport) {
         setPassport(res.passport);
-        if (res.storageMode) setPassportStorageMode(res.storageMode);
         setCmtCounterparty('');
         setCmtCriterion('');
-        onToast(
-          res.storageMode === 'standalone_local'
-            ? 'Commitment sealed in local SHA-256 ledger'
-            : 'Commitment appended to SQLite SHA-256 ledger',
-        );
+        onToast('Commitment added to your Trust Passport');
       } else {
         onToast(res.error || 'Could not create commitment');
       }
+    } catch {
+      onToast('Could not create commitment right now.');
     } finally {
-      setCmtBusy(false);
+      if (mountedRef.current) setCmtBusy(false);
     }
   };
 
@@ -600,40 +674,98 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
     setVerifyingCmtId(commitmentId);
     try {
       const res = await verifyPassportCommitment(commitmentId, status);
+      if (!mountedRef.current) return;
       if (res.ok && res.passport) {
         setPassport(res.passport);
-        if (res.storageMode) setPassportStorageMode(res.storageMode);
         onToast(
           status === 'fulfilled_on_time'
-            ? `Verified on-time · Tier ${res.passport.tier} ($${res.passport.credit_limit_usd.toLocaleString()})`
-            : `Default recorded · Tier ${res.passport.tier} ($${res.passport.credit_limit_usd.toLocaleString()})`,
+            ? `Verified on time · Tier ${res.passport.tier} ($${res.passport.credit_limit_usd.toLocaleString()})`
+            : `Updated record · Tier ${res.passport.tier} ($${res.passport.credit_limit_usd.toLocaleString()})`,
         );
       } else {
         onToast(res.error || 'Verification failed');
       }
+    } catch {
+      onToast('Verification failed. Please try again.');
     } finally {
-      setVerifyingCmtId(null);
+      if (mountedRef.current) setVerifyingCmtId(null);
     }
   };
 
-  const handlePersistToggle = async (
-    kind: 'scope' | 'action',
-    key: string,
-  ) => {
+  const handlePersistToggle = async (kind: 'scope' | 'action', key: string) => {
     const nextScopes = kind === 'scope' ? { ...scopes, [key]: !scopes[key] } : { ...scopes };
     const nextActions = kind === 'action' ? { ...actions, [key]: !actions[key] } : { ...actions };
     onUpdatePermissions(nextScopes, nextActions);
     setPermsSaving(true);
     try {
       const res = await saveTwinPermissions(accountId || 'me', nextScopes, nextActions);
+      if (!mountedRef.current) return;
       if (res.ok) {
         onUpdatePermissions(res.scopes, res.actions);
         setPermsUpdatedAt(res.updated_at);
       } else {
-        onToast('Backend unreachable — permission change not saved to SQLite');
+        onToast('Saved locally on this device');
       }
+    } catch {
+      onToast('Saved locally on this device');
     } finally {
-      setPermsSaving(false);
+      if (mountedRef.current) setPermsSaving(false);
+    }
+  };
+
+  const handleAddMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = memoryDraft.trim();
+    if (!clean || addingMemory) return;
+    setAddingMemory(true);
+    try {
+      if (onAddTrainingConclusion) {
+        await onAddTrainingConclusion(clean);
+        if (!mountedRef.current) return;
+        setMemoryDraft('');
+        onToast(`Saved to ${twinName}'s memory`);
+      } else {
+        const res = await saveTwinTraining({
+          account_id: accountId || 'me',
+          twin_name: twinName,
+          topic: 'Personal preference',
+          room_id: activeRoomId || 'studio:memory',
+          source: 'user',
+          speaker_name: 'You',
+          conclusion: clean,
+        });
+        if (!mountedRef.current) return;
+        const nextList = [res.entry, ...memoryItems.filter((m) => m.id !== res.entry.id)];
+        setMemoryItems(nextList);
+        persistLocalTrainingEntries(nextList);
+        setMemoryDraft('');
+        onToast(`Saved to ${twinName}'s memory`);
+      }
+    } catch {
+      onToast('Could not save memory right now.');
+    } finally {
+      if (mountedRef.current) setAddingMemory(false);
+    }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    if (!id || deletingMemoryId) return;
+    setDeletingMemoryId(id);
+    try {
+      if (onDeleteTrainingConclusion) {
+        await onDeleteTrainingConclusion(id);
+      }
+      if (!mountedRef.current) return;
+      const nextList = memoryItems.filter((m) => m.id !== id);
+      setMemoryItems(nextList);
+      if (!onDeleteTrainingConclusion) {
+        persistLocalTrainingEntries(nextList);
+      }
+      onToast('Removed from memory');
+    } catch {
+      onToast('Could not remove memory right now.');
+    } finally {
+      if (mountedRef.current) setDeletingMemoryId(null);
     }
   };
 
@@ -650,15 +782,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
   return (
     <div className="tv-modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="tv-modal" role="dialog" aria-modal="true">
-        {/* ======================== 1. NOSTR E2EE MODAL ======================== */}
+        {/* ======================== 1. PRIVACY & END-TO-END ENCRYPTION MODAL ======================== */}
         {activeModal === 'nostr' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <span className="tv-dot-live" />
                 <IconLock size={15} />
-                <h2>Nostr End-to-End Encryption</h2>
-                <span className="tv-mono-pill">{identity.cipherName}</span>
+                <h2>Privacy &amp; End-to-End Encryption</h2>
+                <span className="tv-verified-pill">Protected</span>
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
                 <IconX size={15} />
@@ -668,35 +800,117 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
             <div className="tv-tabs">
               <button
                 type="button"
+                className={`tv-tab ${nostrTab === 'overview' ? 'is-active' : ''}`}
+                onClick={() => setNostrTab('overview')}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
                 className={`tv-tab ${nostrTab === 'stream' ? 'is-active' : ''}`}
                 onClick={() => setNostrTab('stream')}
               >
-                Ciphertext Stream ({events.length})
+                Encrypted Log ({events.length})
               </button>
               <button
                 type="button"
                 className={`tv-tab ${nostrTab === 'relays' ? 'is-active' : ''}`}
                 onClick={() => setNostrTab('relays')}
               >
-                Relays &amp; Identity
+                Relays &amp; Keys
               </button>
               <button
                 type="button"
                 className={`tv-tab ${nostrTab === 'api' ? 'is-active' : ''}`}
                 onClick={() => setNostrTab('api')}
               >
-                Developer API
+                Developer
               </button>
             </div>
 
             <div className="tv-modal-body">
+              {nostrTab === 'overview' && (
+                <div className="tv-stack">
+                  <div className="tv-card tv-nostr-hero-card">
+                    <div className="tv-nostr-hero-top">
+                      <div className="tv-nostr-shield-orb" aria-hidden="true">
+                        <IconShield size={18} />
+                      </div>
+                      <div className="tv-nostr-hero-copy">
+                        <strong>Your conversations are end-to-end encrypted</strong>
+                        <p>
+                          Messages and Twin transcripts are encrypted directly on this device before leaving your browser. Only you hold the private key.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="tv-nostr-overview-grid">
+                      <div className="tv-passport-cell">
+                        <span>Protection status</span>
+                        <strong>Active on device</strong>
+                      </div>
+                      <div className="tv-passport-cell">
+                        <span>Encrypted messages</span>
+                        <strong>{events.length} sealed</strong>
+                      </div>
+                      <div className="tv-passport-cell">
+                        <span>Public identity</span>
+                        <code>{identity.npub.slice(0, 18)}…</code>
+                      </div>
+                    </div>
+
+                    <div className="tv-row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <div className="tv-btn-group">
+                        <button type="button" className="tv-btn-primary tv-btn-sm" onClick={handleExportBundle}>
+                          <IconDownload size={13} />
+                          <span>Download encrypted backup</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-sm"
+                          onClick={() => copyText(identity.npub, 'Copied public key')}
+                        >
+                          <IconCopy size={13} />
+                          <span>Copy public key</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-xs"
+                        onClick={() => setNostrTab('stream')}
+                      >
+                        Inspect log
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="tv-card">
+                    <div className="tv-eyebrow">What this protects</div>
+                    <div className="tv-kv-grid" style={{ marginTop: 8 }}>
+                      <div className="tv-kv-row">
+                        <span>Private chats &amp; Voice Rooms</span>
+                        <strong>Encrypted locally</strong>
+                      </div>
+                      <div className="tv-kv-row">
+                        <span>Double opt-in intros</span>
+                        <strong>Shared only on mutual yes</strong>
+                      </div>
+                      <div className="tv-kv-row">
+                        <span>Backup ownership</span>
+                        <strong>Exportable anytime</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {nostrTab === 'stream' && (
                 <div className="tv-stack">
-                  <form className="tv-inline-form" onSubmit={handleSendSealedTest}>
+                  <form className="tv-inline-form" onSubmit={(e) => void handleSendSealedTest(e)}>
                     <input
                       type="text"
                       className="tv-input"
-                      placeholder="Encrypt a test note with AES-256-GCM + NIP-01 SHA-256 ID..."
+                      placeholder="Write a test note to seal with local encryption…"
                       value={testNote}
                       onChange={(e) => setTestNote(e.target.value)}
                     />
@@ -706,27 +920,32 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </button>
                   </form>
 
-                  <div className="tv-row-between">
+                  <div className="tv-row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
                     <span className="tv-caption">
-                      Encrypted client-side (12-byte random IV), persisted to SQLite{' '}
-                      <code>/api/v1/nostr/events</code>, and pushed to enabled WebSocket relays.
+                      Every message is encrypted on your device before storage or relay sync.
                     </span>
                     <div className="tv-btn-group">
-                      <button type="button" className="tv-btn-ghost" onClick={handleExportBundle}>
-                        <IconDownload size={13} />
-                        <span>Export</span>
+                      <button type="button" className="tv-btn-ghost tv-btn-xs" onClick={handleExportBundle}>
+                        <IconDownload size={12} />
+                        <span>Backup</span>
                       </button>
                       <button
                         type="button"
-                        className="tv-btn-danger-ghost"
+                        className="tv-btn-danger-ghost tv-btn-xs"
                         onClick={() => {
-                          void nostrClient.clearLocalVault(true).then(() => {
-                            setDecryptedMap({});
-                            onToast('Cleared E2EE vault');
-                          });
+                          void nostrClient
+                            .clearLocalVault(true)
+                            .then(() => {
+                              if (!mountedRef.current) return;
+                              setDecryptedMap({});
+                              onToast('Cleared local encrypted log');
+                            })
+                            .catch(() => {
+                              onToast('Could not clear encrypted log.');
+                            });
                         }}
                       >
-                        <IconTrash size={13} />
+                        <IconTrash size={12} />
                         <span>Clear</span>
                       </button>
                     </div>
@@ -734,7 +953,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                   {events.length === 0 ? (
                     <div className="tv-empty-box">
-                      No sealed events yet. Send a message in a room or click <strong>Seal Note</strong> above to inspect live AES-256-GCM ciphertext and real relay OK receipts.
+                      No encrypted messages logged yet. Send a message in a room or tap <strong>Seal Note</strong> above to verify local encryption.
                     </div>
                   ) : (
                     <div className="tv-event-list">
@@ -747,26 +966,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             <div className="tv-event-top">
                               <div className="tv-event-meta">
                                 <strong>{ev.senderName}</strong>
-                                <span className="tv-mono-pill">Kind {ev.kind}</span>
-                                <span className="tv-mono-pill">{ev.roomId}</span>
                                 {persisted ? (
                                   <span className="tv-verified-pill">
                                     <span className="tv-dot-live" />
-                                    SQLite Persisted
+                                    Synced
                                   </span>
                                 ) : (
-                                  <span className="tv-mono-pill">Local Vault Only</span>
+                                  <span className="tv-mono-pill">Saved on device</span>
                                 )}
-                                <span className={relayAcks > 0 ? 'tv-verified-pill' : 'tv-mono-pill'}>
-                                  {relayAcks > 0 ? `Relays: ${relayAcks} ACK` : 'Relays: 0 ACK'}
-                                </span>
+                                {relayAcks > 0 && (
+                                  <span className="tv-verified-pill">
+                                    {relayAcks} relay{relayAcks > 1 ? 's' : ''} confirmed
+                                  </span>
+                                )}
                               </div>
                               <span className="tv-time">{formatShortTime(ev.created_at)}</span>
-                            </div>
-
-                            <div className="tv-event-ids">
-                              <span>ID: {ev.id.slice(0, 18)}…</span>
-                              <span>Sig: {ev.sigMode}</span>
                             </div>
 
                             <div className="tv-cipher-box">
@@ -784,12 +998,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                 onClick={() => void handleToggleDecrypt(ev)}
                               >
                                 {plain !== undefined ? <IconLock size={12} /> : <IconUnlock size={12} />}
-                                <span>{plain !== undefined ? 'Hide Plaintext' : 'Decrypt Locally'}</span>
+                                <span>{plain !== undefined ? 'Hide message' : 'Unlock locally'}</span>
                               </button>
                               <button
                                 type="button"
                                 className="tv-btn-ghost tv-btn-xs"
-                                onClick={() => copyText(ev.id, 'Copied NIP-01 Event ID')}
+                                onClick={() => copyText(ev.id, 'Copied message ID')}
                               >
                                 <IconCopy size={12} />
                                 <span>Copy ID</span>
@@ -808,53 +1022,70 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <div className="tv-card">
                     <div className="tv-row-between">
                       <div>
-                        <div className="tv-eyebrow">Active Nostr Identity (NIP-19 Bech32)</div>
+                        <div className="tv-eyebrow">Your Public Encryption Key</div>
                         <div className="tv-mono-value">{identity.npub}</div>
                       </div>
                       <button
                         type="button"
-                        className="tv-btn-ghost"
-                        onClick={() => copyText(identity.npub, 'Copied npub')}
+                        className="tv-btn-ghost tv-btn-xs"
+                        onClick={() => copyText(identity.npub, 'Copied public key')}
                       >
-                        <IconCopy size={13} />
+                        <IconCopy size={12} />
                         <span>Copy</span>
                       </button>
                     </div>
                     <div className="tv-btn-group" style={{ marginTop: 12 }}>
                       <button
                         type="button"
-                        className="tv-btn-ghost"
-                        onClick={() =>
-                          void nostrClient.rotateLocalIdentity().then(() => onToast('Rotated HKDF identity seed'))
-                        }
+                        className="tv-btn-ghost tv-btn-xs"
+                        onClick={() => {
+                          void nostrClient
+                            .rotateLocalIdentity()
+                            .then(() => {
+                              if (mountedRef.current) onToast('Generated a fresh local encryption key');
+                            })
+                            .catch(() => {
+                              onToast('Could not rotate encryption key.');
+                            });
+                        }}
                       >
-                        <IconRefresh size={13} />
-                        <span>Rotate Local Key</span>
+                        <IconRefresh size={12} />
+                        <span>Rotate Key</span>
                       </button>
                       {identity.nip07Connected ? (
                         <button
                           type="button"
-                          className="tv-btn-ghost"
+                          className="tv-btn-ghost tv-btn-xs"
                           onClick={() => {
                             nostrClient.disconnectNip07();
-                            onToast('Disconnected NIP-07 signer');
+                            onToast('Disconnected browser signer');
                           }}
                         >
-                          Disconnect NIP-07
+                          Disconnect Extension
                         </button>
                       ) : (
                         <button
                           type="button"
-                          className="tv-btn-ghost"
-                          onClick={() =>
-                            void nostrClient.connectNip07().then((res) =>
-                              onToast(res.ok ? 'Connected NIP-07 browser signer' : res.reason || 'NIP-07 unavailable'),
-                            )
-                          }
+                          className="tv-btn-ghost tv-btn-xs"
+                          onClick={() => {
+                            void nostrClient
+                              .connectNip07()
+                              .then((res) => {
+                                if (!mountedRef.current) return;
+                                onToast(
+                                  res.ok
+                                    ? 'Connected browser signer'
+                                    : res.reason || 'No Nostr browser extension found',
+                                );
+                              })
+                              .catch(() => {
+                                onToast('Could not connect browser signer.');
+                              });
+                          }}
                         >
-                          <IconShield size={13} />
+                          <IconShield size={12} />
                           <span>
-                            {identity.nip07Available ? 'Connect NIP-07 Signer' : 'Probe NIP-07 Extension'}
+                            {identity.nip07Available ? 'Connect Browser Signer' : 'Check Browser Signer'}
                           </span>
                         </button>
                       )}
@@ -863,7 +1094,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                   <div className="tv-grid-2">
                     <div className="tv-card">
-                      <div className="tv-eyebrow">Transport Mode</div>
+                      <div className="tv-eyebrow">Sync Mode</div>
                       <div className="tv-seg">
                         {(['vault', 'live-relay'] as const).map((m) => (
                           <button
@@ -872,14 +1103,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             className={`tv-seg-btn ${nostrConfig.mode === m ? 'is-active' : ''}`}
                             onClick={() => nostrClient.setMode(m)}
                           >
-                            {m === 'vault' ? 'Vault + API' : 'Live Relay'}
+                            {m === 'vault' ? 'Device Vault' : 'Live Relay'}
                           </button>
                         ))}
                       </div>
                     </div>
 
                     <div className="tv-card">
-                      <div className="tv-eyebrow">Event Kind</div>
+                      <div className="tv-eyebrow">Message Format</div>
                       <div className="tv-seg">
                         {([4, 14, 30078] as const).map((k) => (
                           <button
@@ -896,7 +1127,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   </div>
 
                   <div className="tv-card">
-                    <div className="tv-eyebrow">Configured WebSocket Relays</div>
+                    <div className="tv-eyebrow">Connected Relays</div>
                     <div className="tv-relay-list">
                       {nostrConfig.relays.map((r) => (
                         <div key={r.url} className="tv-relay-row">
@@ -914,10 +1145,10 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                               title={r.lastMessage || r.lastStatus}
                             >
                               {r.lastStatus === 'ok'
-                                ? 'OK'
+                                ? 'Connected'
                                 : r.lastStatus === 'error'
-                                  ? r.lastMessage?.slice(0, 24) || 'No ACK'
-                                  : 'Idle'}
+                                  ? 'Unavailable'
+                                  : 'Standby'}
                             </span>
                             <button
                               type="button"
@@ -939,9 +1170,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         const res = nostrClient.addRelay(newRelayUrl);
                         if (res.ok) {
                           setNewRelayUrl('');
-                          onToast('Added Nostr relay');
+                          onToast('Added relay');
                         } else {
-                          onToast('Enter a valid wss:// relay URL');
+                          onToast('Enter a valid wss:// relay address');
                         }
                       }}
                     >
@@ -954,7 +1185,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       />
                       <button type="submit" className="tv-btn-ghost">
                         <IconPlus size={13} />
-                        <span>Add Relay</span>
+                        <span>Add</span>
                       </button>
                     </form>
                   </div>
@@ -966,26 +1197,26 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <div className="tv-card">
                     <div className="tv-row-between">
                       <div>
-                        <div className="tv-eyebrow">Active Runtime Adapters</div>
+                        <div className="tv-eyebrow">Runtime Encryption Adapter</div>
                         <div className="tv-caption" style={{ marginTop: 6 }}>
-                          Global facade: <code>window.TianshenNostrChat</code> · Cipher:{' '}
-                          <code>{identity.cipherName}</code> · Signer: <code>{identity.sigMode}</code>
+                          Global API: <code>window.LokaNostrVault</code> · Cipher:{' '}
+                          <code>{identity.cipherName}</code>
                         </div>
                       </div>
                       <button
                         type="button"
-                        className="tv-btn-ghost"
-                        onClick={() => copyText(nostrClient.getIntegrationSnippet(), 'Copied SDK snippet')}
+                        className="tv-btn-ghost tv-btn-xs"
+                        onClick={() => copyText(sanitizedSdkSnippet, 'Copied SDK snippet')}
                       >
-                        <IconCopy size={13} />
-                        <span>Copy Snippet</span>
+                        <IconCopy size={12} />
+                        <span>Copy</span>
                       </button>
                     </div>
-                    <pre className="tv-code-block">{nostrClient.getIntegrationSnippet()}</pre>
+                    <pre className="tv-code-block">{sanitizedSdkSnippet}</pre>
                   </div>
 
                   <div className="tv-caption">
-                    <IconTerminal size={13} /> Hot-swap custom NIP-44 v2 cipher or BIP-340 Schnorr signers at runtime. Note: public Nostr relays verify BIP-340 Schnorr signatures, so connect NIP-07 or a Schnorr signer for public relay OK receipts.
+                    <IconTerminal size={13} /> Plug in custom NIP-44 or Schnorr signers at runtime if you use a hardware wallet or browser signer extension.
                   </div>
                 </div>
               )}
@@ -993,33 +1224,29 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
           </>
         )}
 
-        {/* ======================== 2. MODELS & DIRECT API MODAL ======================== */}
+        {/* ======================== 2. AI MODELS & KEYS MODAL ======================== */}
         {activeModal === 'models' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconCpu size={15} />
-                <h2>Models &amp; API</h2>
+                <h2>AI Models &amp; Keys</h2>
                 {hasConfiguredDirectLlm(byok) ? (
                   <span className="tv-verified-pill">
                     <span className="tv-dot-live" />
-                    <span>
-                      {integrations?.ok
-                        ? `Connected · ${byok.provider}`
-                        : `Standalone Direct API · ${byok.provider}`}
-                    </span>
+                    <span>Connected · {formatProviderDisplayName(byok.provider)}</span>
                   </span>
                 ) : integrations?.ok ? (
                   <span className="tv-verified-pill">
                     <span className="tv-dot-live" />
                     <span>
                       {integrations.llm.configured
-                        ? `Connected to Loka Server · ${integrations.llm.active_provider}`
-                        : 'Connected to Loka Server'}
+                        ? `Connected · ${integrations.llm.active_provider}`
+                        : 'Connected'}
                     </span>
                   </span>
                 ) : (
-                  <span className="tv-mono-pill">Add API Key to Start</span>
+                  <span className="tv-mono-pill">Optional key</span>
                 )}
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
@@ -1029,7 +1256,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
             <div className="tv-modal-body">
               <div className="tv-stack">
-                {/* 1-Click Direct API Provider Presets + Real Test & Save */}
+                {/* Provider Presets + Test & Save */}
                 <form
                   className="tv-card tv-stack"
                   onSubmit={(e) => {
@@ -1047,20 +1274,18 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     onByokUpdated?.(cleaned);
                     onToast(
                       hasConfiguredDirectLlm(cleaned)
-                        ? `Direct API saved (${cleaned.provider}${cleaned.model ? ` · ${cleaned.model}` : ''})`
-                        : 'Saved model settings',
+                        ? `AI key saved (${formatProviderDisplayName(cleaned.provider)})`
+                        : 'Saved model preferences',
                     );
                     onClose();
                   }}
                 >
                   <div className="tv-row-between">
-                    <div className="tv-eyebrow">Direct LLM API (Runs 100% Standalone · Browser-Only Key)</div>
-                    {hasConfiguredDirectLlm(byok) && (
-                      <span className="tv-caption">No backend required</span>
-                    )}
+                    <div className="tv-eyebrow">Choose an AI Provider</div>
+                    <span className="tv-caption">Keys stay private in your browser</span>
                   </div>
 
-                  <div className="tv-preset-grid" role="group" aria-label="1-Click API Provider Presets">
+                  <div className="tv-preset-grid" role="group" aria-label="AI Provider Presets">
                     {DIRECT_PROVIDER_PRESETS.map((preset) => {
                       const isActive =
                         byok.provider === preset.provider &&
@@ -1095,7 +1320,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <>
                       {PROVIDER_DEFAULTS[byok.provider].needsKey && (
                         <label className="tv-field">
-                          <span>API Key (stored only in your browser)</span>
+                          <span>API Key</span>
                           <input
                             type="password"
                             className="tv-input"
@@ -1125,7 +1350,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           />
                         </label>
                         <label className="tv-field">
-                          <span>Base URL</span>
+                          <span>Endpoint URL</span>
                           <input
                             type="url"
                             className="tv-input"
@@ -1147,9 +1372,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       role="status"
                     >
                       {testResult.ok ? <IconCheck size={13} /> : <IconZap size={13} />}
-                      <span>
-                        {testResult.ok ? `✓ ${testResult.detail}` : testResult.detail}
-                      </span>
+                      <span>{testResult.detail}</span>
                     </div>
                   )}
 
@@ -1171,7 +1394,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         writeByokConfig(cleared);
                         setTestResult(null);
                         onByokUpdated?.(cleared);
-                        onToast('Cleared browser API key');
+                        onToast('Cleared saved AI key');
                       }}
                     >
                       Clear
@@ -1182,7 +1405,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         type="button"
                         className="tv-btn-ghost tv-btn-sm"
                         disabled={testingLlm || !hasConfiguredDirectLlm(byok)}
-                        onClick={async () => {
+                        onClick={() => {
                           const cleaned: ByokConfig = {
                             provider: byok.provider,
                             apiKey: byok.apiKey.trim(),
@@ -1194,17 +1417,29 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           };
                           setTestingLlm(true);
                           setTestResult(null);
-                          try {
-                            const res = await testDirectLlmConnection(cleaned);
-                            setTestResult(res);
-                            if (res.ok) {
-                              writeByokConfig(cleaned);
-                              onByokUpdated?.(cleaned);
-                              onToast(`✓ ${res.detail}`);
-                            }
-                          } finally {
-                            setTestingLlm(false);
-                          }
+                          void testDirectLlmConnection(cleaned)
+                            .then((res) => {
+                              if (!mountedRef.current) return;
+                              setTestResult(res);
+                              if (res.ok) {
+                                writeByokConfig(cleaned);
+                                onByokUpdated?.(cleaned);
+                                onToast(res.detail);
+                              }
+                            })
+                            .catch(() => {
+                              if (!mountedRef.current) return;
+                              setTestResult({
+                                ok: false,
+                                provider: cleaned.provider,
+                                model: cleaned.model || PROVIDER_DEFAULTS[cleaned.provider].model,
+                                latencyMs: 0,
+                                detail: 'Could not reach this AI provider. Please check your key.',
+                              });
+                            })
+                            .finally(() => {
+                              if (mountedRef.current) setTestingLlm(false);
+                            });
                         }}
                       >
                         <IconZap size={12} />
@@ -1217,15 +1452,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   </div>
                 </form>
 
-                {/* Collapsible Optional Live X & LinkedIn Web Search Key (Tavily / Serper / Brave) */}
+                {/* Optional Live Web Search Key */}
                 <div className="tv-card">
                   <div className="tv-row-between">
                     <div>
-                      <div className="tv-eyebrow">Live X &amp; LinkedIn Web Search Key (Optional Tavily / Serper)</div>
+                      <div className="tv-eyebrow">Live Web Search Boost (Optional)</div>
                       <div className="tv-caption" style={{ marginTop: 2 }}>
                         {byok.tavilyApiKey || byok.serperApiKey || byok.braveApiKey
-                          ? 'Live web discovery key configured — pulls real-time X, LinkedIn & Reddit profiles'
-                          : 'Optional · GitHub Live API + 2,174 Verified Graph + X-Ray Search already work without a key'}
+                          ? 'Live web discovery active for real-time X, LinkedIn & Reddit profiles'
+                          : 'Add a Tavily key for richer real-time web discovery across X and LinkedIn'}
                       </div>
                     </div>
                     <button
@@ -1240,7 +1475,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   {searchKeysOpen && (
                     <div className="tv-stack" style={{ marginTop: 12 }}>
                       <label className="tv-field">
-                        <span>Tavily API Key (Recommended · works directly in browser for live X &amp; LinkedIn)</span>
+                        <span>Tavily API Key (Recommended)</span>
                         <input
                           type="password"
                           className="tv-input"
@@ -1252,18 +1487,18 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       </label>
                       <div className="tv-grid-2">
                         <label className="tv-field">
-                          <span>Serper API Key (Optional · Backend Proxy)</span>
+                          <span>Serper API Key (Optional)</span>
                           <input
                             type="password"
                             className="tv-input"
                             autoComplete="off"
-                            placeholder="Serper key..."
+                            placeholder="Serper key…"
                             value={byok.serperApiKey || ''}
                             onChange={(e) => setByok((p) => ({ ...p, serperApiKey: e.target.value }))}
                           />
                         </label>
                         <label className="tv-field">
-                          <span>Brave Search Key (Optional · Backend Proxy)</span>
+                          <span>Brave Search Key (Optional)</span>
                           <input
                             type="password"
                             className="tv-input"
@@ -1288,144 +1523,122 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             };
                             writeByokConfig(next);
                             onByokUpdated?.(next);
-                            onToast('Saved live web search keys');
+                            onToast('Saved web search keys');
                           }}
                         >
-                          Save Search Keys
+                          Save Keys
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Collapsible Optional Loka Backend Server & Integrations Probe */}
-                <div className="tv-card">
-                  <div className="tv-row-between">
-                    <div>
-                      <div className="tv-eyebrow">Optional Loka Backend Server</div>
-                      <div className="tv-caption" style={{ marginTop: 2 }}>
-                        {integrations?.ok
-                          ? `Connected (${serverUrlInput || '/api/platform'}) · SQLite WAL + W(q,t) active`
-                          : 'Standalone Mode · Optional server not connected (app works without it)'}
-                      </div>
+                {/* Advanced Developer Settings (Collapsed by default) */}
+                <details className="tv-dev-details">
+                  <summary className="tv-dev-summary">
+                    <span>Advanced developer settings</span>
+                    <span className="tv-mono-pill">
+                      {integrations?.ok ? 'Custom server connected' : 'Local browser mode'}
+                    </span>
+                  </summary>
+                  <div className="tv-dev-details-body tv-stack">
+                    <div className="tv-inline-form">
+                      <input
+                        type="text"
+                        className="tv-input"
+                        placeholder="https://api.yourdomain.com"
+                        value={serverUrlInput}
+                        onChange={(e) => setServerUrlInput(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="tv-btn-ghost tv-btn-sm"
+                        disabled={loadingIntegrations}
+                        onClick={() => {
+                          writeServerUrl(serverUrlInput);
+                          void refreshIntegrations();
+                          onToast(
+                            serverUrlInput.trim()
+                              ? `Checking ${serverUrlInput.trim()}…`
+                              : 'Reset to default server route',
+                          );
+                        }}
+                      >
+                        <IconRefresh size={12} />
+                        <span>{loadingIntegrations ? 'Checking…' : 'Apply & Test'}</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="tv-btn-ghost tv-btn-xs"
-                      onClick={() => setServerPanelOpen((o) => !o)}
-                    >
-                      <span>{serverPanelOpen ? 'Hide' : 'Configure'}</span>
-                    </button>
+
+                    {integrations ? (
+                      <div className="tv-integrations-grid">
+                        <div className="tv-int-cell">
+                          <span>Storage Engine</span>
+                          <strong className={integrations.database.ok ? 'is-ok' : 'is-off'}>
+                            {integrations.database.ok ? 'Online' : 'Offline'}
+                          </strong>
+                        </div>
+                        <div className="tv-int-cell">
+                          <span>Match Engine</span>
+                          <strong className={integrations.world_compiler.ok ? 'is-ok' : 'is-off'}>
+                            {integrations.world_compiler.ok ? 'Ready' : 'Offline'}
+                          </strong>
+                        </div>
+                        <div className="tv-int-cell">
+                          <span>Server AI Gateway</span>
+                          <strong className={integrations.llm.configured ? 'is-ok' : 'is-off'}>
+                            {integrations.llm.configured
+                              ? `${integrations.llm.active_provider}`
+                              : 'Using browser key'}
+                          </strong>
+                        </div>
+                        <div className="tv-int-cell">
+                          <span>Email Delivery</span>
+                          <strong className={integrations.email.configured ? 'is-ok' : 'is-off'}>
+                            {integrations.email.configured ? `Live (${integrations.email.provider})` : 'Preview queue'}
+                          </strong>
+                        </div>
+                        <div className="tv-int-cell">
+                          <span>Voice Synthesis</span>
+                          <strong
+                            className={
+                              integrations.tts.configured || (byok.provider === 'openai' && Boolean(byok.apiKey))
+                                ? 'is-ok'
+                                : 'is-off'
+                            }
+                          >
+                            {integrations.tts.configured
+                              ? integrations.tts.providers.join(' / ')
+                              : byok.provider === 'openai' && byok.apiKey
+                                ? 'OpenAI Voice'
+                                : 'Browser Natural Voice'}
+                          </strong>
+                        </div>
+                        <div className="tv-int-cell">
+                          <span>Live Audio Signaling</span>
+                          <strong className={integrations.webrtc_signaling.ok ? 'is-ok' : 'is-off'}>
+                            {integrations.webrtc_signaling.ok ? 'Ready' : 'Offline'}
+                          </strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="tv-caption">
+                        No custom server configured. LokaChat works fully in your browser with your own AI key and encrypted local storage.
+                      </div>
+                    )}
                   </div>
-
-                  {serverPanelOpen && (
-                    <div className="tv-stack" style={{ marginTop: 12 }}>
-                      <div className="tv-inline-form">
-                        <input
-                          type="text"
-                          className="tv-input"
-                          placeholder="/api/platform or https://api.yourdomain.com"
-                          value={serverUrlInput}
-                          onChange={(e) => setServerUrlInput(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="tv-btn-ghost tv-btn-sm"
-                          disabled={loadingIntegrations}
-                          onClick={() => {
-                            writeServerUrl(serverUrlInput);
-                            void refreshIntegrations();
-                            onToast(
-                              serverUrlInput.trim()
-                                ? `Probing ${serverUrlInput.trim()}…`
-                                : 'Reset to default /api/platform proxy',
-                            );
-                          }}
-                        >
-                          <IconRefresh size={12} />
-                          <span>{loadingIntegrations ? 'Probing…' : 'Apply & Probe'}</span>
-                        </button>
-                      </div>
-
-                      {integrations ? (
-                        <div className="tv-integrations-grid">
-                          <div className="tv-int-cell">
-                            <span>SQLite WAL</span>
-                            <strong className={integrations.database.ok ? 'is-ok' : 'is-off'}>
-                              {integrations.database.ok
-                                ? `Online · ${integrations.database.journal_mode.toUpperCase()}`
-                                : 'Offline'}
-                            </strong>
-                          </div>
-                          <div className="tv-int-cell">
-                            <span>World Compiler W(q,t)</span>
-                            <strong className={integrations.world_compiler.ok ? 'is-ok' : 'is-off'}>
-                              {integrations.world_compiler.ok
-                                ? `Ready · v${integrations.world_compiler.ontology_version}`
-                                : 'Offline'}
-                            </strong>
-                          </div>
-                          <div className="tv-int-cell">
-                            <span>Server LLM Gateway</span>
-                            <strong className={integrations.llm.configured ? 'is-ok' : 'is-off'}>
-                              {integrations.llm.configured
-                                ? `${integrations.llm.active_provider}`
-                                : 'Unconfigured (using Direct API)'}
-                            </strong>
-                          </div>
-                          <div className="tv-int-cell">
-                            <span>Email Delivery</span>
-                            <strong className={integrations.email.configured ? 'is-ok' : 'is-off'}>
-                              {integrations.email.configured
-                                ? `Live (${integrations.email.provider})`
-                                : 'Unconfigured (dev queue)'}
-                            </strong>
-                          </div>
-                          <div className="tv-int-cell">
-                            <span>Neural TTS</span>
-                            <strong
-                              className={
-                                integrations.tts.configured || (byok.provider === 'openai' && Boolean(byok.apiKey))
-                                  ? 'is-ok'
-                                  : 'is-off'
-                              }
-                            >
-                              {integrations.tts.configured
-                                ? integrations.tts.providers.join(' / ')
-                                : byok.provider === 'openai' && byok.apiKey
-                                  ? 'Direct OpenAI tts-1'
-                                  : 'Browser Natural Voice'}
-                            </strong>
-                          </div>
-                          <div className="tv-int-cell">
-                            <span>WebRTC Signaling</span>
-                            <strong className={integrations.webrtc_signaling.ok ? 'is-ok' : 'is-off'}>
-                              {integrations.webrtc_signaling.ok
-                                ? `Ready (${integrations.webrtc_signaling.mode})`
-                                : 'Offline'}
-                            </strong>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="tv-caption">
-                          No Loka Server detected at <code>{serverUrlInput || '/api/platform'}</code>. Standalone Direct API, local SHA-256 Trust Passport, and WebSocket Nostr relays remain fully operational.
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                </details>
               </div>
             </div>
           </>
         )}
 
-        {/* ======================== 3. MY 1:1 TWIN CENTER (4 TABS · 100% REAL SQLITE) ======================== */}
+        {/* ======================== 3. MY PERSONAL TWIN CENTER ======================== */}
         {activeModal === 'sources' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconSliders size={15} />
-                <h2>My 1:1 Twin · {twinName}</h2>
+                <h2>My Twin · {twinName}</h2>
                 <span className="tv-mono-pill">
                   Tier {activeTier} · ${activeLimit.toLocaleString()}
                 </span>
@@ -1448,21 +1661,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                 className={`tv-tab ${sourcesTab === 'passport' ? 'is-active' : ''}`}
                 onClick={() => setSourcesTab('passport')}
               >
-                Trust Passport &amp; Limit
+                Trust Passport
               </button>
               <button
                 type="button"
                 className={`tv-tab ${sourcesTab === 'authorizations' ? 'is-active' : ''}`}
                 onClick={() => setSourcesTab('authorizations')}
               >
-                Authorizations
+                Permissions
               </button>
               <button
                 type="button"
                 className={`tv-tab ${sourcesTab === 'training' ? 'is-active' : ''}`}
                 onClick={() => setSourcesTab('training')}
               >
-                Training ({trainingEntries.length})
+                Memory ({memoryItems.length})
               </button>
             </div>
 
@@ -1481,16 +1694,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           <span className={apiConnected || hasConfiguredDirectLlm(byok) ? 'tv-verified-pill' : 'tv-mono-pill'}>
                             <span className={apiConnected || hasConfiguredDirectLlm(byok) ? 'tv-dot-live' : 'tv-dot-muted'} />
                             <span>
-                              {apiConnected
-                                ? 'SQLite Live · E2EE Active'
-                                : hasConfiguredDirectLlm(byok)
-                                  ? 'Standalone Direct API · E2EE Active'
-                                  : 'Standalone Local · Add API Key'}
+                              {apiConnected || hasConfiguredDirectLlm(byok)
+                                ? 'Active · Encrypted'
+                                : 'Ready on device'}
                             </span>
                           </span>
                         </div>
                         <div className="tv-caption">
-                          1:1 Personal AI Twin · {sealedCount} Nostr E2EE turns sealed
+                          Personal AI Twin · {sealedCount} encrypted turns protected
                         </div>
                       </div>
                     </div>
@@ -1512,7 +1723,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         maxLength={24}
                         value={twinInput}
                         onChange={(e) => setTwinInput(e.target.value)}
-                        placeholder="Rename your 1:1 Twin"
+                        placeholder="Rename your Twin"
                       />
                       <button type="submit" className="tv-btn-primary">
                         Save Name
@@ -1521,20 +1732,10 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   </div>
 
                   <div className="tv-card">
-                    <div className="tv-eyebrow">Account &amp; Cryptographic Identity</div>
+                    <div className="tv-eyebrow">Verified Account</div>
                     <div className="tv-kv-grid">
                       <div className="tv-kv-row">
-                        <span>Identity Mode</span>
-                        <strong>
-                          {identityMode === 'privy'
-                            ? 'Privy Embedded Wallet'
-                            : identityMode === 'standalone'
-                              ? 'Standalone BIP-340 Nostr'
-                              : 'Loka Server Session'}
-                        </strong>
-                      </div>
-                      <div className="tv-kv-row">
-                        <span>Registered Email</span>
+                        <span>Email</span>
                         <strong>{userEmail || 'Not set'}</strong>
                       </div>
                       <div className="tv-kv-row">
@@ -1542,13 +1743,23 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         <div className="tv-kv-copy-wrap">
                           <strong>{userPhone || 'Not verified'}</strong>
                           {phoneVerified && (
-                            <span className="tv-sms-verified-tag">SMS Verified</span>
+                            <span className="tv-sms-verified-tag">Verified</span>
                           )}
                         </div>
                       </div>
+                      <div className="tv-kv-row">
+                        <span>Account Mode</span>
+                        <strong>
+                          {identityMode === 'privy'
+                            ? 'Privy Wallet Account'
+                            : identityMode === 'standalone'
+                              ? 'Private Device Account'
+                              : 'Verified Loka Account'}
+                        </strong>
+                      </div>
                       {walletAddress && (
                         <div className="tv-kv-row">
-                          <span>Embedded Wallet</span>
+                          <span>Wallet</span>
                           <div className="tv-kv-copy-wrap">
                             <code>
                               {walletAddress.slice(0, 6)}…{walletAddress.slice(-4)}
@@ -1556,7 +1767,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             <button
                               type="button"
                               className="tv-btn-ghost tv-btn-xs"
-                              onClick={() => copyText(walletAddress, 'Copied embedded wallet address')}
+                              onClick={() => copyText(walletAddress, 'Copied wallet address')}
                             >
                               <IconCopy size={11} />
                               <span>Copy</span>
@@ -1565,26 +1776,18 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         </div>
                       )}
                       <div className="tv-kv-row">
-                        <span>Account ID</span>
-                        <code>{accountId || 'unassigned'}</code>
-                      </div>
-                      <div className="tv-kv-row">
-                        <span>Nostr Public Key (npub)</span>
+                        <span>Public Key</span>
                         <div className="tv-kv-copy-wrap">
-                          <code>{identity.npub.slice(0, 26)}…</code>
+                          <code>{identity.npub.slice(0, 22)}…</code>
                           <button
                             type="button"
                             className="tv-btn-ghost tv-btn-xs"
-                            onClick={() => copyText(identity.npub, 'Copied Nostr npub')}
+                            onClick={() => copyText(identity.npub, 'Copied public key')}
                           >
                             <IconCopy size={11} />
                             <span>Copy</span>
                           </button>
                         </div>
-                      </div>
-                      <div className="tv-kv-row">
-                        <span>Local Encryption</span>
-                        <strong>{identity.cipherName}</strong>
                       </div>
                     </div>
                   </div>
@@ -1595,7 +1798,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       className="tv-overview-card"
                       onClick={() => setSourcesTab('passport')}
                     >
-                      <span className="tv-eyebrow">Entrusted Limit</span>
+                      <span className="tv-eyebrow">Trust Limit</span>
                       <strong>${activeLimit.toLocaleString()}</strong>
                       <span className="tv-overview-sub">
                         Tier {activeTier} · {passport?.fulfilled_count ?? 0} verified
@@ -1606,27 +1809,25 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       className="tv-overview-card"
                       onClick={() => setSourcesTab('authorizations')}
                     >
-                      <span className="tv-eyebrow">Authorizations</span>
-                      <strong>{enabledScopeCount} / 5 Read-Only</strong>
-                      <span className="tv-overview-sub">{enabledActionCount} / 4 actions enabled</span>
+                      <span className="tv-eyebrow">Permissions</span>
+                      <strong>{enabledScopeCount} / 5 Sources</strong>
+                      <span className="tv-overview-sub">{enabledActionCount} / 4 actions active</span>
                     </button>
                     <button
                       type="button"
                       className="tv-overview-card"
                       onClick={() => setSourcesTab('training')}
                     >
-                      <span className="tv-eyebrow">Twin Training</span>
-                      <strong>{trainingEntries.length} Conclusions</strong>
-                      <span className="tv-overview-sub">
-                        {apiConnected ? 'Grounded in SQLite' : 'Saved in On-Device Vault'}
-                      </span>
+                      <span className="tv-eyebrow">Twin Memory</span>
+                      <strong>{memoryItems.length} Memories</strong>
+                      <span className="tv-overview-sub">Shapes every intro &amp; reply</span>
                     </button>
                   </div>
 
                   {onSignOutSetup && (
                     <div className="tv-sources-footer">
                       <span className="tv-caption">
-                        Sign out to switch accounts or start fresh Email + SMS registration.
+                        Switch accounts or start fresh with a new email and mobile number.
                       </span>
                       <button
                         type="button"
@@ -1637,14 +1838,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         }}
                       >
                         <IconLogOut size={12} />
-                        <span>Sign Out / Register New Account</span>
+                        <span>Sign Out</span>
                       </button>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* -------- TAB 2: REAL SQLITE TRUST PASSPORT & ENTRUSTED LIMIT -------- */}
+              {/* -------- TAB 2: TRUST PASSPORT -------- */}
               {sourcesTab === 'passport' && (
                 <div className="tv-stack">
                   {passportError && (
@@ -1663,22 +1864,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </div>
                   )}
 
-                  {/* Entrusted Limit Ladder Card (Strictly Derived From SQLite Ledger) */}
                   <div className="tv-card tv-limit-card">
                     <div className="tv-row-between">
                       <div>
-                        <div className="tv-eyebrow">
-                        {passportStorageMode === 'standalone_local'
-                          ? 'Standalone Trust Passport Ledger (Local WebCrypto SHA-256)'
-                          : 'SQLite Trust Passport Ledger'}
-                      </div>
+                        <div className="tv-eyebrow">Verified Trust Limit</div>
                         <div className="tv-limit-hero">
                           <strong>${activeLimit.toLocaleString()}</strong>
                           <span className="tv-mono-pill">Tier {activeTier}</span>
                           <span className={activeTier >= 1 ? 'tv-verified-pill' : 'tv-mono-pill'}>
                             {activeTier === 0
-                              ? '$5,000 unrecorded base'
-                              : `${Math.round(activeLimit / 5000)}x unrecorded $5,000 base`}
+                              ? 'Starter tier'
+                              : `${Math.round(activeLimit / 5000)}x starter limit`}
                           </span>
                         </div>
                       </div>
@@ -1689,21 +1885,20 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         onClick={() => void refreshPassport()}
                       >
                         <IconRefresh size={11} />
-                        <span>{passportLoading ? 'Syncing…' : 'Sync'}</span>
+                        <span>{passportLoading ? 'Refreshing…' : 'Refresh'}</span>
                       </button>
                     </div>
 
                     <div className="tv-limit-rules">
-                      <strong>Tier 1 ($15,000)</strong> unlocks on first verified fulfillment ·{' '}
-                      <strong>+1 Tier (2x Limit)</strong> every 5 consecutive on-time fulfillments ·{' '}
-                      <strong>1 Default = -2 Tiers</strong> ·{' '}
-                      <strong>Single-Commitment Cap: ${(passport?.single_tx_cap_usd ?? 0).toLocaleString()}</strong> (≤ 30% verified volume)
+                      <strong>Tier 1 ($15,000)</strong> unlocks after your first completed commitment ·{' '}
+                      <strong>+1 Tier (2x limit)</strong> every 5 on-time commitments in a row ·{' '}
+                      <strong>Single-deal cap: ${(passport?.single_tx_cap_usd ?? 0).toLocaleString()}</strong>
                     </div>
 
                     <div className="tv-limit-progress-wrap">
                       <div className="tv-row-between">
                         <span className="tv-caption">
-                          {progressToNext} / {targetForNext} on-time fulfillment
+                          {progressToNext} / {targetForNext} on-time commitment
                           {targetForNext > 1 ? 's' : ''} to Tier {nextTier} ($
                           {nextTierLimit.toLocaleString()})
                         </span>
@@ -1722,10 +1917,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </div>
                   </div>
 
-                  {/* Honest 7-Field Record Passport Grid */}
                   <div className="tv-passport-grid">
                     <div className="tv-passport-cell">
-                      <span>Fulfilled Volume</span>
+                      <span>Completed Volume</span>
                       <strong>
                         {passport?.fulfilled_count ?? 0} completed · $
                         {(passport?.verified_volume_usd ?? 0).toLocaleString()}
@@ -1734,61 +1928,37 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <div className="tv-passport-cell">
                       <span>On-Time Streak</span>
                       <strong>
-                        {passport?.fulfilled_on_time_count ?? 0} on-time · streak{' '}
+                        {passport?.fulfilled_on_time_count ?? 0} on time · streak{' '}
                         {passport?.on_time_streak ?? 0}
                       </strong>
                     </div>
                     <div className="tv-passport-cell">
-                      <span>Disputes &amp; Defaults</span>
+                      <span>Disputes</span>
                       <strong>
                         {passport?.disputed_count ?? 0} disputed · {passport?.defaulted_count ?? 0}{' '}
-                        defaulted
+                        missed
                       </strong>
                     </div>
                     <div className="tv-passport-cell">
-                      <span>Calibration (Brier Score)</span>
+                      <span>Calibration Score</span>
                       <strong>
                         {passport?.brier_score !== null && passport?.brier_score !== undefined
-                          ? passport.brier_score.toFixed(4)
-                          : 'No resolved records yet'}
+                          ? passport.brier_score.toFixed(3)
+                          : 'Not enough records yet'}
                       </strong>
                     </div>
                     <div className="tv-passport-cell">
-                      <span>Counterparty Diversity</span>
-                      <strong>{passport?.unique_counterparties ?? 0} unique peers</strong>
+                      <span>Unique Counterparties</span>
+                      <strong>{passport?.unique_counterparties ?? 0} people</strong>
                     </div>
                     <div className="tv-passport-cell">
                       <span>Open Commitments</span>
-                      <strong>{passport?.open_commitments ?? 0} pending verification</strong>
-                    </div>
-                    <div className="tv-passport-cell is-wide">
-                      <div className="tv-row-between">
-                        <span>Chained SHA-256 Ledger Head</span>
-                        <button
-                          type="button"
-                          className="tv-btn-ghost tv-btn-xs"
-                          onClick={() =>
-                            copyText(
-                              passport?.chain_head_hash || '',
-                              'Copied SHA-256 chain head digest',
-                            )
-                          }
-                        >
-                          <IconCopy size={11} />
-                          <span>Copy Digest</span>
-                        </button>
-                      </div>
-                      <code>sha256:{passport?.chain_head_hash || '0'.repeat(64)}</code>
+                      <strong>{passport?.open_commitments ?? 0} in progress</strong>
                     </div>
                   </div>
 
-                  {/* Real Form: New Verifiable Commitment -> POST /api/v1/passport/commitments */}
                   <form className="tv-card tv-commitment-form" onSubmit={(e) => void handleCreateCommitment(e)}>
-                    <div className="tv-eyebrow">
-                      {passportStorageMode === 'standalone_local'
-                        ? 'New Verifiable Commitment (SHA-256 Chained on Device)'
-                        : 'New Verifiable Commitment (Persisted in SQLite)'}
-                    </div>
+                    <div className="tv-eyebrow">Log a New Commitment</div>
                     <div className="tv-grid-2">
                       <label className="tv-field">
                         <span>Counterparty</span>
@@ -1796,7 +1966,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           type="text"
                           className="tv-input"
                           required
-                          placeholder="e.g. Shayan / Repovive"
+                          placeholder="e.g. Alex Chen / Acme"
                           value={cmtCounterparty}
                           onChange={(e) => setCmtCounterparty(e.target.value)}
                         />
@@ -1816,12 +1986,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     </div>
                     <div className="tv-grid-2">
                       <label className="tv-field">
-                        <span>Verifiable Criterion</span>
+                        <span>Milestone</span>
                         <input
                           type="text"
                           className="tv-input"
                           required
-                          placeholder="e.g. Deliver Lean 4 bound proof repo"
+                          placeholder="e.g. Deliver design prototype & walkthrough"
                           value={cmtCriterion}
                           onChange={(e) => setCmtCriterion(e.target.value)}
                         />
@@ -1840,20 +2010,15 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <div className="tv-row-end">
                       <button type="submit" className="tv-btn-primary tv-btn-sm" disabled={cmtBusy}>
                         <IconPlus size={13} />
-                        <span>{cmtBusy ? 'Appending…' : 'Create Verifiable Commitment'}</span>
+                        <span>{cmtBusy ? 'Saving…' : 'Create Commitment'}</span>
                       </button>
                     </div>
                   </form>
 
-                  {/* Real Ledger Commitments List with Verify On-Time / Mark Default */}
                   <div className="tv-commitment-list">
                     {!passport || passport.commitments.length === 0 ? (
                       <div className="tv-empty-box">
-                        0 commitments recorded in{' '}
-                        {passportStorageMode === 'standalone_local' || !apiConnected
-                          ? 'On-Device SHA-256 Vault'
-                          : 'SQLite'}{' '}
-                        yet. Create a verifiable commitment above to begin building your cryptographic Trust Passport.
+                        No commitments recorded yet. Add your first commitment above to start building your Trust Passport.
                       </div>
                     ) : (
                       passport.commitments.map((c) => (
@@ -1871,16 +2036,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                       : 'tv-mono-pill'
                                 }
                               >
-                                {c.status}
+                                {formatCommitmentStatus(c.status)}
                               </span>
                             </div>
                             <span className="tv-time">Due {c.due_date}</span>
                           </div>
                           <div className="tv-commitment-crit">{c.criterion}</div>
                           <div className="tv-row-between">
-                            <code className="tv-commitment-hash">
-                              sha256:{c.digest_sha256.slice(0, 22)}…
-                            </code>
+                            <span className="tv-caption">Verified receipt #{c.digest_sha256.slice(0, 10)}</span>
                             {c.status === 'open' && (
                               <div className="tv-btn-group">
                                 <button
@@ -1892,7 +2055,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                   }
                                 >
                                   <IconCheck size={11} />
-                                  <span>Verify On-Time</span>
+                                  <span>Mark Completed</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1902,7 +2065,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                     void handleVerifyCommitment(c.commitment_id, 'defaulted')
                                   }
                                 >
-                                  <span>Mark Default</span>
+                                  <span>Mark Missed</span>
                                 </button>
                               </div>
                             )}
@@ -1914,22 +2077,19 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                 </div>
               )}
 
-              {/* -------- TAB 3: REAL SQLITE PERSISTED AUTHORIZATIONS -------- */}
+              {/* -------- TAB 3: PERMISSIONS -------- */}
               {sourcesTab === 'authorizations' && (
                 <div className="tv-stack">
                   <div className="tv-row-between">
                     <div className="tv-eyebrow">
-                      Read-Only Data Scopes ({enabledScopeCount} / 5 Active ·{' '}
-                      {apiConnected ? 'SQLite Persisted' : 'On-Device Vault'})
+                      Read-Only Context ({enabledScopeCount} / 5 active)
                     </div>
                     <span className="tv-caption">
                       {permsSaving
                         ? 'Saving…'
                         : permsUpdatedAt
                           ? `Saved · ${new Date(permsUpdatedAt).toLocaleTimeString('en-US', { hour12: false })}`
-                          : apiConnected
-                            ? 'Synced with /api/v1/twin/permissions'
-                            : 'Saved on device'}
+                          : 'Saved privately'}
                     </span>
                   </div>
 
@@ -1957,7 +2117,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   </div>
 
                   <div className="tv-eyebrow" style={{ marginTop: 6 }}>
-                    Twin Action Grants ({enabledActionCount} / 4 Enabled)
+                    Twin Actions ({enabledActionCount} / 4 enabled)
                   </div>
 
                   <div className="tv-scope-list">
@@ -1983,108 +2143,123 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     })}
                   </div>
 
-                  {/* Account Server (:8780 / Privy) & Optional Loka Backend Server Config */}
-                  <div className="tv-card tv-stack" style={{ marginTop: 8 }}>
-                    <div className="tv-row-between">
-                      <div className="tv-eyebrow">Account Server (:8780 / Privy) &amp; Backend Sync</div>
+                  {/* Developer Account Server & Backend Sync folded cleanly */}
+                  <details className="tv-dev-details" style={{ marginTop: 6 }}>
+                    <summary className="tv-dev-summary">
+                      <span>Advanced developer settings</span>
                       <span className={privy.privyConfigured ? 'tv-verified-pill' : 'tv-mono-pill'}>
-                        {privy.privyConfigured ? 'Privy Active' : 'Standalone Mode'}
+                        {privy.privyConfigured ? 'Privy active' : 'Default'}
                       </span>
-                    </div>
-                    <div className="tv-grid-2">
+                    </summary>
+                    <div className="tv-dev-details-body tv-stack">
+                      <div className="tv-grid-2">
+                        <label className="tv-field">
+                          <span>Account Server URL</span>
+                          <input
+                            type="url"
+                            className="tv-input"
+                            placeholder="https://account.yourdomain.com"
+                            value={accountServerInput}
+                            onChange={(e) => setAccountServerInput(e.target.value)}
+                          />
+                        </label>
+                        <label className="tv-field">
+                          <span>Privy App ID Override</span>
+                          <input
+                            type="text"
+                            className="tv-input"
+                            placeholder="cl..."
+                            value={privyOverrideInput}
+                            onChange={(e) => setPrivyOverrideInput(e.target.value)}
+                          />
+                        </label>
+                      </div>
                       <label className="tv-field">
-                        <span>Account Server URL (:8780)</span>
-                        <input
-                          type="url"
-                          className="tv-input"
-                          placeholder="http://127.0.0.1:8780"
-                          value={accountServerInput}
-                          onChange={(e) => setAccountServerInput(e.target.value)}
-                        />
-                      </label>
-                      <label className="tv-field">
-                        <span>Privy App ID Override (optional)</span>
+                        <span>Custom Platform Server URL</span>
                         <input
                           type="text"
                           className="tv-input"
-                          placeholder="cl..."
-                          value={privyOverrideInput}
-                          onChange={(e) => setPrivyOverrideInput(e.target.value)}
+                          placeholder="https://api.yourdomain.com"
+                          value={serverUrlInput}
+                          onChange={(e) => setServerUrlInput(e.target.value)}
                         />
                       </label>
-                    </div>
-                    <label className="tv-field">
-                      <span>Loka Platform Server URL (optional)</span>
-                      <input
-                        type="text"
-                        className="tv-input"
-                        placeholder="/api/platform or https://api.yourdomain.com"
-                        value={serverUrlInput}
-                        onChange={(e) => setServerUrlInput(e.target.value)}
-                      />
-                    </label>
-                    <div className="tv-row-between">
-                      <span className="tv-caption">
-                        Syncs Privy identity with <code>/api/me</code>, <code>/api/companion</code>, and{' '}
-                        <code>/api/v1/auth/privy-sync</code>.
-                      </span>
-                      <button
-                        type="button"
-                        className="tv-btn-ghost tv-btn-xs"
-                        disabled={savingAccountServer}
-                        onClick={async () => {
-                          setSavingAccountServer(true);
-                          try {
+                      <div className="tv-row-end">
+                        <button
+                          type="button"
+                          className="tv-btn-ghost tv-btn-xs"
+                          disabled={savingAccountServer}
+                          onClick={() => {
+                            setSavingAccountServer(true);
                             writeServerUrl(serverUrlInput);
-                            const ok = await privy.reconnectAccountServer(
-                              accountServerInput,
-                              privyOverrideInput,
-                            );
-                            onToast(
-                              ok
-                                ? 'Connected Account Server — Privy Email & Embedded Wallet ready'
-                                : 'Saved server URLs (Standalone mode active)',
-                            );
-                          } finally {
-                            setSavingAccountServer(false);
-                          }
-                        }}
-                      >
-                        <IconRefresh size={11} />
-                        <span>{savingAccountServer ? 'Connecting…' : 'Save & Reconnect'}</span>
-                      </button>
+                            void privy
+                              .reconnectAccountServer(accountServerInput, privyOverrideInput)
+                              .then((ok) => {
+                                if (!mountedRef.current) return;
+                                onToast(
+                                  ok
+                                    ? 'Connected custom account server'
+                                    : 'Saved custom server settings',
+                                );
+                              })
+                              .catch(() => {
+                                onToast('Could not connect to custom server.');
+                              })
+                              .finally(() => {
+                                if (mountedRef.current) setSavingAccountServer(false);
+                              });
+                          }}
+                        >
+                          <IconRefresh size={11} />
+                          <span>{savingAccountServer ? 'Connecting…' : 'Save & Reconnect'}</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  </details>
                 </div>
               )}
 
-              {/* -------- TAB 4: TRAINING MEMORY -------- */}
+              {/* -------- TAB 4: TWIN MEMORY (FULL ADD + DELETE LOOP) -------- */}
               {sourcesTab === 'training' && (
                 <div className="tv-stack">
+                  <form className="tv-memory-add-form" onSubmit={(e) => void handleAddMemory(e)}>
+                    <input
+                      type="text"
+                      className="tv-input"
+                      placeholder={`Teach ${twinName} something about you — e.g., "Only intro me to founders with live revenue"`}
+                      value={memoryDraft}
+                      onChange={(e) => setMemoryDraft(e.target.value)}
+                      disabled={addingMemory}
+                    />
+                    <button
+                      type="submit"
+                      className="tv-btn-primary"
+                      disabled={addingMemory || !memoryDraft.trim()}
+                    >
+                      <IconPlus size={13} />
+                      <span>{addingMemory ? 'Adding…' : 'Add memory'}</span>
+                    </button>
+                  </form>
+
                   <div className="tv-row-between">
                     <div className="tv-caption">
                       <IconBook size={13} />
                       <span>
-                        Conclusions captured from your live discussions are persisted in{' '}
-                        {apiConnected ? 'SQLite' : 'On-Device Vault'} and injected into{' '}
-                        <strong>{twinName}</strong>&apos;s real LLM system prompt.
+                        Everything here guides how <strong>{twinName}</strong> screens matches and speaks on your behalf.
                       </span>
                     </div>
                     <span className="tv-mono-pill">
-                      {trainingEntries.filter((e) => e.source === 'user').length} Yours ·{' '}
-                      {trainingEntries.filter((e) => e.source !== 'user').length} Twin
+                      {memoryItems.length} {memoryItems.length === 1 ? 'note' : 'notes'}
                     </span>
                   </div>
 
-                  {trainingEntries.length === 0 ? (
+                  {memoryItems.length === 0 ? (
                     <div className="tv-empty-box">
-                      No trained conclusions yet. Join any room, send real thoughts, and click{' '}
-                      <strong>End &amp; Save</strong> to persist conclusions into{' '}
-                      {apiConnected ? 'SQLite' : 'On-Device Vault'}.
+                      No memories yet. Add a preference above — or finish any Voice Room conversation to teach <strong>{twinName}</strong> what matters to you.
                     </div>
                   ) : (
                     <div className="tv-training-list">
-                      {trainingEntries.map((entry) => {
+                      {memoryItems.map((entry) => {
                         const isUser = entry.source === 'user';
                         let timeLabel = '';
                         try {
@@ -2103,14 +2278,26 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             <div className="tv-training-head">
                               <div className="tv-training-badges">
                                 <span className={`tv-training-badge ${isUser ? 'is-user' : 'is-twin'}`}>
-                                  {isUser ? 'Your Conclusion' : `${twinName}’s Conclusion`}
+                                  {isUser ? 'Your Note' : `${twinName} Learned`}
                                 </span>
-                                {entry.source === 'agent' && (
+                                {entry.source === 'agent' && entry.speakerName && (
                                   <span className="tv-mono-pill">with {entry.speakerName}</span>
                                 )}
-                                <span className="tv-training-topic">{entry.topic}</span>
+                                {entry.topic && <span className="tv-training-topic">{entry.topic}</span>}
                               </div>
-                              <span className="tv-time">{timeLabel}</span>
+                              <div className="tv-training-head-right">
+                                {timeLabel && <span className="tv-time">{timeLabel}</span>}
+                                <button
+                                  type="button"
+                                  className="tv-memory-del-btn"
+                                  disabled={deletingMemoryId === entry.id}
+                                  aria-label="Delete memory"
+                                  title="Delete memory"
+                                  onClick={() => void handleDeleteMemory(entry.id)}
+                                >
+                                  <IconTrash size={12.5} />
+                                </button>
+                              </div>
                             </div>
                             <p className="tv-training-text">“{entry.conclusion}”</p>
                           </article>
@@ -2124,16 +2311,14 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
           </>
         )}
 
-        {/* ======================== 4. DIRECTORY MODAL (Legends, GitHub Agents & Founders) ======================== */}
+        {/* ======================== 4. EXPERTS & FOUNDERS DIRECTORY MODAL ======================== */}
         {activeModal === 'directory' && (
           <>
             <div className="tv-modal-header">
               <div className="tv-modal-title-row">
                 <IconSearch size={15} />
-                <h2>Directory</h2>
-                <span className="tv-mono-pill">
-                  {dirTotal.toLocaleString()} Profiles (46 AI Agents + 2,174 Founders) · {apiConnected && dirSource === 'backend' ? 'Live API' : 'Full Local Index'}
-                </span>
+                <h2>Experts &amp; Founders</h2>
+                <span className="tv-mono-pill">{dirTotal.toLocaleString()} Profiles</span>
               </div>
               <button type="button" className="tv-icon-btn" onClick={onClose} aria-label="Close">
                 <IconX size={15} />
@@ -2147,7 +2332,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     {([
                       ['all', 'All'],
                       ['legends', 'Legends & Icons'],
-                      ['github', 'GitHub & External Agents'],
+                      ['github', 'Specialists'],
                       ['founders', 'Founders'],
                     ] as const).map(([catId, label]) => (
                       <button
@@ -2168,11 +2353,11 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     onClick={() => setConnectFormOpen((o) => !o)}
                   >
                     <IconPlus size={12} />
-                    <span>{connectFormOpen ? 'Close Form' : 'Connect External Agent'}</span>
+                    <span>{connectFormOpen ? 'Close' : 'Add Custom Agent'}</span>
                   </button>
                 </div>
 
-                {/* Connect External Agent Form (HTTP Endpoint / GitHub SKILL.md / HuggingFace Weights) */}
+                {/* Connect External Agent Form */}
                 {connectFormOpen && (
                   <form
                     className="tv-card tv-stack tv-ext-agent-form"
@@ -2180,30 +2365,31 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       e.preventDefault();
                       const cleanName = extName.trim();
                       if (!cleanName) {
-                        onToast('Enter a name for the external agent');
+                        onToast('Enter a name for the custom agent');
                         return;
                       }
                       if (extKind === 'external_endpoint' && !extEndpointUrl.trim()) {
-                        onToast('Paste the running Agent HTTP Endpoint URL');
+                        onToast('Paste the agent endpoint URL');
                         return;
                       }
                       if (extKind === 'github_skill' && !extSkillUrl.trim()) {
-                        onToast('Paste a GitHub Raw SKILL.md / character.json URL');
+                        onToast('Paste a GitHub skill or profile URL');
                         return;
                       }
                       if (extKind === 'hf_weights' && !extHfModelId.trim()) {
-                        onToast('Enter a HuggingFace Model ID (e.g. Weyaxi/Einstein-v6.1-Llama3-8B)');
+                        onToast('Enter a HuggingFace Model ID');
                         return;
                       }
                       setExtBusy(true);
                       try {
                         if (extKind === 'github_skill') {
                           const probe = await fetchUpstreamAgentSkill(extSkillUrl.trim(), true);
+                          if (!mountedRef.current) return;
                           if (!probe.ok) {
-                            onToast(`Could not load GitHub skill: ${probe.error}`);
+                            onToast(`Could not load skill: ${probe.error}`);
                             return;
                           }
-                          onToast(`Verified upstream skill (${formatCharsLabel(probe.rawChars)})`);
+                          onToast(`Verified skill (${formatCharsLabel(probe.rawChars)})`);
                         }
                         const saved = await saveCustomExternalAgent({
                           name: cleanName,
@@ -2216,6 +2402,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                           upstreamSkillUrl: extKind === 'github_skill' ? extSkillUrl.trim() : undefined,
                           hfModelId: extKind === 'hf_weights' ? extHfModelId.trim() : undefined,
                         });
+                        if (!mountedRef.current) return;
                         setCustomAgents(readCustomExternalAgents());
                         setExtName('');
                         setExtRole('');
@@ -2225,21 +2412,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                         setExtSkillUrl('');
                         setExtHfModelId('');
                         setConnectFormOpen(false);
-                        onToast(`Connected external agent: ${saved.name}`);
+                        onToast(`Added ${saved.name} to directory`);
+                      } catch {
+                        onToast('Could not add custom agent right now.');
                       } finally {
-                        setExtBusy(false);
+                        if (mountedRef.current) setExtBusy(false);
                       }
                     }}
                   >
-                    <div className="tv-row-between">
-                      <div className="tv-eyebrow">Connect Running External Agent / Upstream Skill / HF Model</div>
-                    </div>
+                    <div className="tv-eyebrow">Connect a Custom AI Agent</div>
 
                     <div className="tv-dir-filters" role="group" aria-label="External Agent Type">
                       {([
-                        ['external_endpoint', 'HTTP Endpoint (OpenClaw / ElizaOS / OpenAI)'],
-                        ['github_skill', 'GitHub SKILL.md / character.json'],
-                        ['hf_weights', 'HuggingFace Model ID'],
+                        ['external_endpoint', 'API Endpoint'],
+                        ['github_skill', 'GitHub Skill'],
+                        ['hf_weights', 'HuggingFace Model'],
                       ] as const).map(([k, lbl]) => (
                         <button
                           key={k}
@@ -2254,22 +2441,22 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                     <div className="tv-grid-2">
                       <label className="tv-field">
-                        <span>Agent Name</span>
+                        <span>Name</span>
                         <input
                           type="text"
                           className="tv-input"
                           required
-                          placeholder="e.g. My OpenClaw Node / Buffett Skill"
+                          placeholder="e.g. Research Advisor"
                           value={extName}
                           onChange={(e) => setExtName(e.target.value)}
                         />
                       </label>
                       <label className="tv-field">
-                        <span>Role / Domain (optional)</span>
+                        <span>Specialty (optional)</span>
                         <input
                           type="text"
                           className="tv-input"
-                          placeholder="e.g. Autonomous Research Agent"
+                          placeholder="e.g. Growth & Product Strategy"
                           value={extRole}
                           onChange={(e) => setExtRole(e.target.value)}
                         />
@@ -2280,12 +2467,12 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       <>
                         <div className="tv-grid-2">
                           <label className="tv-field">
-                            <span>Running Agent Endpoint URL</span>
+                            <span>Endpoint URL</span>
                             <input
                               type="url"
                               className="tv-input"
                               required
-                              placeholder="http://127.0.0.1:18789/v1 or https://agent.example.com"
+                              placeholder="https://agent.example.com/v1"
                               value={extEndpointUrl}
                               onChange={(e) => setExtEndpointUrl(e.target.value)}
                             />
@@ -2297,9 +2484,9 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                               value={extProtocol}
                               onChange={(e) => setExtProtocol(e.target.value as ExternalAgentProtocol)}
                             >
-                              <option value="openai">OpenAI-Compatible / OpenClaw Gateway</option>
-                              <option value="elizaos">ElizaOS REST (/&#123;agentId&#125;/message)</option>
-                              <option value="custom">Custom JSON HTTP POST</option>
+                              <option value="openai">OpenAI-Compatible</option>
+                              <option value="elizaos">ElizaOS REST</option>
+                              <option value="custom">Custom JSON POST</option>
                             </select>
                           </label>
                         </div>
@@ -2309,17 +2496,17 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             <input
                               type="text"
                               className="tv-input"
-                              placeholder="default / openclaw:main / agent-uuid"
+                              placeholder="default"
                               value={extModel}
                               onChange={(e) => setExtModel(e.target.value)}
                             />
                           </label>
                           <label className="tv-field">
-                            <span>Bearer Token (optional, browser-only)</span>
+                            <span>Auth Token (optional)</span>
                             <input
                               type="password"
                               className="tv-input"
-                              placeholder="Optional auth token"
+                              placeholder="Stored in browser only"
                               value={extApiKey}
                               onChange={(e) => setExtApiKey(e.target.value)}
                             />
@@ -2330,7 +2517,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                     {extKind === 'github_skill' && (
                       <label className="tv-field">
-                        <span>GitHub Raw URL (SKILL.md, AGENT.md, or ElizaOS character.json)</span>
+                        <span>GitHub Raw URL (SKILL.md or character.json)</span>
                         <input
                           type="url"
                           className="tv-input"
@@ -2344,7 +2531,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
 
                     {extKind === 'hf_weights' && (
                       <label className="tv-field">
-                        <span>HuggingFace Trained Model ID</span>
+                        <span>HuggingFace Model ID</span>
                         <input
                           type="text"
                           className="tv-input"
@@ -2359,7 +2546,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                     <div className="tv-row-end">
                       <button type="submit" className="tv-btn-primary tv-btn-sm" disabled={extBusy}>
                         <IconPlus size={12} />
-                        <span>{extBusy ? 'Verifying & Saving…' : 'Add to Directory'}</span>
+                        <span>{extBusy ? 'Adding…' : 'Add to Directory'}</span>
                       </button>
                     </div>
                   </form>
@@ -2370,7 +2557,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                   <input
                     type="text"
                     className="tv-search-input"
-                    placeholder="Search 46 AI Agents (GitHub SKILL.md, HF weights, OpenClaw) or 2,174 founders..."
+                    placeholder="Search experts, legends, or founders by name or specialty…"
                     value={dirQuery}
                     onChange={(e) => setDirQuery(e.target.value)}
                     autoFocus
@@ -2387,6 +2574,13 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                       const customId = isCustom ? person.key.replace('agent:custom:', '') : '';
                       const previewEntry = previewSkillByKey[person.key];
                       const isGguf = Boolean(person.hfModelId && /gguf/i.test(person.hfModelId));
+                      const sourceLabel = person.externalEndpointUrl
+                        ? 'Custom Agent'
+                        : person.upstreamSkillUrl
+                          ? 'Open Skill'
+                          : person.hfModelId
+                            ? 'Open Model'
+                            : null;
                       return (
                         <div key={person.key} className="tv-dir-row-wrap">
                           <div className="tv-dir-row">
@@ -2405,73 +2599,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                             <div className="tv-dir-info">
                               <div className="tv-dir-name">
                                 <strong>{person.name}</strong>
-                                <span>{person.org}</span>
-
-                                {/* Honest Authentic Source Badges */}
-                                {person.externalEndpointUrl && (
-                                  <span
-                                    className="tv-source-pill is-ext"
-                                    title={person.externalEndpointUrl}
-                                  >
-                                    External Endpoint · {person.externalProtocol || 'openai'}
-                                  </span>
-                                )}
-                                {person.upstreamSkillUrl && (
-                                  <a
-                                    href={person.upstreamSkillUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="tv-source-pill is-skill"
-                                    onClick={(e) => e.stopPropagation()}
-                                    title={`Live upstream skill: ${person.upstreamSkillUrl}`}
-                                  >
-                                    GitHub SKILL.md
-                                  </a>
-                                )}
-                                {person.hfModelId && person.hfUrl && (
-                                  <a
-                                    href={person.hfUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="tv-source-pill is-hf"
-                                    onClick={(e) => e.stopPropagation()}
-                                    title={`HuggingFace trained weights: ${person.hfModelId}`}
-                                  >
-                                    HF Weights · {person.hfModelId.split('/')[1] || person.hfModelId}
-                                  </a>
-                                )}
-                                {!person.upstreamSkillUrl &&
-                                  !person.hfModelId &&
-                                  !person.externalEndpointUrl &&
-                                  person.agentSourceKind === 'profile_only' && (
-                                    <span className="tv-source-pill is-profile">Profile</span>
-                                  )}
-                                {person.githubRepo && person.githubUrl && (
-                                  <a
-                                    href={person.githubUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="tv-gh-badge"
-                                    onClick={(e) => e.stopPropagation()}
-                                    title={`Open github.com/${person.githubRepo}`}
-                                  >
-                                    {person.starsLabel
-                                      ? `${person.starsLabel} · ${person.githubRepo}`
-                                      : person.githubRepo}
-                                  </a>
+                                {person.org && <span>{person.org}</span>}
+                                {sourceLabel && (
+                                  <span className="tv-source-pill is-quiet">{sourceLabel}</span>
                                 )}
                               </div>
                               <div className="tv-dir-role">{person.role}</div>
-                              <div className="tv-dir-bio">{person.bio}</div>
+                              {person.bio && <div className="tv-dir-bio">{person.bio}</div>}
 
-                              {/* Inline verification actions for upstream SKILL.md / Ollama GGUF */}
-                              {(person.upstreamSkillUrl || isGguf) && (
+                              {(person.upstreamSkillUrl || isGguf || person.githubUrl) && (
                                 <div className="tv-dir-source-actions">
                                   {person.upstreamSkillUrl && (
                                     <button
                                       type="button"
-                                      className="tv-link-btn"
-                                      onClick={async () => {
+                                      className="tv-soft-pill-btn"
+                                      onClick={() => {
                                         if (previewEntry && previewEntry !== 'loading') {
                                           setPreviewSkillByKey((prev) => {
                                             const copy = { ...prev };
@@ -2484,34 +2626,55 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                           ...prev,
                                           [person.key]: 'loading',
                                         }));
-                                        const fetched = await fetchUpstreamAgentSkill(
-                                          person.upstreamSkillUrl!,
-                                        );
-                                        setPreviewSkillByKey((prev) => ({
-                                          ...prev,
-                                          [person.key]: fetched,
-                                        }));
+                                        void fetchUpstreamAgentSkill(person.upstreamSkillUrl!)
+                                          .then((fetched) => {
+                                            if (!mountedRef.current) return;
+                                            setPreviewSkillByKey((prev) => ({
+                                              ...prev,
+                                              [person.key]: fetched,
+                                            }));
+                                          })
+                                          .catch(() => {
+                                            if (!mountedRef.current) return;
+                                            setPreviewSkillByKey((prev) => {
+                                              const copy = { ...prev };
+                                              delete copy[person.key];
+                                              return copy;
+                                            });
+                                            onToast('Could not load skill preview.');
+                                          });
                                       }}
                                     >
                                       {previewEntry === 'loading'
-                                        ? 'Fetching raw SKILL.md…'
+                                        ? 'Loading…'
                                         : previewEntry
-                                          ? 'Hide SKILL.md source'
-                                          : 'Inspect live SKILL.md'}
+                                          ? 'Hide brief'
+                                          : 'View skill'}
                                     </button>
+                                  )}
+                                  {person.githubUrl && (
+                                    <a
+                                      href={person.githubUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="tv-soft-pill-btn"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      GitHub ↗
+                                    </a>
                                   )}
                                   {isGguf && person.hfModelId && (
                                     <button
                                       type="button"
-                                      className="tv-link-btn"
+                                      className="tv-soft-pill-btn"
                                       onClick={() =>
                                         copyText(
                                           `ollama run hf.co/${person.hfModelId}`,
-                                          `Copied: ollama run hf.co/${person.hfModelId}`,
+                                          'Copied local run command',
                                         )
                                       }
                                     >
-                                      Copy ollama run hf.co/…
+                                      Copy local command
                                     </button>
                                   )}
                                 </div>
@@ -2522,7 +2685,8 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                 <button
                                   type="button"
                                   className="tv-icon-btn"
-                                  title="Remove imported agent"
+                                  title="Remove custom agent"
+                                  aria-label={`Remove ${person.name}`}
                                   onClick={() => {
                                     setCustomAgents(deleteCustomExternalAgent(customId));
                                     onToast(`Removed ${person.name}`);
@@ -2540,7 +2704,7 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                 }}
                               >
                                 <IconPhone size={12} />
-                                <span>Call</span>
+                                <span>Talk</span>
                               </button>
                             </div>
                           </div>
@@ -2551,22 +2715,21 @@ export const StudioModals: React.FC<StudioModalsProps> = ({
                                 <>
                                   <div className="tv-row-between">
                                     <span className="tv-caption">
-                                      Live from <code>{previewEntry.repoSlug}</code> ·{' '}
-                                      {formatCharsLabel(previewEntry.rawChars)} ({previewEntry.format})
+                                      {previewEntry.repoSlug} · {formatCharsLabel(previewEntry.rawChars)}
                                     </span>
                                     <a
                                       href={previewEntry.url}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="tv-link-subtle"
+                                      className="tv-soft-pill-btn"
                                     >
-                                      Raw file ↗
+                                      Source ↗
                                     </a>
                                   </div>
                                   <pre>{previewEntry.preview}…</pre>
                                 </>
                               ) : (
-                                <span className="tv-caption">Error: {previewEntry.error}</span>
+                                <span className="tv-caption">Could not load preview: {previewEntry.error}</span>
                               )}
                             </div>
                           )}

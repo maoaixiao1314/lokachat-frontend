@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   hasAccountBackendConfigured,
   saveAccountCompanion,
@@ -47,13 +47,6 @@ export interface LokaJourneyProfile {
 }
 
 const TWIN_SUGGESTIONS = ['Nora', 'Atlas', 'Sora', 'Lyra'] as const;
-
-const INITIAL_GOAL_OPTIONS = [
-  { id: 'cashflow-saas-listing', label: 'Profitable AI SaaS founders' },
-  { id: 'seed-ai-infra-round', label: 'AI infra seed investors' },
-  { id: 'founding-cto-voice-ai', label: 'Founding Voice AI CTO' },
-  { id: 'enterprise-ciso-agent-auth', label: 'Enterprise AI buyers' },
-] as const;
 
 const COUNTRY_CODES = [
   { code: '+1', label: '+1 US/CA', placeholder: '415 555 0199' },
@@ -214,6 +207,9 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const verifyingRef = useRef(false);
+  const autoVerifyTimerRef = useRef<number | null>(null);
+
   const isStaticHostedStandalone =
     typeof window !== 'undefined' &&
     !readServerUrl() &&
@@ -240,7 +236,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     identityMode: 'platform' | 'standalone' | 'privy';
   } | null>(null);
 
-  // Step 2 state: Twin name + Boardy-style initial mandate selector
+  // Step 2 state: Personal Twin name
   const [twinDraft, setTwinDraft] = useState<string>(() => {
     try {
       const saved = window.localStorage.getItem('lokachat_twin_name');
@@ -249,7 +245,14 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       return 'Nora';
     }
   });
-  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoVerifyTimerRef.current !== null) {
+        window.clearTimeout(autoVerifyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isStaticHostedStandalone) {
@@ -265,14 +268,15 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     };
   }, [isStaticHostedStandalone]);
 
-  // 60-second resend cooldown timer
+  // 60-second resend cooldown timer — single interval while cooling down
+  const isCoolingDown = resendCooldown > 0;
   useEffect(() => {
-    if (resendCooldown <= 0) return;
+    if (!isCoolingDown) return;
     const timer = window.setInterval(() => {
       setResendCooldown((s) => (s > 1 ? s - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [resendCooldown]);
+  }, [isCoolingDown]);
 
   // React if Privy (:8780) completes authentication
   useEffect(() => {
@@ -288,8 +292,16 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
 
   const backdropFounders = FEATURED_FOUNDERS.slice(0, 6);
 
+  const clearPendingAutoVerify = useCallback(() => {
+    if (autoVerifyTimerRef.current !== null) {
+      window.clearTimeout(autoVerifyTimerRef.current);
+      autoVerifyTimerRef.current = null;
+    }
+  }, []);
+
   const handleSendSmsCode = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    clearPendingAutoVerify();
     const cleanEmail = email.trim().toLowerCase();
     const digits = normalizeDigits(phoneInput);
 
@@ -298,7 +310,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       return;
     }
     if (digits.length < 7 || digits.length > 15) {
-      setError('Please enter a valid mobile phone number (7–15 digits).');
+      setError('Please enter a valid mobile number (7–15 digits).');
       return;
     }
 
@@ -324,14 +336,14 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           return;
         }
         if (res.fromBackend) {
-          setError(res.error || 'Could not send SMS verification code. Please check your number and retry.');
+          setError(res.error || 'Could not send verification code. Please check your number and retry.');
           return;
         }
-        // Backend unreachable -> fall through to honest Static Preview Mode
+        // Backend unreachable -> fall through to demo access mode
         setBackendOnline(false);
       }
 
-      // 2. Honest Static Preview Mode (zero backend server reachable — e.g. GitHub Pages)
+      // 2. Demo access mode (zero backend server reachable — e.g. static hosting)
       const ephemeral = generateEphemeral6DigitOtp();
       setPreviewOtp({ code: ephemeral, expiresAt: Date.now() + 10 * 60 * 1000 });
       setCodeSent(true);
@@ -344,95 +356,118 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     }
   };
 
-  const handleVerifySms = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
-    const fullE164 = formatFullE164(countryCode, phoneInput);
-    const cleanCode = code.trim().replace(/\s+/g, '');
+  const verifyOtpCode = useCallback(
+    async (rawCode: string) => {
+      if (verifyingRef.current) return;
+      clearPendingAutoVerify();
+      const cleanEmail = email.trim().toLowerCase();
+      const fullE164 = formatFullE164(countryCode, phoneInput);
+      const cleanCode = rawCode.trim().replace(/\s+/g, '');
 
-    if (!/^\d{6}$/.test(cleanCode)) {
-      setError('Enter the 6-digit SMS verification code.');
-      return;
-    }
+      if (!/^\d{6}$/.test(cleanCode)) {
+        setError('Please enter all 6 digits of your verification code.');
+        return;
+      }
 
-    setBusy(true);
-    setError('');
-    try {
-      await nostrClient.ensureReady();
-      const id = nostrClient.getIdentity();
+      verifyingRef.current = true;
+      setBusy(true);
+      setError('');
+      try {
+        await nostrClient.ensureReady();
+        const id = nostrClient.getIdentity();
 
-      if (smsDeliveryMode === 'static_preview' || backendOnline === false) {
-        if (!previewOtp) {
-          setError('Verification code expired — please request a new code.');
+        if (smsDeliveryMode === 'static_preview' || backendOnline === false) {
+          if (!previewOtp) {
+            setError('Your code has expired — please request a new one.');
+            return;
+          }
+          if (Date.now() > previewOtp.expiresAt) {
+            setError('This one-time code expired — please tap Resend code.');
+            return;
+          }
+          if (cleanCode !== previewOtp.code) {
+            setError('That code does not match. Please double-check and try again.');
+            return;
+          }
+
+          const nowIso = new Date().toISOString();
+          const acct = {
+            accountId: `local_${id.pubkeyHex.slice(0, 12)}`,
+            email: cleanEmail,
+            phone: fullE164,
+            phoneVerified: true,
+            phoneVerifiedAt: nowIso,
+            username: cleanEmail.split('@')[0],
+            nostrNpub: id.npub,
+            identityMode: 'standalone' as const,
+          };
+          setVerifiedAccount(acct);
+          setStep(2);
           return;
         }
-        if (Date.now() > previewOtp.expiresAt) {
-          setError('Preview code expired (10-minute limit) — please resend.');
-          return;
-        }
-        if (cleanCode !== previewOtp.code) {
-          setError('Incorrect 6-digit verification code. Please check and try again.');
+
+        const res = await verifySmsAuthCode(
+          cleanEmail,
+          fullE164,
+          cleanCode,
+          countryCode,
+          id.pubkeyHex,
+        );
+        if (!res.ok) {
+          setError(res.error || 'Verification failed. Please check the code and try again.');
           return;
         }
 
-        const nowIso = new Date().toISOString();
         const acct = {
-          accountId: `local_${id.pubkeyHex.slice(0, 12)}`,
-          email: cleanEmail,
-          phone: fullE164,
+          accountId: res.accountId || `acct_${id.pubkeyHex.slice(0, 12)}`,
+          email: res.email || cleanEmail,
+          phone: res.phone || fullE164,
           phoneVerified: true,
-          phoneVerifiedAt: nowIso,
-          username: cleanEmail.split('@')[0],
+          phoneVerifiedAt: res.phoneVerifiedAt || new Date().toISOString(),
+          username: res.username || cleanEmail.split('@')[0],
+          sessionToken: res.sessionToken,
           nostrNpub: id.npub,
-          identityMode: 'standalone' as const,
+          identityMode: 'platform' as const,
         };
         setVerifiedAccount(acct);
+        if (res.twinName) {
+          setTwinDraft(res.twinName);
+        }
         setStep(2);
-        return;
+      } catch {
+        setError('Unable to verify right now. Please try again.');
+      } finally {
+        verifyingRef.current = false;
+        setBusy(false);
       }
+    },
+    [backendOnline, clearPendingAutoVerify, countryCode, email, phoneInput, previewOtp, smsDeliveryMode],
+  );
 
-      const res = await verifySmsAuthCode(
-        cleanEmail,
-        fullE164,
-        cleanCode,
-        countryCode,
-        id.pubkeyHex,
-      );
-      if (!res.ok) {
-        setError(res.error || 'SMS code verification failed. Please retry.');
-        return;
-      }
+  const handleVerifySms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyOtpCode(code);
+  };
 
-      const acct = {
-        accountId: res.accountId || `acct_${id.pubkeyHex.slice(0, 12)}`,
-        email: res.email || cleanEmail,
-        phone: res.phone || fullE164,
-        phoneVerified: true,
-        phoneVerifiedAt: res.phoneVerifiedAt || new Date().toISOString(),
-        username: res.username || cleanEmail.split('@')[0],
-        sessionToken: res.sessionToken,
-        nostrNpub: id.npub,
-        identityMode: 'platform' as const,
-      };
-      setVerifiedAccount(acct);
-      if (res.twinName) {
-        setTwinDraft(res.twinName);
-      }
-      setStep(2);
-    } finally {
-      setBusy(false);
-    }
+  const handleTapFillDemoCode = (demoCode: string) => {
+    clearPendingAutoVerify();
+    setCode(demoCode);
+    setError('');
+    autoVerifyTimerRef.current = window.setTimeout(() => {
+      autoVerifyTimerRef.current = null;
+      void verifyOtpCode(demoCode);
+    }, 250);
   };
 
   const handleCreateTwin = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = twinDraft.trim();
     if (!cleanName) {
-      setError('Give your 1:1 AI Twin a name to continue.');
+      setError('Give your personal Twin a name to continue.');
       return;
     }
     if (!verifiedAccount?.accountId || !verifiedAccount.phoneVerified) {
-      setError('Please complete Email + SMS verification first.');
+      setError('Please complete email and phone verification first.');
       setStep(1);
       return;
     }
@@ -440,17 +475,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
     setBusy(true);
     setError('');
     try {
-      // Save optional initial goal so Home can pre-warm matches silently in the background
-      try {
-        if (selectedGoalId) {
-          window.localStorage.setItem(INITIAL_IDEA_STORAGE_KEY, selectedGoalId);
-        } else {
-          window.localStorage.removeItem(INITIAL_IDEA_STORAGE_KEY);
-        }
-      } catch {
-        // ignore
-      }
-
       await nostrClient.ensureReady();
       const id = nostrClient.getIdentity();
 
@@ -555,26 +579,26 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
       };
       writeJourneyProfile(finalProfile);
       onComplete(finalProfile);
+    } catch {
+      setError('Could not finish setup. Please try again.');
     } finally {
       setBusy(false);
     }
   };
 
+  const demoCodeToFill =
+    smsDeliveryMode === 'dev_fallback'
+      ? serverDevCode
+      : smsDeliveryMode === 'static_preview'
+        ? previewOtp?.code || null
+        : null;
+
   return (
     <div className="tv-root tv-onboard-stage" data-tone="porcelain">
-      {/* Boardy-Style Atmospheric Product Preview Backdrop (non-interactive, gently blurred) */}
+      {/* Warm Ivory Atmospheric Paper Glow & Soft Blurred Avatars (zero duplicate logos or readable text) */}
       <div className="tv-onboard-ambient" aria-hidden="true">
-        <div className="tv-ambient-topbar">
-          <div className="tv-ambient-brand">
-            <LokaBrandMark size={20} />
-            <span>LokaChat</span>
-          </div>
-          <div className="tv-ambient-right">
-            <span className="tv-ambient-pill">Intros</span>
-            <span className="tv-ambient-pill">NO · Nora</span>
-          </div>
-        </div>
-
+        <div className="tv-ambient-aura is-top" />
+        <div className="tv-ambient-aura is-bottom" />
         <div className="tv-ambient-center">
           <div className="tv-ambient-avatars">
             {backdropFounders.map((founder) => (
@@ -588,25 +612,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 />
                 <span>{founder.initials}</span>
               </div>
-            ))}
-          </div>
-
-          <h2 className="tv-ambient-headline">Who do you want to meet?</h2>
-          <p className="tv-ambient-sub">
-            Your Twin searches X, LinkedIn, Reddit, GitHub &amp; 2,174 founders — talks to their
-            Twin first, and only introduces once you both say yes.
-          </p>
-
-          <div className="tv-ambient-search-pill">
-            <span>Connect me with profitable AI SaaS founders or seed investors…</span>
-            <span className="tv-ambient-search-btn">Find →</span>
-          </div>
-
-          <div className="tv-ambient-chips">
-            {INITIAL_GOAL_OPTIONS.map((g) => (
-              <span key={g.id} className="tv-ambient-chip">
-                {g.label}
-              </span>
             ))}
           </div>
         </div>
@@ -625,18 +630,18 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
           </span>
         </div>
 
-        {/* ==================== STEP 01: EMAIL + MOBILE SMS VERIFICATION ==================== */}
+        {/* ==================== STEP 01: EMAIL + MOBILE VERIFICATION ==================== */}
         {step === 1 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
-              <h1>Verify your identity.</h1>
+              <h1>Welcome to LokaChat</h1>
               <p>
-                Verify your email &amp; mobile via 6-digit SMS so counterparties trust your warm intros.
+                Confirm your email and phone so every warm intro is verified and spam-free.
               </p>
             </div>
 
             {!codeSent ? (
-              <form className="tv-stack" onSubmit={(e) => void handleSendSmsCode(e)}>
+              <form className="tv-stack" noValidate onSubmit={(e) => void handleSendSmsCode(e)}>
                 <label className="tv-field">
                   <span>Email</span>
                   <input
@@ -692,7 +697,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                 )}
 
                 <button type="submit" className="tv-btn-primary tv-btn-lg tv-btn-full" disabled={busy}>
-                  <span>{busy ? 'Sending SMS Code…' : 'Send SMS Code'}</span>
+                  <span>{busy ? 'Sending code…' : 'Continue'}</span>
                   <IconArrowRight size={14} />
                 </button>
 
@@ -708,13 +713,13 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                       onClick={() => privy.loginWithPrivy()}
                     >
                       <IconShield size={13} />
-                      <span>Use Privy Embedded Wallet</span>
+                      <span>Continue with Privy</span>
                     </button>
                   </>
                 )}
               </form>
             ) : (
-              <form className="tv-stack" onSubmit={(e) => void handleVerifySms(e)}>
+              <form className="tv-stack" noValidate onSubmit={(e) => void handleVerifySms(e)}>
                 <div className="tv-onboard-email-pill">
                   <div className="tv-onboard-id-inline">
                     <span>
@@ -729,6 +734,7 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                     type="button"
                     className="tv-link-subtle"
                     onClick={() => {
+                      clearPendingAutoVerify();
                       setCodeSent(false);
                       setCode('');
                       setError('');
@@ -741,48 +747,29 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                   </button>
                 </div>
 
-                {/* Honest, ultra-compact SMS delivery notice */}
                 {smsDeliveryMode === 'sent' && (
                   <div className="tv-onboard-sms-banner is-sent">
                     <span className="tv-dot-live" />
                     <span>
-                      Code sent to <strong>{maskedPhoneLabel}</strong> via{' '}
-                      {smsProviderName || 'SMS Carrier'}.
+                      Code sent to <strong>{maskedPhoneLabel}</strong>
+                      {smsProviderName ? ` via ${smsProviderName}` : ''}.
                     </span>
                   </div>
                 )}
 
-                {smsDeliveryMode === 'dev_fallback' && (
+                {(smsDeliveryMode === 'dev_fallback' || smsDeliveryMode === 'static_preview') && (
                   <div className="tv-onboard-sms-banner">
-                    <span>Preview mode · no SMS sent</span>
-                    {serverDevCode && (
+                    <span>Demo access · Tap to fill your one-time code</span>
+                    {demoCodeToFill && (
                       <button
                         type="button"
                         className="tv-dev-code-chip"
-                        onClick={() => {
-                          setCode(serverDevCode);
-                          setError('');
-                        }}
+                        disabled={busy}
+                        onClick={() => handleTapFillDemoCode(demoCodeToFill)}
                       >
-                        Use code <code>{serverDevCode}</code>
+                        Fill <code>{demoCodeToFill}</code>
                       </button>
                     )}
-                  </div>
-                )}
-
-                {smsDeliveryMode === 'static_preview' && previewOtp && (
-                  <div className="tv-onboard-sms-banner">
-                    <span>Preview mode · no SMS sent</span>
-                    <button
-                      type="button"
-                      className="tv-dev-code-chip"
-                      onClick={() => {
-                        setCode(previewOtp.code);
-                        setError('');
-                      }}
-                    >
-                      Use code <code>{previewOtp.code}</code>
-                    </button>
                   </div>
                 )}
 
@@ -809,8 +796,12 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                     placeholder="000000"
                     value={code}
                     onChange={(e) => {
-                      setCode(e.target.value.replace(/\D+/g, '').slice(0, 6));
+                      const nextDigits = e.target.value.replace(/\D+/g, '').slice(0, 6);
+                      setCode(nextDigits);
                       if (error) setError('');
+                      if (nextDigits.length === 6) {
+                        void verifyOtpCode(nextDigits);
+                      }
                     }}
                   />
                 </div>
@@ -831,34 +822,49 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
             <div className="tv-onboard-foot">
               <span className="tv-onboard-trust">
                 <IconLock size={12} />
-                <span>End-to-end encrypted · Double opt-in intros</span>
+                <span>Private &amp; encrypted · Double opt-in intros</span>
               </span>
             </div>
           </div>
         )}
 
-        {/* ==================== STEP 02: NAME YOUR 1:1 TWIN + FIRST MANDATE ==================== */}
+        {/* ==================== STEP 02: NAME YOUR PERSONAL TWIN ==================== */}
         {step === 2 && (
           <div className="tv-onboard-body">
             <div className="tv-onboard-head">
-              <h1>Name your 1:1 Twin.</h1>
+              <h1>Name your personal Twin</h1>
               <p>
-                Your Twin scouts the open web and pre-screens counterparties privately before you ever take a meeting.
+                Your Twin introduces you thoughtfully and screens every match privately before you meet.
               </p>
             </div>
 
-            <div className="tv-verified-identity-pills">
-              <span className="tv-verified-pill">
-                <IconCheck size={11} />
-                <span>{verifiedAccount?.email || email}</span>
-              </span>
-              <span className="tv-verified-pill">
-                <IconCheck size={11} />
-                <span>{maskedPhoneLabel || verifiedAccount?.phone}</span>
-              </span>
+            <div className="tv-onboard-email-pill">
+              <div className="tv-verified-identity-pills">
+                <span className="tv-verified-pill">
+                  <IconCheck size={11} />
+                  <span>{verifiedAccount?.email || email}</span>
+                </span>
+                <span className="tv-verified-pill">
+                  <IconCheck size={11} />
+                  <span>{maskedPhoneLabel || verifiedAccount?.phone}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="tv-link-subtle"
+                onClick={() => {
+                  clearPendingAutoVerify();
+                  setStep(1);
+                  setCodeSent(false);
+                  setCode('');
+                  setError('');
+                }}
+              >
+                Edit
+              </button>
             </div>
 
-            <form className="tv-stack" onSubmit={(e) => void handleCreateTwin(e)}>
+            <form className="tv-stack" noValidate onSubmit={(e) => void handleCreateTwin(e)}>
               <div className="tv-field">
                 <span>Twin name</span>
                 <input
@@ -886,25 +892,6 @@ export const OnboardingGate: React.FC<OnboardingGateProps> = ({ onComplete }) =>
                       }}
                     >
                       {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="tv-field">
-                <span>Who do you want to meet first? (optional)</span>
-                <div className="tv-onboard-goal-grid" role="group" aria-label="Initial search goal">
-                  {INITIAL_GOAL_OPTIONS.map((goal) => (
-                    <button
-                      key={goal.id}
-                      type="button"
-                      className={`tv-onboard-goal-pill ${selectedGoalId === goal.id ? 'is-selected' : ''}`}
-                      onClick={() =>
-                        setSelectedGoalId((curr) => (curr === goal.id ? null : goal.id))
-                      }
-                    >
-                      <span>{goal.label}</span>
-                      {selectedGoalId === goal.id && <IconCheck size={12} />}
                     </button>
                   ))}
                 </div>

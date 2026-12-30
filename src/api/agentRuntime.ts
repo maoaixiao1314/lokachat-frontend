@@ -9,7 +9,12 @@
  */
 
 import type { DirectHistoryTurn } from './directLlm';
-import { getPlatformBase, type PlatformPerson } from './platform';
+import {
+  getPlatformBase,
+  setLastBackendReachable,
+  shouldSkipBackendCalls,
+  type PlatformPerson,
+} from './platform';
 
 export type AgentSourceKind =
   | 'github_skill'
@@ -547,33 +552,50 @@ export async function saveCustomExternalAgent(input: {
   writeCustomExternalAgents([agent, ...current]);
 
   // Best-effort sync to optional backend /api/v1/agents/custom (strictly matching CustomExternalAgentIn schema)
-  try {
-    const backendMode =
-      agent.sourceKind === 'external_endpoint'
-        ? 'endpoint'
-        : agent.sourceKind === 'hf_weights'
-          ? 'hf_model'
-          : 'github_skill';
-    void fetch(`${getPlatformBase()}/api/v1/agents/custom`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: agent.name,
-        role: agent.role,
-        org: agent.org,
-        bio: agent.bio,
-        mode: backendMode,
-        endpoint_url: agent.externalEndpointUrl || '',
-        endpoint_protocol: agent.externalProtocol || 'openai',
-        upstream_skill_url: agent.upstreamSkillUrl || '',
-        hf_model_id: agent.hfModelId || '',
-        secret_key: agent.externalApiKey || '',
-        avatar_url: '',
-        tags: ['custom', backendMode],
-      }),
-    }).catch(() => {});
-  } catch {
-    // standalone mode — local storage is authoritative
+  if (!shouldSkipBackendCalls()) {
+    try {
+      const backendMode =
+        agent.sourceKind === 'external_endpoint'
+          ? 'endpoint'
+          : agent.sourceKind === 'hf_weights'
+            ? 'hf_model'
+            : 'github_skill';
+      void fetch(`${getPlatformBase()}/api/v1/agents/custom`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: agent.name,
+          role: agent.role,
+          org: agent.org,
+          bio: agent.bio,
+          mode: backendMode,
+          endpoint_url: agent.externalEndpointUrl || '',
+          endpoint_protocol: agent.externalProtocol || 'openai',
+          upstream_skill_url: agent.upstreamSkillUrl || '',
+          hf_model_id: agent.hfModelId || '',
+          secret_key: agent.externalApiKey || '',
+          avatar_url: '',
+          tags: ['custom', backendMode],
+        }),
+      })
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (
+            res.status === 404 ||
+            res.status === 405 ||
+            res.status === 502 ||
+            res.status === 504 ||
+            ct.includes('text/html')
+          ) {
+            setLastBackendReachable(false);
+          }
+        })
+        .catch(() => {
+          setLastBackendReachable(false);
+        });
+    } catch {
+      setLastBackendReachable(false);
+    }
   }
 
   return agent;
@@ -582,12 +604,29 @@ export async function saveCustomExternalAgent(input: {
 export function deleteCustomExternalAgent(agentId: string): CustomExternalAgent[] {
   const next = readCustomExternalAgents().filter((a) => a.id !== agentId);
   writeCustomExternalAgents(next);
-  try {
-    void fetch(`${getPlatformBase()}/api/v1/agents/custom/${encodeURIComponent(agentId)}`, {
-      method: 'DELETE',
-    }).catch(() => {});
-  } catch {
-    // ignore
+  if (!shouldSkipBackendCalls()) {
+    try {
+      void fetch(`${getPlatformBase()}/api/v1/agents/custom/${encodeURIComponent(agentId)}`, {
+        method: 'DELETE',
+      })
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (
+            res.status === 404 ||
+            res.status === 405 ||
+            res.status === 502 ||
+            res.status === 504 ||
+            ct.includes('text/html')
+          ) {
+            setLastBackendReachable(false);
+          }
+        })
+        .catch(() => {
+          setLastBackendReachable(false);
+        });
+    } catch {
+      setLastBackendReachable(false);
+    }
   }
   return next;
 }

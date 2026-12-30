@@ -40,6 +40,17 @@ const STANDALONE_TRAINING_KEY = TWIN_TRAINING_STORAGE_KEY;
 
 let lastBackendReachable: boolean | null = null;
 
+function isStaticStandaloneHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /(github\.io|pages\.dev|netlify\.app|vercel\.app)$/i.test(window.location.hostname);
+}
+
+export function shouldSkipBackendCalls(): boolean {
+  if (lastBackendReachable === false) return true;
+  if (isStaticStandaloneHost() && !readServerUrl()) return true;
+  return false;
+}
+
 export function getLastBackendReachable(): boolean | null {
   return lastBackendReachable;
 }
@@ -199,6 +210,7 @@ export interface PlatformNostrEventPayload {
   tags: string[][];
   content: string;
   sig: string;
+  meta?: Record<string, unknown>;
   room_id?: string;
   sender_name?: string;
   cipher?: string;
@@ -763,12 +775,32 @@ async function fetchJsonRaw(
     if (res.status === 204) {
       return { status: 204, ok: true, data: {} };
     }
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      const txt = await res.text().catch(() => '');
+      lastBackendReachable = false;
+      return { status: res.status, ok: false, data: { detail: txt.slice(0, 200), htmlResponse: true } };
+    }
     let data: unknown = {};
+    let parsedJson = false;
     try {
       data = await res.json();
+      parsedJson = true;
     } catch {
       const txt = await res.text().catch(() => '');
+      const trimmed = txt.trim().toLowerCase();
+      if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+        lastBackendReachable = false;
+      }
       data = { detail: txt.slice(0, 200) };
+    }
+    if (
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 504 ||
+      (res.status === 404 && !parsedJson)
+    ) {
+      lastBackendReachable = false;
     }
     return { status: res.status, ok: res.ok, data };
   } finally {
@@ -789,6 +821,10 @@ async function fetchJson<T>(path: string, init?: RequestInit, timeoutMs = 6000):
 }
 
 export async function checkHealth(): Promise<PlatformHealth> {
+  if (isStaticStandaloneHost() && !readServerUrl()) {
+    lastBackendReachable = false;
+    return { ok: false, status: 'offline' };
+  }
   const t0 = performance.now();
   try {
     const data = await fetchJson<Record<string, unknown>>('/health', { method: 'GET' }, 2500);
@@ -811,9 +847,11 @@ export async function checkHealth(): Promise<PlatformHealth> {
 }
 
 export async function fetchSystemIntegrations(): Promise<SystemIntegrationsStatus | null> {
+  if (shouldSkipBackendCalls()) return null;
   try {
     return await fetchJson<SystemIntegrationsStatus>('/api/v1/system/integrations', { method: 'GET' }, 4500);
   } catch {
+    lastBackendReachable = false;
     return null;
   }
 }
@@ -824,7 +862,7 @@ export async function searchPeople(
   offset = 0,
   limit = 6,
 ): Promise<{ ok: boolean; results: PlatformPerson[]; total?: number; source?: 'backend' | 'standalone_index' }> {
-  if (lastBackendReachable !== false) {
+  if (!shouldSkipBackendCalls()) {
     try {
       const data = await fetchJson<unknown>('/api/v1/people/search', {
         method: 'POST',
@@ -878,7 +916,7 @@ export async function listPeople(
   q = '',
   limit = 30,
 ): Promise<{ ok: boolean; people: PlatformPerson[]; total: number; source?: 'backend' | 'standalone_index' }> {
-  if (lastBackendReachable !== false) {
+  if (!shouldSkipBackendCalls()) {
     try {
       const params = new URLSearchParams();
       if (q.trim()) params.set('q', q.trim());
@@ -928,9 +966,18 @@ export async function listPeople(
 export async function fetchGitHubAgents(
   q = '',
 ): Promise<{ ok: boolean; agents: PlatformPerson[] }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false, agents: [] };
+  }
   try {
     const suffix = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
-    const data = await fetchJson<unknown>(`/api/v1/agents/github${suffix}`, { method: 'GET' }, 3500);
+    const { ok, status, data } = await fetchJsonRaw(`/api/v1/agents/github${suffix}`, { method: 'GET' }, 3500);
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: false, agents: [] };
+    }
     const list = Array.isArray(data)
       ? data
       : Array.isArray((data as Record<string, unknown>)?.agents)
@@ -945,6 +992,7 @@ export async function fetchGitHubAgents(
       .map((item, idx) => normalizePerson(item, idx));
     return { ok: true, agents };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false, agents: [] };
   }
 }
@@ -970,6 +1018,15 @@ export async function createRoom(payload: {
     kind?: string;
   }>;
 }): Promise<CreateRoomResult> {
+  if (shouldSkipBackendCalls()) {
+    return {
+      ok: false,
+      roomId: payload.room_id || `room_local_${Date.now().toString(36)}`,
+      worldManifestHash: '',
+      storageMode: 'standalone_local',
+      error: 'Standalone mode (no backend)',
+    };
+  }
   try {
     const data = await fetchJson<Record<string, unknown>>('/api/v1/rooms', {
       method: 'POST',
@@ -1004,6 +1061,9 @@ export async function fetchRoom(roomId: string): Promise<{
   worldModelSummary?: WorldModelSummary;
   messages: PersistedRoomMessage[];
 }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false, messages: [] };
+  }
   try {
     const data = await fetchJson<Record<string, unknown>>(
       `/api/v1/rooms/${encodeURIComponent(roomId)}`,
@@ -1021,13 +1081,23 @@ export async function fetchRoom(roomId: string): Promise<{
 }
 
 export async function endRoom(roomId: string): Promise<{ ok: boolean }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false };
+  }
   try {
-    await fetchJson<unknown>(`/api/v1/rooms/${encodeURIComponent(roomId)}/end`, {
+    const { ok, status } = await fetchJsonRaw(`/api/v1/rooms/${encodeURIComponent(roomId)}/end`, {
       method: 'POST',
       body: JSON.stringify({}),
     });
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: false };
+    }
     return { ok: true };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false };
   }
 }
@@ -1044,7 +1114,7 @@ export async function postRoomMessage(
     nostr_event_id?: string;
   },
 ): Promise<{ ok: boolean; message?: PersistedRoomMessage }> {
-  if (lastBackendReachable === false) return { ok: false };
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     // Send both canonical & compatible RoomMessageIn fields
     const body = {
@@ -1085,6 +1155,7 @@ export function subscribeRoomStream(
   if (
     typeof window === 'undefined' ||
     typeof EventSource === 'undefined' ||
+    shouldSkipBackendCalls() ||
     !roomId ||
     roomId.startsWith('room_local_')
   ) {
@@ -1164,7 +1235,7 @@ export async function requestRealtimeSession(opts: {
   instructions?: string;
   apiKey?: string;
 }): Promise<{ ok: boolean; ephemeralKey?: string; model?: string; detail?: string; status?: number }> {
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return { ok: false, detail: 'Backend offline' };
   }
   try {
@@ -1221,8 +1292,16 @@ export async function transcribeAudioViaStt(
     (openAiKey && openAiKey.trim()) ||
     (byok.provider === 'openai' && byok.apiKey.trim() ? byok.apiKey.trim() : '');
 
-  // Standalone direct OpenAI Whisper when backend is offline and user configured an OpenAI key
-  if (lastBackendReachable === false && resolvedOpenAiKey) {
+  // Standalone direct OpenAI Whisper when backend calls should be skipped
+  if (shouldSkipBackendCalls()) {
+    if (!resolvedOpenAiKey) {
+      return {
+        ok: false,
+        text: '',
+        error:
+          'Voice STT requires an OpenAI API key in Models & API (or use Chrome/Edge built-in SpeechRecognition).',
+      };
+    }
     try {
       const form = new FormData();
       form.append('file', audioBlob, filename);
@@ -1267,7 +1346,30 @@ export async function transcribeAudioViaStt(
       headers,
       body: form,
     });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const raw = await res.text();
+    const looksHtml =
+      contentType.includes('text/html') ||
+      raw.trim().toLowerCase().startsWith('<!doctype') ||
+      raw.trim().toLowerCase().startsWith('<html');
+    if (
+      looksHtml ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 504
+    ) {
+      setLastBackendReachable(false);
+      if (resolvedOpenAiKey) {
+        return transcribeAudioViaStt(audioBlob, filename, resolvedOpenAiKey);
+      }
+      return {
+        ok: false,
+        text: '',
+        error:
+          'Voice STT requires an OpenAI API key in Models & API (or use Chrome/Edge built-in SpeechRecognition).',
+      };
+    }
     if (!res.ok) {
       let detail = `STT failed (HTTP ${res.status})`;
       try {
@@ -1275,11 +1377,6 @@ export async function transcribeAudioViaStt(
         detail = String(obj.detail || obj.message || detail);
       } catch {
         // ignore non-json
-      }
-      // If proxy 502/504 and user has an OpenAI key, retry directly against OpenAI Whisper!
-      if ((res.status === 502 || res.status === 504) && resolvedOpenAiKey) {
-        lastBackendReachable = false;
-        return transcribeAudioViaStt(audioBlob, filename, resolvedOpenAiKey);
       }
       return { ok: false, text: '', error: detail };
     }
@@ -1289,8 +1386,8 @@ export async function transcribeAudioViaStt(
       ? { ok: true, text }
       : { ok: false, text: '', error: 'No speech detected in recording.' };
   } catch {
+    setLastBackendReachable(false);
     if (resolvedOpenAiKey) {
-      lastBackendReachable = false;
       return transcribeAudioViaStt(audioBlob, filename, resolvedOpenAiKey);
     }
     return {
@@ -1448,8 +1545,8 @@ export async function sendChatTurn(payload: {
     return runDirectChatTurn({ ...payload, byok: activeByok });
   }
 
-  // Fast standalone path: if backend is known offline, invoke Direct API (with live GitHub SKILL.md / HF weights) immediately
-  if (lastBackendReachable === false) {
+  // Fast standalone path: if backend is known offline / static host, invoke Direct API (with live GitHub SKILL.md / HF weights) immediately
+  if (shouldSkipBackendCalls()) {
     return runDirectChatTurn({ ...payload, byok: activeByok });
   }
 
@@ -1499,9 +1596,10 @@ export async function sendChatTurn(payload: {
       },
       45000,
     );
-    // Proxy 502/504 when backend server is down -> route seamlessly to Direct API!
-    if (status === 502 || status === 504) {
-      lastBackendReachable = false;
+    // Proxy 502/504 or static host 404/405/HTML when backend server is down -> route seamlessly to Direct API!
+    const rawObj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    if (status === 404 || status === 405 || status === 502 || status === 504 || rawObj.htmlResponse === true) {
+      setLastBackendReachable(false);
       return runDirectChatTurn({ ...payload, byok: activeByok });
     }
     lastBackendReachable = true;
@@ -1547,8 +1645,8 @@ export async function requestNeuralTts(
 ): Promise<Blob | null> {
   const activeByok = byok || readByokConfig();
 
-  // Standalone direct OpenAI TTS when backend is offline
-  if (lastBackendReachable === false) {
+  // Standalone direct OpenAI TTS when backend is offline / static host
+  if (shouldSkipBackendCalls()) {
     return requestDirectOpenAiTts(text, voice, activeByok);
   }
 
@@ -1567,17 +1665,17 @@ export async function requestNeuralTts(
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (res.ok) {
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('audio')) {
-          return await res.blob();
-        }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 504 || ct.includes('text/html')) {
+        setLastBackendReachable(false);
+      } else if (res.ok && ct.includes('audio')) {
+        return await res.blob();
       }
     } finally {
       window.clearTimeout(timer);
     }
   } catch {
-    lastBackendReachable = false;
+    setLastBackendReachable(false);
   }
 
   // Fallback to direct OpenAI TTS when user configured an OpenAI key
@@ -1591,22 +1689,53 @@ export async function requestNeuralTts(
 export async function publishNostrEvent(
   event: PlatformNostrEventPayload,
 ): Promise<{ ok: boolean; verified: boolean; eventId?: string }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false, verified: false };
+  }
   try {
-    const data = await fetchJson<Record<string, unknown>>('/api/v1/nostr/events', {
+    const mergedMeta: Record<string, unknown> = {
+      ...(event.meta || {}),
+    };
+    if (event.room_id && mergedMeta.room_id === undefined) mergedMeta.room_id = event.room_id;
+    if (event.sender_name && mergedMeta.sender_name === undefined) mergedMeta.sender_name = event.sender_name;
+    if (event.cipher && mergedMeta.cipher === undefined) mergedMeta.cipher = event.cipher;
+    if (event.sig_mode && mergedMeta.sig_mode === undefined) mergedMeta.sig_mode = event.sig_mode;
+    if (event.npub && mergedMeta.npub === undefined) mergedMeta.npub = event.npub;
+
+    const payload = {
+      id: event.id,
+      pubkey: event.pubkey,
+      created_at: event.created_at,
+      kind: event.kind,
+      tags: event.tags,
+      content: event.content,
+      sig: event.sig,
+      meta: mergedMeta,
+    };
+
+    const { ok, status, data } = await fetchJsonRaw('/api/v1/nostr/events', {
       method: 'POST',
-      body: JSON.stringify(event),
+      body: JSON.stringify(payload),
     });
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: false, verified: false };
+    }
+    const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
     return {
       ok: true,
-      verified: data.id_verified !== false && data.verified !== false,
+      verified: obj.id_verified !== false && obj.verified !== false,
       eventId:
-        typeof data.event_id === 'string'
-          ? data.event_id
-          : typeof data.id === 'string'
-            ? data.id
+        typeof obj.event_id === 'string'
+          ? obj.event_id
+          : typeof obj.id === 'string'
+            ? obj.id
             : event.id,
     };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false, verified: false };
   }
 }
@@ -1614,9 +1743,18 @@ export async function publishNostrEvent(
 export async function fetchNostrEvents(
   roomId?: string,
 ): Promise<{ ok: boolean; events: PlatformNostrEventPayload[] }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false, events: [] };
+  }
   try {
     const suffix = roomId ? `?room_id=${encodeURIComponent(roomId)}` : '';
-    const data = await fetchJson<unknown>(`/api/v1/nostr/events${suffix}`, { method: 'GET' });
+    const { ok, status, data } = await fetchJsonRaw(`/api/v1/nostr/events${suffix}`, { method: 'GET' });
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: false, events: [] };
+    }
     const list = Array.isArray(data)
       ? data
       : Array.isArray((data as Record<string, unknown>)?.events)
@@ -1627,15 +1765,26 @@ export async function fetchNostrEvents(
       events: list as PlatformNostrEventPayload[],
     };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false, events: [] };
   }
 }
 
 export async function clearNostrEvents(): Promise<{ ok: boolean }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false };
+  }
   try {
-    await fetchJson<unknown>('/api/v1/nostr/events', { method: 'DELETE' });
+    const { ok, status } = await fetchJsonRaw('/api/v1/nostr/events', { method: 'DELETE' });
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: false };
+    }
     return { ok: true };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false };
   }
 }
@@ -1647,6 +1796,7 @@ export async function clearNostrEvents(): Promise<{ ok: boolean }> {
 export async function inviteCall(
   payload: CallInviteRequest,
 ): Promise<{ ok: boolean; call?: IncomingCallPayload }> {
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     const calleeId = payload.callee_id || payload.callee_user_id || 'me';
     const avatarUrl = payload.avatar_url || payload.caller_avatar || '';
@@ -1677,6 +1827,7 @@ export async function inviteCall(
 }
 
 export async function acceptCall(callId: string): Promise<{ ok: boolean; call?: IncomingCallPayload }> {
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     const data = await fetchJson<Record<string, unknown>>(
       `/api/v1/calls/${encodeURIComponent(callId)}/accept`,
@@ -1690,6 +1841,7 @@ export async function acceptCall(callId: string): Promise<{ ok: boolean; call?: 
 }
 
 export async function declineCall(callId: string): Promise<{ ok: boolean }> {
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     await fetchJson<unknown>(`/api/v1/calls/${encodeURIComponent(callId)}/decline`, {
       method: 'POST',
@@ -1702,6 +1854,7 @@ export async function declineCall(callId: string): Promise<{ ok: boolean }> {
 }
 
 export async function endCall(callId: string): Promise<{ ok: boolean }> {
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     await fetchJson<unknown>(`/api/v1/calls/${encodeURIComponent(callId)}/end`, {
       method: 'POST',
@@ -1722,6 +1875,7 @@ export async function sendCallSignal(
     payload: Record<string, unknown>;
   },
 ): Promise<{ ok: boolean; signal?: CallSignalPayload }> {
+  if (shouldSkipBackendCalls()) return { ok: false };
   try {
     const data = await fetchJson<Record<string, unknown>>(
       `/api/v1/calls/${encodeURIComponent(callId)}/signal`,
@@ -1743,6 +1897,7 @@ export async function fetchCallSignals(
   callId: string,
   afterSeq = 0,
 ): Promise<{ ok: boolean; signals: CallSignalPayload[] }> {
+  if (shouldSkipBackendCalls()) return { ok: false, signals: [] };
   try {
     const data = await fetchJson<Record<string, unknown>>(
       `/api/v1/calls/${encodeURIComponent(callId)}/signals?after_seq=${afterSeq}`,
@@ -1760,6 +1915,7 @@ export async function fetchCallSignals(
 export async function fetchPendingCalls(
   userId: string,
 ): Promise<{ ok: boolean; calls: IncomingCallPayload[] }> {
+  if (shouldSkipBackendCalls()) return { ok: false, calls: [] };
   try {
     const data = await fetchJson<unknown>(
       `/api/v1/calls/pending?user_id=${encodeURIComponent(userId)}`,
@@ -1785,7 +1941,7 @@ export function subscribeIncomingCalls(
   userId: string,
   handlers: CallStreamHandlers,
 ): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined' || shouldSkipBackendCalls()) {
     return () => {};
   }
 
@@ -1874,6 +2030,14 @@ export function subscribeIncomingCalls(
 
 export async function sendAuthCode(email: string): Promise<AuthSendCodeResult> {
   const cleanEmail = email.trim().toLowerCase();
+  if (shouldSkipBackendCalls()) {
+    return {
+      ok: false,
+      email: cleanEmail,
+      fromBackend: false,
+      error: 'Backend unreachable — start loka-platform on :8000',
+    };
+  }
   try {
     const { ok, status, data } = await fetchJsonRaw(
       '/api/v1/auth/send-code',
@@ -1918,6 +2082,15 @@ export async function verifyAuthCode(
 ): Promise<AuthVerifyResult> {
   const cleanEmail = email.trim().toLowerCase();
   const cleanCode = code.trim();
+  if (shouldSkipBackendCalls()) {
+    return {
+      ok: false,
+      accountId: '',
+      email: cleanEmail,
+      fromBackend: false,
+      error: 'Backend unreachable — start loka-platform on :8000',
+    };
+  }
   try {
     const { ok, status, data } = await fetchJsonRaw(
       '/api/v1/auth/verify',
@@ -1981,7 +2154,7 @@ export async function sendSmsAuthCode(
   const cleanEmail = email.trim().toLowerCase();
   const cleanPhone = phone.trim();
   const cleanCc = countryCode.trim() || '+1';
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return {
       ok: false,
       email: cleanEmail,
@@ -2067,7 +2240,7 @@ export async function verifySmsAuthCode(
   const cleanPhone = phone.trim();
   const cleanCode = code.trim();
   const cleanCc = countryCode.trim() || '+1';
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return {
       ok: false,
       accountId: '',
@@ -2182,6 +2355,15 @@ export async function updateAuthTwin(
   opts?: { sessionToken?: string; accountId?: string; email?: string; nostrPubkey?: string },
 ): Promise<AuthTwinUpdateResult> {
   const clean = twinName.trim();
+  if (shouldSkipBackendCalls()) {
+    return {
+      ok: false,
+      twinName: clean,
+      twinId: '',
+      fromBackend: false,
+      error: 'Backend unreachable — start loka-platform on :8000',
+    };
+  }
   const headers: Record<string, string> = {};
   if (opts?.sessionToken) {
     headers.Authorization = `Bearer ${opts.sessionToken}`;
@@ -2305,7 +2487,7 @@ function writeLocalPermissions(
 
 export async function fetchTwinPermissions(accountId?: string): Promise<TwinPermissionsResponse> {
   const acct = accountId || 'me';
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return readLocalPermissions(acct);
   }
   try {
@@ -2326,7 +2508,7 @@ export async function saveTwinPermissions(
 ): Promise<TwinPermissionsResponse> {
   // Always persist locally too so standalone refresh never loses settings
   const localSaved = writeLocalPermissions(accountId, scopes, actions);
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return localSaved;
   }
   try {
@@ -2482,7 +2664,7 @@ export async function fetchTrustPassport(
   error?: string;
 }> {
   const acct = accountId || 'me';
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return {
       ok: true,
       passport: computeStandaloneLedger(acct, readStandaloneCommitments()),
@@ -2522,7 +2704,7 @@ export async function createPassportCommitment(payload: {
   storageMode?: 'sqlite' | 'standalone_local';
   error?: string;
 }> {
-  if (lastBackendReachable !== false) {
+  if (!shouldSkipBackendCalls()) {
     try {
       const data = await fetchJson<Record<string, unknown>>('/api/v1/passport/commitments', {
         method: 'POST',
@@ -2593,7 +2775,7 @@ export async function verifyPassportCommitment(
   storageMode?: 'sqlite' | 'standalone_local';
   error?: string;
 }> {
-  if (lastBackendReachable !== false) {
+  if (!shouldSkipBackendCalls()) {
     try {
       const data = await fetchJson<Record<string, unknown>>(
         `/api/v1/passport/commitments/${encodeURIComponent(commitmentId)}/verify`,
@@ -2687,7 +2869,7 @@ function normalizeInviteChannel(raw: unknown): InviteChannelReach | null {
 
 export async function sendEmailInvites(req: EmailInviteRequest): Promise<EmailInviteResponse> {
   // Fast standalone path: build real Reach Intelligence + mailto + LLM-evolved outreach immediately
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return buildStandaloneOutreach(req);
   }
 
@@ -2796,6 +2978,9 @@ export async function acceptInvite(
   acceptToken?: string,
   calleeId = 'me',
 ): Promise<{ ok: boolean; call?: IncomingCallPayload; error?: string; fromBackend: boolean }> {
+  if (shouldSkipBackendCalls()) {
+    return { ok: false, fromBackend: false, error: 'Backend unreachable' };
+  }
   try {
     const body: Record<string, unknown> = { callee_id: calleeId };
     if (acceptToken) body.accept_token = acceptToken;
@@ -2920,7 +3105,7 @@ export async function saveTwinTraining(
     syncedBackend: false,
   };
 
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     appendStandaloneTraining(localEntry);
     return { ok: true, entry: localEntry, fromBackend: false };
   }
@@ -2978,7 +3163,7 @@ export async function fetchTwinTraining(
   _twinName?: string,
   accountId?: string,
 ): Promise<{ ok: boolean; entries: TwinTrainingEntry[]; fromBackend?: boolean }> {
-  if (lastBackendReachable === false) {
+  if (shouldSkipBackendCalls()) {
     return { ok: true, entries: readStandaloneTraining(), fromBackend: false };
   }
   try {
@@ -2998,5 +3183,39 @@ export async function fetchTwinTraining(
     return { ok: true, entries, fromBackend: true };
   } catch {
     return { ok: true, entries: readStandaloneTraining(), fromBackend: false };
+  }
+}
+
+export async function deleteTwinTraining(
+  entryId: string,
+): Promise<{ ok: boolean; fromBackend: boolean }> {
+  const cleanId = entryId.trim();
+  if (typeof window !== 'undefined' && cleanId) {
+    try {
+      const next = readStandaloneTraining().filter((e) => e.id !== cleanId);
+      window.localStorage.setItem(STANDALONE_TRAINING_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!cleanId || shouldSkipBackendCalls()) {
+    return { ok: true, fromBackend: false };
+  }
+  try {
+    const { ok, status } = await fetchJsonRaw(
+      `/api/v1/twin/training/${encodeURIComponent(cleanId)}`,
+      { method: 'DELETE' },
+      4500,
+    );
+    if (!ok) {
+      if (status === 404 || status === 405 || status === 502 || status === 504) {
+        setLastBackendReachable(false);
+      }
+      return { ok: true, fromBackend: false };
+    }
+    return { ok: true, fromBackend: true };
+  } catch {
+    setLastBackendReachable(false);
+    return { ok: true, fromBackend: false };
   }
 }

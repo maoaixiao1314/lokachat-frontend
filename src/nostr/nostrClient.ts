@@ -6,7 +6,11 @@
  */
 
 import { schnorr } from '@noble/curves/secp256k1.js';
-import { clearNostrEvents, publishNostrEvent } from '../api/platform';
+import {
+  clearNostrEvents,
+  publishNostrEvent,
+  shouldSkipBackendCalls,
+} from '../api/platform';
 
 export interface NostrRelayConfig {
   url: string;
@@ -721,14 +725,18 @@ class NostrClientEngine {
 
     // Sync to loka-platform SQLite backend AND attempt real WebSocket publish to configured Nostr relays
     const [backendRes, relayAckCount] = await Promise.all([
-      publishNostrEvent({
-        ...signedEvent,
-        npub,
-        room_id: input.roomId,
-        sender_name: input.senderName,
-        cipher: cipherName,
-        sig_mode: sigMode,
-      }),
+      shouldSkipBackendCalls()
+        ? Promise.resolve({ ok: false, verified: false })
+        : publishNostrEvent({
+            ...signedEvent,
+            meta: {
+              npub,
+              room_id: input.roomId,
+              sender_name: input.senderName,
+              cipher: cipherName,
+              sig_mode: sigMode,
+            },
+          }),
       this.publishToRelays(signedEvent),
     ]);
 
@@ -813,7 +821,7 @@ class NostrClientEngine {
   public async clearLocalVault(alsoClearBackend = true): Promise<void> {
     this.vault = [];
     this.persistVault();
-    if (alsoClearBackend) {
+    if (alsoClearBackend && !shouldSkipBackendCalls()) {
       await clearNostrEvents();
     }
     this.emit('vault-cleared', null);

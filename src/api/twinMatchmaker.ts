@@ -15,14 +15,17 @@
  */
 
 import { callDirectLlm, hasConfiguredDirectLlm } from './directLlm';
+import { smartClip } from './lokaStrategy';
 import {
-  getLastBackendReachable,
   getPlatformBase,
   readByokConfig,
   setLastBackendReachable,
+  shouldSkipBackendCalls,
   type ByokConfig,
   type PlatformPerson,
 } from './platform';
+
+export { smartClip };
 import {
   loadStandalonePeopleIndex,
   resolveStandalonePortraitUrl,
@@ -184,6 +187,11 @@ export interface RunTwinPreChatParams {
   rounds?: number;
   roomUrl?: string;
   strictLiveOnly?: boolean;
+  intentCardContext?: {
+    want?: string;
+    avoid?: string;
+    approach?: string;
+  };
 }
 
 const PRECHAT_ORDERBOOK_KEY = 'lokachat_prechat_orderbook_v1';
@@ -315,7 +323,7 @@ export async function savePreChatDecision(
   }
 
   let syncedBackend = false;
-  if (sessionId && getLastBackendReachable() !== false) {
+  if (sessionId && !shouldSkipBackendCalls()) {
     const res = await postBackendJson(
       `/api/v1/matchmaker/sessions/${encodeURIComponent(sessionId)}/decision`,
       {
@@ -343,11 +351,14 @@ export function createQuickReachConnection(params: {
 }): TwinPreChatResult {
   const { intentId, intent, myTwinName, ownerName, candidate, channel, roomUrl } = params;
   const first = candidate.name.split(/\s+/)[0] || candidate.name;
-  const subject = `${first} — quick intro on ${intent.slice(0, 42)}`;
-  const emailBody = `Hi ${first},\n\nSaw your work at ${candidate.org} (${(candidate.evidenceSnippet || candidate.bio || '').slice(0, 110)}). I'm working on "${intent}" and would value a concise 10-minute conversation.\n\nDirect encrypted room: ${roomUrl}\n\nBest,\n${ownerName}`;
-  const xDm = `Hey ${first} — saw your work at ${candidate.org}. Working on "${intent.slice(0, 48)}" and would love a quick 10-min chat: ${roomUrl}`;
-  const liDm = `Hi ${first}, impressed by your work at ${candidate.org}. Reaching out regarding "${intent.slice(0, 56)}" — happy to connect directly here: ${roomUrl}`;
-  const rdDm = `Hey ${first}, saw your posts around ${candidate.org}. Reaching out on "${intent.slice(0, 52)}" — direct room: ${roomUrl}`;
+  const shortIntent42 = smartClip(intent, 42);
+  const shortIntent52 = smartClip(intent, 52);
+  const cleanNote = smartClip(candidate.evidenceSnippet || candidate.bio || '', 110);
+  const subject = `${first} — quick intro on ${shortIntent42}`;
+  const emailBody = `Hi ${first},\n\nSaw your work at ${candidate.org}${cleanNote ? ` — ${cleanNote}` : ''}. I'm focused on ${smartClip(intent, 84)} and would value a concise 10-minute conversation.\n\nDirect private room: ${roomUrl}\n\nBest,\n${ownerName}`;
+  const xDm = `Hey ${first} — saw your work at ${candidate.org}. Working on ${shortIntent42} and would love a quick 10-min chat: ${roomUrl}`;
+  const liDm = `Hi ${first}, impressed by your work at ${candidate.org}. Reaching out regarding ${shortIntent52} — happy to connect directly here: ${roomUrl}`;
+  const rdDm = `Hey ${first}, saw your posts around ${candidate.org}. Reaching out on ${shortIntent52} — direct room: ${roomUrl}`;
 
   const rec: TwinPreChatResult = {
     ok: true,
@@ -370,7 +381,10 @@ export function createQuickReachConnection(params: {
     turns: [],
     mutualFitScore: candidate.matchPct,
     verdict: candidate.matchPct >= 86 ? 'strong_match' : 'worth_exploring',
-    synergySummary: candidate.evidenceSnippet || candidate.bio || `${candidate.role} at ${candidate.org}`,
+    synergySummary: smartClip(
+      candidate.evidenceSnippet || candidate.bio || `${candidate.role} at ${candidate.org}`,
+      140,
+    ),
     objectionsResolved: ['Direct Quick Reach approved by you'],
     recommendedChannel: channel,
     warmIntroEmailSubject: subject,
@@ -601,7 +615,7 @@ async function postBackendJson(
   body: Record<string, unknown>,
   opts: { timeoutMs?: number; byok?: ByokConfig; searchKeys?: HuntSearchApiKeys } = {},
 ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> | null }> {
-  if (getLastBackendReachable() === false) {
+  if (shouldSkipBackendCalls()) {
     return { ok: false, status: 0, data: null };
   }
   const controller = new AbortController();
@@ -613,16 +627,36 @@ async function postBackendJson(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    const parsed = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if ((res.status === 502 || res.status === 504) && !parsed) {
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (
+      contentType.includes('text/html') ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 504
+    ) {
       setLastBackendReachable(false);
       return { ok: false, status: res.status, data: null };
     }
-    if (res.status === 404 && !parsed) {
+    const rawText = await res.text();
+    const trimmed = rawText.trim().toLowerCase();
+    if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+      setLastBackendReachable(false);
       return { ok: false, status: res.status, data: null };
+    }
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+    } catch {
+      setLastBackendReachable(false);
+      return { ok: false, status: res.status, data: null };
+    }
+    if (res.ok) {
+      setLastBackendReachable(true);
     }
     return { ok: res.ok, status: res.status, data: parsed };
   } catch {
+    setLastBackendReachable(false);
     return { ok: false, status: 0, data: null };
   } finally {
     window.clearTimeout(timer);
@@ -1557,7 +1591,7 @@ export function computeScoreDimensions(
   };
 }
 
-function cleanProfileExcerpt(candidate: PlatformPerson, maxLen = 118): string {
+function cleanProfileExcerpt(candidate: PlatformPerson, maxLen = 112): string {
   const raw = (
     candidate.bio ||
     candidate.companyDescription ||
@@ -1570,9 +1604,7 @@ function cleanProfileExcerpt(candidate: PlatformPerson, maxLen = 118): string {
   if (!raw) {
     return `${candidate.role || 'Founder'} leading ${candidate.org || 'an independent venture'}`;
   }
-  if (raw.length <= maxLen) return raw;
-  const cut = raw.slice(0, maxLen).replace(/\s+\S*$/, '');
-  return `${cut}…`;
+  return smartClip(raw, maxLen);
 }
 
 function formatChannelHumanLabel(channel: 'email' | 'x' | 'linkedin' | 'reddit'): string {
@@ -1615,17 +1647,24 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
     myTwin,
     candidate,
     roomUrl = typeof window !== 'undefined' ? window.location.href : 'https://lokachat.ai',
+    intentCardContext,
   } = params;
 
-  const cleanIntent = (intent || dealGoal || 'high-conviction founder intro').trim();
+  const cleanIntent = (intentCardContext?.want || intent || dealGoal || 'high-conviction founder intro').trim();
   const intentId =
     params.intentId || cleanIntent.slice(0, 48).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const sessionId = `prechat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const ownerName = myTwin.ownerName || 'Founder';
+  const ownerName = (myTwin.ownerName || 'Founder').trim();
   const candidateFirst = candidate.name.split(/\s+/)[0] || candidate.name;
   const orgName = (candidate.org || 'their venture').trim();
   const roleLabel = (candidate.role || 'Founder').trim();
-  const bioExcerpt = cleanProfileExcerpt(candidate, 114);
+  const bioExcerpt = cleanProfileExcerpt(candidate, 108);
+  const wantFocus = smartClip(cleanIntent, 84);
+  const avoidFocus = smartClip(
+    (intentCardContext?.avoid || '').replace(/^(?:avoid\s*:\s*)+/i, '').trim(),
+    72,
+  );
+  const approachFocus = smartClip((intentCardContext?.approach || '').trim(), 72);
   const lowerIntent = cleanIntent.toLowerCase();
 
   const dimensions = computeScoreDimensions(candidate, cleanIntent);
@@ -1656,30 +1695,28 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
     candidate.domain ? candidate.domain : '',
   ].filter(Boolean);
 
-  const signalProof =
-    reachableChannelsList.length > 0
-      ? reachableChannelsList.slice(0, 2).join(' & ')
-      : candidate.sourcePlatform === 'github'
-        ? 'GitHub open-source signals'
-        : 'verified founder graph signals';
-
-  // Intent-specific probing angle so Round 2 & Round 3 reflect the user's real deal type
-  let proxyProbe = `Before I put this on ${candidateFirst}'s calendar, what are the concrete terms, timeline, and mutual upside — and can we validate scope in a focused 10-minute intro?`;
-  let twinAnswer = `${ownerName} is moving quickly with clear founder-to-founder terms and a 10-minute first-call agenda. Under LokaChat's double opt-in protocol, zero cold messages go out — neither side is notified until both approve.`;
+  // Intent-specific Round 2 & Round 3 exchanges (concise 1–2 sentences, natural private-agent voice)
+  let proxyProbe = `Before I bring this to ${candidateFirst}, what's the concrete mutual upside — and can the first conversation stay tight at 15 minutes?`;
+  let twinAnswer = `${ownerName} keeps first calls focused at 15 minutes with real context shared beforehand${avoidFocus ? `, intentionally steering clear of ${avoidFocus}` : ''}.`;
 
   if (/(cash-?flow|revenue|mrr|arr|saas|non-dilutive|yield)/.test(lowerIntent)) {
-    proxyProbe = `Before looping ${candidateFirst} in, is this genuinely non-dilutive with clean recurring-revenue terms and zero broker markups, or an equity pitch in disguise?`;
-    twinAnswer = `Strictly direct founder-to-founder — transparent non-dilutive structure, zero middlemen, and a 10-minute unit-economics review. Plus double opt-in protection means ${candidateFirst} isn't pinged until both sides say yes.`;
+    proxyProbe = `Before I surface this to ${candidateFirst}, is this a clean founder-to-founder recurring-revenue structure, or an equity pitch in disguise?`;
+    twinAnswer = `Direct founder-to-founder with transparent non-dilutive terms and a 15-minute unit-economics review${avoidFocus ? ` — no ${avoidFocus}` : ''}.`;
   } else if (/(seed|fundrais|investor|check|angel|vc|round|pre-seed|capital|lead)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} filters tightly on founder velocity and check-size alignment. What stage, traction signal, and target allocation should I summarize before recommending a partner chat?`;
-    twinAnswer = `${ownerName} is sharing concise traction metrics and exact round structure up front so the first 10-minute call is pure thesis alignment — zero cold deck spam, double opt-in only.`;
+    proxyProbe = `${candidateFirst} only takes meetings where stage and thesis line up cleanly. What traction signal and round focus should I pass along?`;
+    twinAnswer = `${ownerName} is sharing concrete traction numbers and round focus up front so the first 15 minutes are pure thesis fit${avoidFocus ? `, explicitly avoiding ${avoidFocus}` : ''}.`;
   } else if (/(cto|co-?founder|engineer|principal|talent|ml|webrtc|voice|robotics|hiring)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} only looks at high-ownership technical scopes with real architectural autonomy. What is the core systems problem, founding equity, and shipping pace?`;
-    twinAnswer = `Direct hands-on technical ownership from day one, clear founding equity alignment, and a sharp 10-minute architecture walkthrough — kept 100% private until both sides opt in.`;
+    proxyProbe = `${candidateFirst} only engages on high-ownership technical scopes with real autonomy. What's the core systems problem and founding mandate?`;
+    twinAnswer = `Hands-on architectural ownership from day one, clear founding equity, and a sharp technical walkthrough${avoidFocus ? ` — steering well clear of ${avoidFocus}` : ''}.`;
   } else if (/(enterprise|ciso|buyer|pilot|hospital|security|agent|auth|contract)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} avoids long vendor pitches unless security compliance and 30-day pilot ROI are concrete. What measurable problem gets solved in week one?`;
-    twinAnswer = `A scoped 30-day pilot with verifiable week-one metrics and direct founder engineering support — zero cold sales sequence, unlocked strictly via double opt-in.`;
+    proxyProbe = `${candidateFirst} skips generic vendor demos unless security and near-term ROI are concrete. What measurable problem gets solved in the first 30 days?`;
+    twinAnswer = `A bounded 30-day pilot with verifiable week-one metrics and direct engineering support${avoidFocus ? `, without ${avoidFocus}` : ''}.`;
   }
+
+  const approachClause = approachFocus
+    ? ` We're planning to open with ${approachFocus}.`
+    : '';
+  const cleanBioSentence = /[.!?…]$/.test(bioExcerpt) ? bioExcerpt : `${bioExcerpt}.`;
 
   const turns: TwinPreChatTurn[] = [
     {
@@ -1687,44 +1724,52 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
       speaker: 'my_twin',
       speakerName: myTwin.name,
       role: 'Your 1:1 Twin',
-      message: `Hi ${candidateFirst}'s Twin — I'm ${myTwin.name}, representing ${ownerName}. We're actively looking for "${cleanIntent}", and ${candidate.name} (${roleLabel} at ${orgName}) stood out across ${signalProof}. Worth a quick 4-round alignment check?`,
+      message: `Hi — I'm ${myTwin.name}, reaching out for ${ownerName} around ${wantFocus}. ${candidate.name}'s work as ${roleLabel} at ${orgName} stood out right away.${approachClause} Worth checking if our priorities overlap?`,
     },
     {
       round: 2,
       speaker: 'target_twin',
       speakerName: `${candidateFirst}'s Proxy Twin`,
       role: `Proxy Twin · ${orgName}`,
-      message: `Grounded in ${candidateFirst}'s profile at ${orgName} ("${bioExcerpt}"), there is real domain overlap here. ${proxyProbe}`,
+      message: `There's real overlap with ${candidateFirst}'s focus at ${orgName} — ${cleanBioSentence} ${proxyProbe}`,
     },
     {
       round: 3,
       speaker: 'my_twin',
       speakerName: myTwin.name,
       role: 'Your 1:1 Twin',
-      message: twinAnswer,
+      message: `${twinAnswer} Neither side gets pinged until both ${ownerName} and ${candidateFirst} opt in.`,
     },
     {
       round: 4,
       speaker: 'target_twin',
       speakerName: `${candidateFirst}'s Proxy Twin`,
       role: `Proxy Twin · ${orgName}`,
-      message: `Clear alignment — ${dimensions.domainFit}/100 domain fit and zero cold-spam friction. Fastest warm route to ${candidateFirst} is ${channelLabel}${reachableChannelsList.length > 0 ? ` (${reachableChannelsList.join(' · ')})` : ''}. I'm placing this on ${ownerName}'s approval desk for double opt-in.`,
+      message: `That checks ${candidateFirst}'s key boxes (${dimensions.domainFit}/100 domain alignment). I'll put a short brief in front of ${candidateFirst} on my side${reachableChannelsList.length > 0 ? ` — ${channelLabel} is the cleanest path once both sides say yes` : ''}; if ${ownerName} gives the green light too, let's open the intro.`,
     },
   ];
 
-  const synergySummary = `${candidate.name} (${roleLabel} at ${orgName}) aligns strongly with "${cleanIntent.slice(0, 68)}" — backed by real profile focus ("${bioExcerpt.slice(0, 86)}") and direct ${channelLabel} reachability.`;
+  // Editorial 1-sentence Key Takeaway — zero parenthesized raw bio paste!
+  const cleanApproachEnd = approachFocus.replace(/[.…]+$/, '');
+  const synergySummary = cleanApproachEnd
+    ? `${candidate.name} (${roleLabel}, ${orgName}) maps cleanly to ${wantFocus}, with ${channelLabel} ready for a focused opening led by ${cleanApproachEnd}.`
+    : `${candidate.name} brings hands-on ${roleLabel} depth at ${orgName} that lines up with ${wantFocus}, backed by a direct ${channelLabel} path.`;
 
   const objectionsResolved = [
-    `Verified ${roleLabel} authority & domain overlap at ${orgName}`,
-    `Zero cold spam — private double opt-in with 10-min intro agenda`,
-    `Fastest direct warm path confirmed via ${channelLabel}`,
+    `Confirmed ${roleLabel} ownership & domain overlap at ${orgName}`,
+    avoidFocus
+      ? `Filtered against avoid criteria (${smartClip(avoidFocus, 48)})`
+      : `Scoped to a concise 15-minute first conversation`,
+    `Cleanest warm route identified via ${channelLabel}`,
   ];
 
-  const warmIntroEmailSubject = `${candidateFirst} — ${myTwin.name} pre-matched us on ${cleanIntent.slice(0, 34)}`;
-  const warmIntroEmail = `Hi ${candidateFirst},\n\nMy personal Twin (${myTwin.name}) pre-screened our alignment against your work as ${roleLabel} at ${orgName} regarding "${cleanIntent}". Given your background (${bioExcerpt}), there looks to be concrete mutual upside.\n\nIf you're open to a focused 10-minute founder-to-founder conversation, here is our direct private room: ${roomUrl}\n\nBest,\n${ownerName}`;
-  const warmIntroXDm = `Hey ${candidateFirst} — saw your work at ${orgName}. My Twin (${myTwin.name}) flagged a ${mutualFitScore}/100 overlap on "${cleanIntent.slice(0, 44)}". Open to a quick 10-min chat? ${roomUrl}`;
-  const warmIntroLinkedinDm = `Hi ${candidateFirst}, impressed by your work as ${roleLabel} at ${orgName}. My Twin (${myTwin.name}) pre-aligned strong fit around "${cleanIntent.slice(0, 48)}" — would love to connect directly here: ${roomUrl}`;
-  const warmIntroRedditDm = `Hey ${candidateFirst}, saw your work around ${orgName}. Looks like a strong match on "${cleanIntent.slice(0, 48)}" — happy to jump into a quick 10-min room: ${roomUrl}`;
+  const subjectIntent = smartClip(cleanIntent, 38);
+  const dmIntent = smartClip(cleanIntent, 48);
+  const warmIntroEmailSubject = `${candidateFirst} — quick intro on ${subjectIntent}`;
+  const warmIntroEmail = `Hi ${candidateFirst},\n\nMy personal Twin (${myTwin.name}) flagged strong overlap between your work as ${roleLabel} at ${orgName} and what I'm focused on right now: ${wantFocus}.\n\nIf you're open to a focused 15-minute conversation, here's a direct private room: ${roomUrl}\n\nBest,\n${ownerName}`;
+  const warmIntroXDm = `Hey ${candidateFirst} — saw your work at ${orgName}. Looks like a real overlap on ${dmIntent}. Open to a quick 15-min chat? ${roomUrl}`;
+  const warmIntroLinkedinDm = `Hi ${candidateFirst}, impressed by your work as ${roleLabel} at ${orgName}. Reaching out around ${dmIntent} — happy to connect directly here: ${roomUrl}`;
+  const warmIntroRedditDm = `Hey ${candidateFirst}, saw your work around ${orgName}. Strong overlap on ${dmIntent} — happy to jump into a quick room here: ${roomUrl}`;
 
   const result: TwinPreChatResult = {
     ok: true,
@@ -1753,7 +1798,7 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
     synergySummary,
     objectionsResolved,
     recommendedChannel,
-    warmIntroEmailSubject: warmIntroEmailSubject.slice(0, 72),
+    warmIntroEmailSubject: smartClip(warmIntroEmailSubject, 72),
     warmIntroEmail,
     warmIntroXDm,
     warmIntroLinkedinDm,
@@ -2013,8 +2058,10 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
       ? r === 1
         ? [
             `You are ${myTwin.name}, the 1:1 Personal AI Twin representing ${ownerName}.`,
-            `Deal / Match Intent: "${intent}"`,
+            `Deal / Match Intent: "${params.intentCardContext?.want || intent}"`,
             dealGoal ? `Specific Outcome Goal: "${dealGoal}"` : '',
+            params.intentCardContext?.avoid ? `Must Avoid: ${params.intentCardContext.avoid}` : '',
+            params.intentCardContext?.approach ? `Preferred Opening Approach: ${params.intentCardContext.approach}` : '',
             myTwin.thesis ? `Owner Thesis: ${myTwin.thesis}` : '',
             `You are initiating a private Agent-to-Agent pre-qualification handshake with ${candidate.name}'s Proxy Twin.`,
             `Target Real Profile:\n${candidateContext}`,
@@ -2137,11 +2184,11 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
             ? 'reddit'
             : 'email';
 
-  const fallbackSubject = `${candidateFirst} — ${myTwin.name} pre-matched us on ${intent.slice(0, 32)}`;
-  const fallbackEmail = `Hi ${candidateFirst},\n\nMy 1:1 Twin (${myTwin.name}) just ran a quick diligence pre-match against your work at ${candidate.org} around "${intent}". The overlap looks high-conviction, and we already mapped out the core questions to save you time.\n\nIf you're open to a focused 10-minute live discussion, here is our direct encrypted room: ${roomUrl}\n\nBest,\n${ownerName}`;
-  const fallbackXDm = `Hey ${candidateFirst} — saw your work at ${candidate.org}. My Twin (${myTwin.name}) flagged a high-fit overlap on "${intent.slice(0, 42)}". Open to a 10-min live room? ${roomUrl}`;
-  const fallbackLiDm = `Hi ${candidateFirst}, impressed by what you're building at ${candidate.org}. My Twin (${myTwin.name}) pre-qualified strong alignment on "${intent.slice(0, 50)}" — would value connecting directly here: ${roomUrl}`;
-  const fallbackRedditDm = `Hey ${candidateFirst}, saw your posts around ${candidate.org}. Looks like strong alignment on "${intent.slice(0, 48)}" — happy to jump into a quick room here: ${roomUrl}`;
+  const fallbackSubject = `${candidateFirst} — quick intro on ${smartClip(intent, 36)}`;
+  const fallbackEmail = `Hi ${candidateFirst},\n\nMy 1:1 Twin (${myTwin.name}) just ran a quick diligence pre-match against your work at ${candidate.org} around ${smartClip(intent, 84)}. The overlap looks high-conviction, and we already mapped out the core questions to save you time.\n\nIf you're open to a focused 10-minute live discussion, here is our direct encrypted room: ${roomUrl}\n\nBest,\n${ownerName}`;
+  const fallbackXDm = `Hey ${candidateFirst} — saw your work at ${candidate.org}. My Twin (${myTwin.name}) flagged a high-fit overlap on ${smartClip(intent, 44)}. Open to a 10-min live room? ${roomUrl}`;
+  const fallbackLiDm = `Hi ${candidateFirst}, impressed by what you're building at ${candidate.org}. My Twin (${myTwin.name}) pre-qualified strong alignment on ${smartClip(intent, 50)} — would value connecting directly here: ${roomUrl}`;
+  const fallbackRedditDm = `Hey ${candidateFirst}, saw your posts around ${candidate.org}. Looks like strong alignment on ${smartClip(intent, 48)} — happy to jump into a quick room here: ${roomUrl}`;
 
   const result: TwinPreChatResult = {
     ok: true,
@@ -2171,13 +2218,13 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
     verdict,
     synergySummary:
       (parsed?.synergySummary || '').trim() ||
-      `Strong domain overlap between "${intent.slice(0, 48)}" and ${candidate.name}'s work at ${candidate.org}.`,
+      `Strong domain overlap between ${smartClip(intent, 54)} and ${candidate.name}'s work at ${candidate.org}.`,
     objectionsResolved:
       Array.isArray(parsed?.objectionsResolved) && parsed.objectionsResolved.length > 0
         ? parsed.objectionsResolved.map(String).slice(0, 4)
         : ['Verified domain & execution alignment', 'Confirmed concise 10-minute live intro scope'],
     recommendedChannel: recChan,
-    warmIntroEmailSubject: (parsed?.warmIntroEmailSubject || fallbackSubject).trim().slice(0, 72),
+    warmIntroEmailSubject: smartClip((parsed?.warmIntroEmailSubject || fallbackSubject).trim(), 72),
     warmIntroEmail: (parsed?.warmIntroEmail || fallbackEmail).trim(),
     warmIntroXDm: (parsed?.warmIntroXDm || fallbackXDm).trim(),
     warmIntroLinkedinDm: (parsed?.warmIntroLinkedinDm || fallbackLiDm).trim(),
@@ -2203,6 +2250,11 @@ export async function runTwinBatchSwarm(params: {
   candidates: PlatformPerson[];
   roomUrl?: string;
   strictLiveOnly?: boolean;
+  intentCardContext?: {
+    want?: string;
+    avoid?: string;
+    approach?: string;
+  };
   onProgress?: (candidateKey: string, result: TwinPreChatResult, completedCount: number, total: number) => void;
 }): Promise<{ ok: boolean; requiresApiKey?: boolean; error?: string; results: TwinPreChatResult[] }> {
   const batch = params.candidates.slice(0, 4);
@@ -2425,6 +2477,7 @@ export async function runTwinBatchSwarm(params: {
           candidate,
           rounds: 4,
           roomUrl: params.roomUrl,
+          intentCardContext: params.intentCardContext,
         });
         doneCount += 1;
         params.onProgress?.(candidate.key, res, doneCount, batch.length);
@@ -2439,6 +2492,7 @@ export async function runTwinBatchSwarm(params: {
         rounds: 4,
         roomUrl: params.roomUrl,
         strictLiveOnly: params.strictLiveOnly,
+        intentCardContext: params.intentCardContext,
       });
       doneCount += 1;
       params.onProgress?.(candidate.key, res, doneCount, batch.length);

@@ -12,9 +12,9 @@
  */
 
 import {
-  getLastBackendReachable,
   getPlatformBase,
   setLastBackendReachable,
+  shouldSkipBackendCalls,
   type PlatformPerson,
 } from './platform';
 
@@ -40,9 +40,18 @@ export const PERMANENT_RED_LINES = [
 ] as const;
 
 const RED_LINE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'valuation or pricing', regex: /\b(valuation|price|pricing|quote|post[- ]?money|pre[- ]?money|cap|discount|arr multiple)\b/i },
-  { label: 'terms or equity', regex: /\b(term sheet|terms|equity|cap table|safe|convertible|pro[- ]?rata|board seat|liquidation|allocation|check size guarantee)\b/i },
-  { label: 'binding promise or offer', regex: /\b(guarantee|promise|offer|commit|commitment|binding|sign|contract|agreement|legal|nda|exclusiv|wire|payment|pay|escrow)\b/i },
+  {
+    label: 'valuation or pricing',
+    regex: /\b(valuation|price|pricing|quote|post[- ]?money|pre[- ]?money|cap|discount|arr multiple)\b|(?:估值|定价|报价|价格|折扣)/i,
+  },
+  {
+    label: 'terms or equity',
+    regex: /\b(term sheet|terms|equity|cap table|safe|convertible|pro[- ]?rata|board seat|liquidation|allocation|check size guarantee)\b|(?:条款|股权|融资条款|期权|份额|董事会席位)/i,
+  },
+  {
+    label: 'binding promises or commitments',
+    regex: /\b(guarantee|promise|offer|commit|commitment|binding|sign|contract|agreement|legal|nda|exclusiv|wire|payment|pay|escrow)\b|(?:承诺|保证|签约|合同|协议|保密协议|打款|付款|排他)/i,
+  },
 ];
 
 // ============================================================================
@@ -127,6 +136,7 @@ export interface FitPathTimingScore {
     evidence: string;
   };
   product: number; // 0-27 strictly fit * path * timing
+  tieBreaker?: number; // 0-100 dynamic relevance & approach tie-breaker
   gates: {
     hardConstraintsPassed: boolean;
     independentSourcesCount: number;
@@ -267,11 +277,127 @@ export interface ReceptionLink {
 }
 
 // ============================================================================
+// Smart Prose Clipping (Sentence-aware, Word-safe, Balanced Parens & Quotes)
+// ============================================================================
+
+export function smartClip(raw: string, maxLen: number): string {
+  const clean = (raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean || maxLen <= 0) return '';
+  if (clean.length <= maxLen) return clean;
+
+  const isBalanced = (s: string): boolean => {
+    const pairs: Record<string, string> = { '(': ')', '（': '）', '[': ']', '“': '”' };
+    const closers = new Set(Object.values(pairs));
+    const stack: string[] = [];
+    let dq = 0;
+    for (const ch of s) {
+      if (ch === '"') {
+        dq += 1;
+      } else if (pairs[ch]) {
+        stack.push(pairs[ch]);
+      } else if (closers.has(ch)) {
+        if (stack.length > 0 && stack[stack.length - 1] === ch) {
+          stack.pop();
+        }
+      }
+    }
+    return stack.length === 0 && dq % 2 === 0;
+  };
+
+  // 1. Prefer a complete sentence ending cleanly within [45%, 100%] of maxLen
+  const minSentenceLen = Math.max(16, Math.floor(maxLen * 0.45));
+  const sentenceRegex = /[.!?。！？](?=\s|$)/g;
+  let bestSentenceEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = sentenceRegex.exec(clean)) !== null) {
+    const endIdx = match.index + 1;
+    if (endIdx > maxLen) break;
+    if (endIdx >= minSentenceLen && isBalanced(clean.slice(0, endIdx))) {
+      bestSentenceEnd = endIdx;
+    }
+  }
+  if (bestSentenceEnd > 0) {
+    return clean.slice(0, bestSentenceEnd).trim();
+  }
+
+  // 2. Cut within budget and back off to word boundary (never split mid-word)
+  const budget = Math.max(12, maxLen - 1);
+  let cut = clean.slice(0, budget);
+  const nextChar = clean[budget] || '';
+  if (nextChar && !/\s/.test(nextChar)) {
+    const lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace >= Math.floor(budget * 0.4)) {
+      cut = cut.slice(0, lastSpace);
+    }
+  }
+
+  // 3. Remove any incomplete trailing hyphenated word (e.g. "for a high-")
+  cut = cut.replace(/[\s,;:–—/&-]*\b[A-Za-z0-9]+-$/, '').trim();
+
+  // 4. Balance unclosed parentheses, brackets, and quotes
+  const findEarliestUnclosedIndex = (s: string): number => {
+    const pairs: Record<string, string> = { '(': ')', '（': '）', '[': ']', '“': '”' };
+    const closers = new Set(Object.values(pairs));
+    const stack: Array<{ expected: string; idx: number }> = [];
+    let lastDqIdx = -1;
+    let dqCount = 0;
+
+    for (let i = 0; i < s.length; i += 1) {
+      const ch = s[i];
+      if (ch === '"') {
+        dqCount += 1;
+        lastDqIdx = i;
+      } else if (pairs[ch]) {
+        stack.push({ expected: pairs[ch], idx: i });
+      } else if (closers.has(ch)) {
+        if (stack.length > 0 && stack[stack.length - 1].expected === ch) {
+          stack.pop();
+        }
+      }
+    }
+
+    let earliest = stack.length > 0 ? stack[0].idx : -1;
+    if (dqCount % 2 === 1 && lastDqIdx >= 0) {
+      earliest = earliest === -1 ? lastDqIdx : Math.min(earliest, lastDqIdx);
+    }
+    return earliest;
+  };
+
+  let unclosedAt = findEarliestUnclosedIndex(cut);
+  let guard = 0;
+  const minPrefixBeforeParen = Math.min(10, Math.max(6, Math.floor(maxLen * 0.22)));
+  while (unclosedAt !== -1 && guard < 6) {
+    guard += 1;
+    const before = cut.slice(0, unclosedAt).trim();
+    if (before.length >= minPrefixBeforeParen) {
+      cut = before;
+    } else {
+      cut = `${cut.slice(0, unclosedAt)}${cut.slice(unclosedAt + 1)}`.trim();
+    }
+    unclosedAt = findEarliestUnclosedIndex(cut);
+  }
+
+  // 5. Strip trailing punctuation, hyphens, and dangling short prepositions/articles
+  cut = cut.replace(/[\s,;:–—/\\|&·(\[“"'…-]+$/g, '').trim();
+  const trailingFiller =
+    /\s+(?:a|an|the|for|of|to|in|on|at|with|and|or|by|as|from|that|which|who|whose)$/i;
+  let fillerGuard = 0;
+  while (trailingFiller.test(cut) && cut.length > 20 && fillerGuard < 3) {
+    fillerGuard += 1;
+    cut = cut.replace(trailingFiller, '').replace(/[\s,;:–—/\\|&·(\[“"'…-]+$/g, '').trim();
+  }
+
+  if (!cut) return `${clean.slice(0, budget).trim()}…`;
+  if (/[.!?。！？…]$/.test(cut)) return cut;
+  return `${cut}…`;
+}
+
+// ============================================================================
 // Backend Helper (Graceful timeout + automatic standalone fallback)
 // ============================================================================
 
 async function postBackendJson<T>(path: string, body: unknown): Promise<T | null> {
-  if (getLastBackendReachable() === false) return null;
+  if (shouldSkipBackendCalls()) return null;
   const base = getPlatformBase();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 3200);
@@ -282,10 +408,34 @@ async function postBackendJson<T>(path: string, body: unknown): Promise<T | null
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (
+      contentType.includes('text/html') ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 504
+    ) {
+      setLastBackendReachable(false);
+      return null;
+    }
     if (!res.ok) return null;
-    setLastBackendReachable(true);
-    return (await res.json()) as T;
+    const text = await res.text();
+    const trimmed = text.trim().toLowerCase();
+    if (!trimmed || trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+      setLastBackendReachable(false);
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(text) as T;
+      setLastBackendReachable(true);
+      return parsed;
+    } catch {
+      setLastBackendReachable(false);
+      return null;
+    }
   } catch {
+    setLastBackendReachable(false);
     return null;
   } finally {
     window.clearTimeout(timer);
@@ -293,7 +443,7 @@ async function postBackendJson<T>(path: string, body: unknown): Promise<T | null
 }
 
 async function getBackendJson<T>(path: string): Promise<T | null> {
-  if (getLastBackendReachable() === false) return null;
+  if (shouldSkipBackendCalls()) return null;
   const base = getPlatformBase();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 3200);
@@ -302,10 +452,34 @@ async function getBackendJson<T>(path: string): Promise<T | null> {
       method: 'GET',
       signal: controller.signal,
     });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (
+      contentType.includes('text/html') ||
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 502 ||
+      res.status === 504
+    ) {
+      setLastBackendReachable(false);
+      return null;
+    }
     if (!res.ok) return null;
-    setLastBackendReachable(true);
-    return (await res.json()) as T;
+    const text = await res.text();
+    const trimmed = text.trim().toLowerCase();
+    if (!trimmed || trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+      setLastBackendReachable(false);
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(text) as T;
+      setLastBackendReachable(true);
+      return parsed;
+    } catch {
+      setLastBackendReachable(false);
+      return null;
+    }
   } catch {
+    setLastBackendReachable(false);
     return null;
   } finally {
     window.clearTimeout(timer);
@@ -494,6 +668,78 @@ const AXIOM_LIBRARY: Array<
   },
 ];
 
+const CATEGORY_LABELS: Record<InterventionCategory, string> = {
+  change_person: 'Change Person',
+  change_order: 'Change Order',
+  change_terms: 'Change Terms',
+  change_story: 'Change Story',
+  change_goal: 'Change Goal',
+  change_timing: 'Change Timing',
+  give_first: 'Give First',
+};
+
+function mapBackendTargetField(raw: unknown): InterventionPoint['targetField'] {
+  const f = String(raw || '').trim();
+  if (
+    f === 'want' ||
+    f === 'forWhom' ||
+    f === 'successLooksLike' ||
+    f === 'avoid' ||
+    f === 'leversToMove' ||
+    f === 'timeline'
+  ) {
+    return f;
+  }
+  if (f === 'target_persona') return 'forWhom';
+  if (f === 'intent_title' || f === 'intent' || f === 'goal') return 'want';
+  if (f === 'terms') return 'successLooksLike';
+  if (f === 'timeline') return 'timeline';
+  if (f === 'constraints' || f === 'avoid') return 'avoid';
+  return 'leversToMove';
+}
+
+function normalizeInterventionPoint(
+  raw: unknown,
+  fallbackFar: boolean,
+  reviewCount: number,
+): InterventionPoint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const whereToMove = String(rec.whereToMove ?? rec.where_to_move ?? '').trim();
+  if (!whereToMove) return null;
+
+  const rawCat = String(rec.category || 'give_first') as InterventionCategory;
+  const category: InterventionCategory = rawCat in CATEGORY_LABELS ? rawCat : 'give_first';
+  const categoryLabel =
+    String(rec.categoryLabel ?? rec.category_label ?? '').trim() || CATEGORY_LABELS[category];
+
+  const rawPatch = rec.suggestedPatch ?? rec.suggested_patch;
+  let suggestedPatch = '';
+  if (typeof rawPatch === 'string') {
+    suggestedPatch = rawPatch.trim();
+  } else if (rawPatch && typeof rawPatch === 'object') {
+    const patchObj = rawPatch as Record<string, unknown>;
+    suggestedPatch = String(patchObj.value ?? patchObj.patch ?? '').trim();
+  }
+  if (!suggestedPatch) {
+    suggestedPatch = smartClip(whereToMove, 88);
+  }
+
+  return {
+    id: String(rec.id || `${category}_${reviewCount + 1}`),
+    category,
+    categoryLabel,
+    whereToMove,
+    whatChanges: String(rec.whatChanges ?? rec.what_changes ?? '').trim(),
+    cost: String(rec.cost ?? '').trim(),
+    wrongIf: String(rec.wrongIf ?? rec.wrong_if ?? '').trim(),
+    targetField: mapBackendTargetField(rec.targetField ?? rec.target_field),
+    suggestedPatch,
+    evidenceBasis: String(rec.evidenceBasis ?? rec.evidence_basis ?? '').trim(),
+    isFarDirection: Boolean(rec.isFarDirection ?? rec.is_far_direction ?? fallbackFar),
+  };
+}
+
 export async function fetchInterventions(
   card: IntentCard,
   rejectedCategories: InterventionCategory[],
@@ -501,22 +747,47 @@ export async function fetchInterventions(
   reviewCount: number,
 ): Promise<InterventionPoint> {
   const isFifthFarDirection = (reviewCount + 1) % 5 === 0;
+  const constraints = card.avoid
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-  const remote = await postBackendJson<{ ok?: boolean; intervention?: InterventionPoint }>(
-    '/api/v1/intent/interventions',
-    {
-      card,
-      rejected_categories: rejectedCategories,
-      seen_ids: seenIds,
-      review_count: reviewCount,
-      force_far_direction: isFifthFarDirection,
-    },
-  );
-  if (remote?.ok && remote.intervention && remote.intervention.whereToMove) {
-    return {
-      ...remote.intervention,
-      isFarDirection: Boolean(remote.intervention.isFarDirection || isFifthFarDirection),
-    };
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    intervention?: Record<string, unknown>;
+    next_intervention?: Record<string, unknown>;
+    interventions?: Record<string, unknown>[];
+  }>('/api/v1/intent/interventions', {
+    intent_id: card.id,
+    intent_title: card.want,
+    target_persona: card.forWhom,
+    what_i_offer: card.leversToMove.join('; ') || card.successLooksLike,
+    terms: card.budgetTier || card.successLooksLike,
+    timeline: card.timeline,
+    constraints,
+    rejected_categories: rejectedCategories,
+    seen_ids: seenIds,
+    limit: 7,
+  });
+
+  if (remote?.ok) {
+    const list = Array.isArray(remote.interventions) ? remote.interventions : [];
+    let chosenRaw: unknown = null;
+    if (isFifthFarDirection && list.length > 0) {
+      chosenRaw =
+        list.find((it) => Boolean(it.is_far_direction ?? it.isFarDirection)) ||
+        remote.next_intervention ||
+        list[0];
+    } else {
+      chosenRaw = remote.next_intervention || list[0] || remote.intervention;
+    }
+    const parsed = normalizeInterventionPoint(chosenRaw, isFifthFarDirection, reviewCount);
+    if (parsed) {
+      return {
+        ...parsed,
+        isFarDirection: Boolean(parsed.isFarDirection || isFifthFarDirection),
+      };
+    }
   }
 
   const seenSet = new Set(seenIds);
@@ -574,13 +845,13 @@ export function applyInterventionToCard(
   decision: 'accept' | 'reject',
 ): IntentCard {
   if (decision === 'reject') {
-    const avoidClause = `Avoid: ${point.categoryLabel} (${point.suggestedPatch.slice(0, 48)})`;
+    const avoidClause = `Avoid: ${point.categoryLabel} (${smartClip(point.suggestedPatch, 48)})`;
     const nextAvoid = card.avoid.includes(point.categoryLabel)
       ? card.avoid
       : `${card.avoid}; ${avoidClause}`;
     return saveIntentCard({
       ...card,
-      avoid: nextAvoid.slice(0, 260),
+      avoid: smartClip(nextAvoid, 260),
       version: card.version + 1,
     });
   }
@@ -596,11 +867,11 @@ export function applyInterventionToCard(
   } else if (point.targetField === 'successLooksLike') {
     next.successLooksLike = point.suggestedPatch;
   } else if (point.targetField === 'want') {
-    next.want = `${card.want} — ${point.suggestedPatch}`.slice(0, 220);
+    next.want = smartClip(`${card.want} — ${point.suggestedPatch}`, 220);
   } else if (point.targetField === 'timeline') {
     next.timeline = point.suggestedPatch;
   } else {
-    next.avoid = `${card.avoid}; ${point.suggestedPatch}`.slice(0, 260);
+    next.avoid = smartClip(`${card.avoid}; ${point.suggestedPatch}`, 260);
   }
   return saveIntentCard(next);
 }
@@ -642,9 +913,17 @@ export async function saveCalibrationTrial(
     }
   }
 
+  const backendVerdicts = verdicts.slice(0, 5).map((v) => ({
+    candidate_key: v.candidateKey,
+    candidate_name: v.candidateName,
+    verdict: v.verdict === 'right' ? ('accepted' as const) : ('rejected' as const),
+    reason: v.reason || '',
+    reject_reason: v.reason || '',
+  }));
+
   await postBackendJson('/api/v1/intent/calibration', {
-    intent_id: intentId,
-    verdicts,
+    intent_id: intentId || 'default',
+    verdicts: backendVerdicts,
     agreed_count: agreedCount,
     understand_score: understandScore,
     passed: result.passed,
@@ -666,9 +945,76 @@ function hashString(input: string): number {
   return Math.abs(h);
 }
 
+const INTENT_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'your', 'their',
+  'about', 'want', 'need', 'looking', 'find', 'seeking', 'meet', 'people', 'who',
+  'are', 'our', 'have', 'has', 'more', 'high', 'signal', 'strategic', 'deal',
+  'next', 'days', 'active', 'actively', 'clear', 'good', 'best', 'very', 'just',
+  'some', 'any', 'can', 'will', 'would', 'could', 'should', 'not', 'but', 'out',
+  'all', 'get', 'like', 'work', 'working', 'within', 'through', 'using', 'only',
+  'avoid', 'without', 'recent', 'current', 'no', 'non', 'skip', 'dont', 'also',
+  'strong', 'hands', 'conviction', 'direct', 'warm', 'cold', 'spam', 'decks',
+  'spray', 'pray', 'outreach', 'first', 'call', 'intro', 'intros', 'meeting',
+]);
+
+const SHORT_DOMAIN_ACRONYMS = new Set([
+  'ai', 'ml', 'vc', 'pe', 'b2b', 'b2c', 'cto', 'ceo', 'cfo', 'coo', 'vp', 'gp',
+  'lp', 'arr', 'mrr', 'ux', 'ui', 'qa', 'os', 'db', 'gpu', 'llm', 'api', 'sdk',
+  'iot', 'ar', 'vr', 'ev', 'bio', 'xr', 'sf', 'nyc', 'uk', 'eu',
+]);
+
+function extractMeaningfulKeywords(raw: string): string[] {
+  if (!raw) return [];
+  const tokens = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fff+\s-]/g, ' ')
+    .split(/[\s-]+/)
+    .map((t) => t.trim())
+    .filter((t) => {
+      if (!t || INTENT_STOPWORDS.has(t)) return false;
+      if (/[\u4e00-\u9fff]/.test(t)) return t.length >= 2;
+      if (SHORT_DOMAIN_ACRONYMS.has(t)) return true;
+      return t.length >= 3 && !/^\d+$/.test(t);
+    });
+  return Array.from(new Set(tokens));
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tokenMatchesCandidate(token: string, haystack: string, haystackTokens: Set<string>): boolean {
+  if (haystackTokens.has(token)) return true;
+  if (/[\u4e00-\u9fff]/.test(token)) {
+    return haystack.includes(token);
+  }
+  if (token.length <= 2) {
+    return new RegExp(`\\b${escapeRegExp(token)}\\b`, 'i').test(haystack);
+  }
+  if (token.length >= 4) {
+    const stem = token.length >= 5 && token.endsWith('s') ? token.slice(0, -1) : token;
+    for (const ht of haystackTokens) {
+      if (ht.length >= 4 && (ht.startsWith(stem) || stem.startsWith(ht))) {
+        return true;
+      }
+    }
+  }
+  return new RegExp(`\\b${escapeRegExp(token)}`, 'i').test(haystack);
+}
+
+const OUTREACH_BEHAVIOR_AVOIDS = [
+  'cold spam',
+  'cold spray',
+  'spray-and-pray',
+  'cold email',
+  'cold outreach',
+  'deck spam',
+];
+
 export function computeFitPathTiming(
   candidate: PlatformPerson,
   intentCard: IntentCard,
+  calibration?: CalibrationTrialResult | null,
 ): FitPathTimingScore {
   const haystack = [
     candidate.name,
@@ -677,6 +1023,7 @@ export function computeFitPathTiming(
     candidate.bio,
     candidate.companyDescription,
     candidate.evidenceSnippet,
+    candidate.githubRepo,
     ...(candidate.reasons || []),
     ...(candidate.tags || []),
   ]
@@ -684,23 +1031,67 @@ export function computeFitPathTiming(
     .join(' ')
     .toLowerCase();
 
-  // Check hard avoid constraints (explicit anti-keywords in avoid line)
-  const avoidTokens = intentCard.avoid
-    .toLowerCase()
-    .split(/[,;]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 5 && !s.startsWith('avoid:') && !s.includes('cold spam'));
+  const haystackTokens = new Set(
+    haystack
+      .replace(/[^a-z0-9\u4e00-\u9fff\s-]/g, ' ')
+      .split(/[\s-]+/)
+      .filter((w) => w.length >= 2),
+  );
+
+  // 1. Check hard avoid constraints (comma/semicolon/newline split, >=3 char words or phrases)
+  const avoidClauses = (intentCard.avoid || '')
+    .split(/[,;\n|，；、]+/)
+    .map((s) =>
+      s
+        .trim()
+        .replace(/^(?:avoid|no|not|skip|exclude|never)\s*:\s*/i, '')
+        .replace(/^(?:avoid|no|skip|exclude)\s+/i, '')
+        .replace(/\([^)]*\)/g, ' ')
+        .trim(),
+    )
+    .filter((s) => s.length >= 3);
 
   let hardConstraintsPassed = true;
   let violatedToken = '';
-  for (const tok of avoidTokens) {
-    const words = tok.split(/\s+/).filter((w) => w.length >= 5);
-    if (words.length >= 2 && words.every((w) => haystack.includes(w))) {
-      hardConstraintsPassed = false;
-      violatedToken = tok;
-      break;
+  for (const clause of avoidClauses) {
+    const clauseLower = clause.toLowerCase();
+    if (OUTREACH_BEHAVIOR_AVOIDS.some((phrase) => clauseLower.includes(phrase))) {
+      continue;
+    }
+    const coreWords = extractMeaningfulKeywords(clauseLower).filter((w) => w.length >= 3);
+    if (coreWords.length === 0) continue;
+
+    if (coreWords.length === 1) {
+      if (tokenMatchesCandidate(coreWords[0], haystack, haystackTokens)) {
+        hardConstraintsPassed = false;
+        violatedToken = clause;
+        break;
+      }
+    } else {
+      const phraseExact = haystack.includes(clauseLower);
+      const matchedWords = coreWords.filter((w) => tokenMatchesCandidate(w, haystack, haystackTokens));
+      // Disqualify on exact phrase match or all core words (up to 2-3 word phrases) matching
+      const needed = coreWords.length <= 3 ? coreWords.length : Math.min(3, Math.ceil(coreWords.length * 0.6));
+      if (phraseExact || matchedWords.length >= needed) {
+        hardConstraintsPassed = false;
+        violatedToken = clause;
+        break;
+      }
     }
   }
+
+  // 2. Live semantic overlap against want + forWhom
+  const wantTokens = extractMeaningfulKeywords(intentCard.want);
+  const forWhomTokens = extractMeaningfulKeywords(intentCard.forWhom);
+  const matchedWant = wantTokens.filter((t) => tokenMatchesCandidate(t, haystack, haystackTokens));
+  const matchedForWhom = forWhomTokens.filter((t) => tokenMatchesCandidate(t, haystack, haystackTokens));
+  const uniqueMatched = Array.from(new Set([...matchedWant, ...matchedForWhom]));
+
+  const wantRatio = wantTokens.length > 0 ? matchedWant.length / Math.min(wantTokens.length, 6) : 0.5;
+  const forWhomRatio =
+    forWhomTokens.length > 0 ? matchedForWhom.length / Math.min(forWhomTokens.length, 6) : 0.5;
+  const semanticRatio = Math.min(1, wantRatio * 0.58 + forWhomRatio * 0.42);
+  const semanticScore = Math.round(semanticRatio * 100);
 
   // Independent sources count
   let sourcesCount = 1; // corpus / profile itself
@@ -710,28 +1101,7 @@ export function computeFitPathTiming(
   if (candidate.redditUrl) sourcesCount += 1;
   if (candidate.domain) sourcesCount += 1;
 
-  // 1. FIT (0–3)
-  let fitScore: ScoreDigit = 2;
-  const pct = typeof candidate.matchPct === 'number' ? candidate.matchPct : 76;
-  if (!hardConstraintsPassed) {
-    fitScore = 0;
-  } else if (pct >= 86) {
-    fitScore = 3;
-  } else if (pct >= 72) {
-    fitScore = 2;
-  } else if (pct >= 55) {
-    fitScore = 1;
-  } else {
-    fitScore = 0;
-  }
-
-  const fitEvidence = !hardConstraintsPassed
-    ? `Violates hard avoid constraint ("${violatedToken}") — disqualified.`
-    : candidate.reasons?.[0] ||
-      candidate.evidenceSnippet ||
-      `${candidate.role} at ${candidate.org} aligns with "${intentCard.want.slice(0, 56)}"`;
-
-  // 2. PATH (0–3)
+  // Reachable channels
   const reachableChannels = [
     candidate.twitterUrl ? 'X' : '',
     candidate.linkedinUrl ? 'LinkedIn' : '',
@@ -740,6 +1110,132 @@ export function computeFitPathTiming(
     candidate.redditUrl ? 'Reddit' : '',
   ].filter(Boolean);
 
+  // Opening approach (leversToMove) preferences
+  const leversText = (intentCard.leversToMove || []).join(' ').toLowerCase();
+  const prefersWarmPath = /\b(warm|1-hop|referral|mutual|connector|intro)\b/.test(leversText);
+  const prefersGithub = /\b(github|open[- ]?source|commit|repo|maintainer)\b/.test(leversText);
+  const prefersGiveFirst = /\b(give[- ]?first|teardown|benchmark|proof|artifact|demo|product)\b/.test(leversText);
+
+  const hasGithubSignal = Boolean(
+    candidate.githubUrl ||
+      candidate.githubRepo ||
+      candidate.sourcePlatform === 'github' ||
+      /\b(github|open[- ]?source|oss)\b/i.test(haystack),
+  );
+  const hasProductProofSignal = Boolean(
+    candidate.domain ||
+      (candidate.companyDescription && candidate.companyDescription.trim().length > 24) ||
+      (candidate.evidenceSnippet && candidate.evidenceSnippet.trim().length > 24) ||
+      candidate.githubUrl ||
+      /\b(launched|shipped|product|saas|app|platform|users|mrr|arr|customers|revenue|built)\b/i.test(
+        haystack,
+      ),
+  );
+
+  // Calibration feedback lookup
+  const calVerdicts = calibration?.verdicts || [];
+  const directVerdict = calVerdicts.find((v) => v.candidateKey === candidate.key);
+  const wrongVerdicts = calVerdicts.filter((v) => v.verdict === 'wrong');
+  const wrongStageCount = wrongVerdicts.filter((v) => v.reason === 'Wrong stage').length;
+  const wrongSectorCount = wrongVerdicts.filter((v) => v.reason === 'Wrong sector').length;
+  const noPathCount = wrongVerdicts.filter((v) => v.reason === 'No path').length;
+  const alreadyKnowOrgs = new Set(
+    wrongVerdicts
+      .filter((v) => v.reason === 'Already know' && v.candidateOrg)
+      .map((v) => v.candidateOrg.trim().toLowerCase()),
+  );
+  const rejectedOrgs = new Set(
+    wrongVerdicts
+      .filter((v) => v.candidateOrg && v.reason !== 'No path')
+      .map((v) => v.candidateOrg.trim().toLowerCase()),
+  );
+  const candOrgLower = (candidate.org || '').trim().toLowerCase();
+
+  // Compute dynamic blended FIT signal (not locked to old static matchPct!)
+  const basePct = typeof candidate.matchPct === 'number' && Number.isFinite(candidate.matchPct)
+    ? candidate.matchPct
+    : 74;
+  const hasIntentTerms = wantTokens.length + forWhomTokens.length > 0;
+  let dynamicFitPct = hasIntentTerms
+    ? Math.round(semanticScore * 0.68 + basePct * 0.32)
+    : basePct;
+
+  let approachNote = '';
+  let tieBreaker = Math.round(dynamicFitPct * 0.6 + reachableChannels.length * 6);
+
+  if (prefersGithub) {
+    if (hasGithubSignal) {
+      dynamicFitPct += 10;
+      tieBreaker += 12;
+      approachNote = 'GitHub / open-source activity matches your opening approach';
+    } else {
+      tieBreaker -= 5;
+    }
+  }
+  if (prefersGiveFirst) {
+    if (hasProductProofSignal) {
+      dynamicFitPct += 8;
+      tieBreaker += 10;
+      approachNote = approachNote || 'Public product proof supports a give-first teardown';
+    } else {
+      tieBreaker -= 4;
+    }
+  }
+
+  // Calibration adjustments
+  let calibrationNote = '';
+  if (directVerdict?.verdict === 'right') {
+    dynamicFitPct += 18;
+    tieBreaker += 20;
+    calibrationNote = 'Confirmed as a strong match during calibration';
+  } else if (directVerdict?.verdict === 'wrong') {
+    hardConstraintsPassed = false;
+    violatedToken = directVerdict.reason || 'marked not a fit in calibration';
+    tieBreaker = 0;
+    calibrationNote = `Marked not a fit during calibration (${directVerdict.reason || 'rejected'})`;
+  } else if (wrongVerdicts.length > 0) {
+    if (alreadyKnowOrgs.has(candOrgLower) && candOrgLower) {
+      dynamicFitPct -= 16;
+      tieBreaker -= 14;
+      calibrationNote = 'Deprioritized — same organization as an "Already know" calibration skip';
+    } else if (wrongStageCount > 0 && matchedForWhom.length === 0) {
+      dynamicFitPct -= 14;
+      tieBreaker -= 10;
+      calibrationNote = 'Weighted down after "Wrong stage" calibration feedback';
+    } else if (wrongSectorCount > 0 && (matchedWant.length === 0 || (candOrgLower && rejectedOrgs.has(candOrgLower)))) {
+      dynamicFitPct -= 18;
+      tieBreaker -= 12;
+      calibrationNote = 'Weighted down after "Wrong sector" calibration feedback';
+    }
+  }
+
+  // 1. FIT (0–3)
+  let fitScore: ScoreDigit = 2;
+  if (!hardConstraintsPassed) {
+    fitScore = 0;
+  } else if (dynamicFitPct >= 78 || (uniqueMatched.length >= 3 && dynamicFitPct >= 68)) {
+    fitScore = 3;
+  } else if (dynamicFitPct >= 56 || uniqueMatched.length >= 1) {
+    fitScore = 2;
+  } else if (dynamicFitPct >= 34) {
+    fitScore = 1;
+  } else {
+    fitScore = 0;
+  }
+
+  const fitEvidence = !hardConstraintsPassed
+    ? directVerdict?.verdict === 'wrong'
+      ? calibrationNote
+      : `Excluded by your Avoid rule ("${violatedToken}").`
+    : calibrationNote && directVerdict?.verdict === 'right'
+      ? `${calibrationNote}${uniqueMatched.length > 0 ? ` · matches ${uniqueMatched.slice(0, 3).join(', ')}` : ''}`
+      : uniqueMatched.length > 0
+        ? `Matches ${uniqueMatched.slice(0, 4).join(', ')} at ${candidate.org}${approachNote ? ` · ${approachNote}` : ''}`
+        : candidate.reasons?.[0] ||
+          candidate.evidenceSnippet ||
+          `${candidate.role} at ${candidate.org} aligns with "${smartClip(intentCard.want, 56)}"`;
+
+  // 2. PATH (0–3)
   let pathScore: ScoreDigit = 0;
   let hops = 3;
   if (reachableChannels.length >= 3) {
@@ -756,9 +1252,26 @@ export function computeFitPathTiming(
     hops = 4;
   }
 
+  if (prefersWarmPath) {
+    if (reachableChannels.length >= 2) {
+      pathScore = Math.min(3, pathScore + 1) as ScoreDigit;
+      tieBreaker += 10;
+    } else if (reachableChannels.length <= 1) {
+      tieBreaker -= 6;
+    }
+  }
+  if (noPathCount > 0 && directVerdict?.verdict !== 'right') {
+    if (reachableChannels.length <= 1) {
+      pathScore = Math.max(0, pathScore - 1) as ScoreDigit;
+      tieBreaker -= 10;
+    } else if (reachableChannels.length >= 3) {
+      tieBreaker += 6;
+    }
+  }
+
   const pathEvidence =
     reachableChannels.length > 0
-      ? `${hops}-hop reachable via ${reachableChannels.slice(0, 3).join(' · ')}`
+      ? `${hops}-hop reachable via ${reachableChannels.slice(0, 3).join(' · ')}${prefersWarmPath && reachableChannels.length >= 2 ? ' (warm-path boosted)' : ''}`
       : 'No verified public channel or mutual connector found (Path = 0).';
 
   // 3. TIMING (0–3)
@@ -766,27 +1279,35 @@ export function computeFitPathTiming(
     /\b(2025|2026|launch|raised|hiring|shipping|seed|series|active|new|building|founder|ceo|cto)\b/i.test(
       haystack,
     );
-  const seedHash = hashString(`${candidate.key}:${intentCard.id}`);
+  const seedHash = hashString(`${candidate.key}:${intentCard.id}:${intentCard.version}`);
   let timingScore: ScoreDigit = timingSignals ? (seedHash % 3 === 0 ? 2 : 3) : 2;
-  if (candidate.sourcePlatform === 'x' || candidate.sourcePlatform === 'github') {
+  if (
+    candidate.sourcePlatform === 'x' ||
+    candidate.sourcePlatform === 'github' ||
+    (prefersGithub && hasGithubSignal) ||
+    (prefersGiveFirst && hasProductProofSignal) ||
+    directVerdict?.verdict === 'right'
+  ) {
     timingScore = 3;
   }
 
   const timingEvidence =
     timingScore === 3
-      ? `Active public momentum detected · matches "${intentCard.timeline}" window`
+      ? `Active public momentum detected · matches "${smartClip(intentCard.timeline, 36)}" window`
       : timingScore === 2
         ? `Steady operating cadence · open to warm high-signal intros`
         : `Low recent public activity · verify current priorities first`;
 
   // Strictly multiplicative: any 0 zeroes the product!
   const product = fitScore * pathScore * timingScore;
+  const clampedTieBreaker = product === 0 ? 0 : Math.max(1, Math.min(100, Math.round(tieBreaker)));
 
   return {
     fit: { score: fitScore, evidence: fitEvidence, sourcesCount },
     path: { score: pathScore, evidence: pathEvidence, hops },
     timing: { score: timingScore, evidence: timingEvidence },
     product,
+    tieBreaker: clampedTieBreaker,
     gates: {
       hardConstraintsPassed,
       independentSourcesCount: sourcesCount,
@@ -807,43 +1328,230 @@ function formatUsdCompact(amount: number): string {
   return `$${Math.round(amount)}`;
 }
 
+function stripBarePlaceholders(text: string, ownerName: string): string {
+  return text
+    .replace(/\[Connector\]/gi, 'there')
+    .replace(/\[Reception Link\]/gi, 'the private Reception link below')
+    .replace(/\[Your Name\]/gi, ownerName || 'Founder')
+    .replace(/\[Name\]/gi, ownerName || 'Founder');
+}
+
+function normalizeRemoteFitPathTiming(
+  raw: Record<string, unknown> | undefined,
+  threeGates: Record<string, unknown> | undefined,
+  fallback: FitPathTimingScore,
+): FitPathTimingScore {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const fitObj = (raw.fit && typeof raw.fit === 'object' ? raw.fit : {}) as Record<string, unknown>;
+  const pathObj = (raw.path && typeof raw.path === 'object' ? raw.path : {}) as Record<string, unknown>;
+  const timingObj = (raw.timing && typeof raw.timing === 'object' ? raw.timing : {}) as Record<string, unknown>;
+
+  const fitScore = toScoreDigit(fitObj.score, fallback.fit.score);
+  const pathScore = toScoreDigit(pathObj.score, fallback.path.score);
+  const timingScore = toScoreDigit(timingObj.score, fallback.timing.score);
+  const product = fitScore * pathScore * timingScore;
+
+  const sourcesCount =
+    typeof fitObj.sourcesCount === 'number'
+      ? fitObj.sourcesCount
+      : typeof threeGates?.independent_sources_count === 'number'
+        ? Number(threeGates.independent_sources_count)
+        : fallback.fit.sourcesCount;
+
+  return {
+    fit: {
+      score: fitScore,
+      evidence: String(fitObj.evidence || fallback.fit.evidence),
+      sourcesCount,
+    },
+    path: {
+      score: pathScore,
+      evidence: String(pathObj.evidence || fallback.path.evidence),
+      hops: typeof pathObj.hops === 'number' ? pathObj.hops : fallback.path.hops,
+    },
+    timing: {
+      score: timingScore,
+      evidence: String(timingObj.evidence || fallback.timing.evidence),
+    },
+    product,
+    tieBreaker: fallback.tieBreaker,
+    gates: {
+      hardConstraintsPassed:
+        typeof threeGates?.hard_constraints_passed === 'boolean'
+          ? threeGates.hard_constraints_passed
+          : fallback.gates.hardConstraintsPassed,
+      independentSourcesCount: sourcesCount,
+      dedupClear:
+        typeof threeGates?.dedup_clear === 'boolean'
+          ? threeGates.dedup_clear
+          : fallback.gates.dedupClear,
+    },
+  };
+}
+
+function normalizeRemotePlaybook(
+  raw: Record<string, unknown>,
+  idx: number,
+  candidateKey: string,
+  fallbackOutcomesCount: number,
+  ownerName: string,
+): PlaybookCard {
+  const rawId = String(raw.id || raw.playbook_id || `pb_${idx}_${candidateKey}`);
+  const idLower = rawId.toLowerCase();
+  const rawType = String(raw.strategyType || raw.strategy_type || '').toLowerCase();
+  let strategyType: PlaybookCard['strategyType'] = 'direct_artifact';
+  if (rawType === 'warm_connector' || idLower.includes('warm')) {
+    strategyType = 'warm_connector';
+  } else if (rawType === 'give_first' || idLower.includes('give')) {
+    strategyType = 'give_first';
+  } else if (rawType === 'reception_invite' || idLower.includes('reception') || idLower.includes('co_eval')) {
+    strategyType = 'reception_invite';
+  }
+
+  const probabilityPct = Math.max(
+    0,
+    Math.min(100, Math.round(Number(raw.probabilityPct ?? raw.probability_pct ?? 25) || 0)),
+  );
+  const rawRange = raw.probabilityRange ?? raw.probability_range;
+  const probabilityRange: [number, number] | null =
+    Array.isArray(rawRange) &&
+    rawRange.length === 2 &&
+    typeof rawRange[0] === 'number' &&
+    typeof rawRange[1] === 'number'
+      ? [rawRange[0], rawRange[1]]
+      : probabilityPct === 0
+        ? [0, 0]
+        : [Math.max(4, probabilityPct - 10), Math.min(88, probabilityPct + 12)];
+
+  const outcomesBasisCount = Math.max(
+    0,
+    Math.round(Number(raw.outcomesBasisCount ?? raw.outcomes_basis_count ?? fallbackOutcomesCount) || 0),
+  );
+  const rawUncertain = String(raw.uncertainLabel ?? raw.uncertain_label ?? '').trim();
+  const uncertainLabel =
+    outcomesBasisCount < 3
+      ? rawUncertain || 'Too uncertain — your call'
+      : rawUncertain || undefined;
+
+  const expectedValueUsd = Math.max(
+    0,
+    Math.round(Number(raw.expectedValueUsd ?? raw.expected_value_usd ?? 100000) || 0),
+  );
+  const expectedWeightedUsd = Math.max(
+    0,
+    Math.round(
+      Number(
+        raw.expectedWeightedUsd ??
+          raw.expected_weighted_usd ??
+          Math.round((expectedValueUsd * probabilityPct) / 100),
+      ) || 0,
+    ),
+  );
+  const expectedValueLabel =
+    String(raw.expectedValueLabel ?? raw.expected_value_label ?? '').trim() ||
+    `${formatUsdCompact(expectedWeightedUsd)} weighted (${formatUsdCompact(expectedValueUsd)} upside)`;
+
+  const rawTrust = String(raw.trustLevelRequired ?? raw.trust_level_required ?? 'say').toLowerCase();
+  const trustLevelRequired: PlaybookCard['trustLevelRequired'] =
+    rawTrust === 'give' ? 'give' : rawTrust === 'lend' ? 'lend' : 'say';
+
+  const rawSkeleton = String(raw.firstMessageSkeleton ?? raw.first_message_skeleton ?? '').trim();
+
+  return {
+    id: `${rawId}_${candidateKey}`,
+    strategyType,
+    title: String(raw.title || 'Outreach Playbook'),
+    probabilityPct,
+    probabilityRange,
+    outcomesBasisCount,
+    uncertainLabel,
+    expectedValueUsd,
+    expectedValueLabel,
+    expectedWeightedUsd,
+    downside: String(raw.downside || ''),
+    firstMessageSkeleton: stripBarePlaceholders(rawSkeleton, ownerName),
+    boostLever: String(raw.boostLever ?? raw.boost_lever ?? ''),
+    checkInDate: String(raw.checkInDate ?? raw.check_in_date ?? addDaysIso(7)),
+    trustLevelRequired,
+    violatesBoundary: Boolean(raw.violatesBoundary ?? raw.violates_boundary),
+  };
+}
+
 export async function fetchPlaybooksForCandidate(
   candidate: PlatformPerson,
   intentCard: IntentCard,
   settledOutcomesCount: number,
   ownerName = 'Founder',
+  calibration?: CalibrationTrialResult | null,
 ): Promise<{ score: FitPathTimingScore; playbooks: PlaybookCard[] }> {
-  const score = computeFitPathTiming(candidate, intentCard);
+  const score = computeFitPathTiming(candidate, intentCard, calibration);
 
-  const remote = await postBackendJson<{
-    ok?: boolean;
-    score?: FitPathTimingScore;
-    playbooks?: PlaybookCard[];
-  }>('/api/v1/ledger/playbooks', {
-    candidate,
-    intent_card: intentCard,
-    settled_outcomes_count: settledOutcomesCount,
-    owner_name: ownerName,
-  });
-
-  if (remote?.ok && Array.isArray(remote.playbooks) && remote.playbooks.length > 0) {
-    return {
-      score: remote.score || score,
-      playbooks: remote.playbooks.map((pb) => ({
-        ...pb,
-        uncertainLabel:
-          pb.outcomesBasisCount < 3 ? pb.uncertainLabel || 'Too uncertain — your call' : pb.uncertainLabel,
-      })),
-    };
-  }
-
-  const firstName = candidate.name.trim().split(/\s+/)[0] || candidate.name;
-  const org = candidate.org || 'their team';
   const baseValueUsd = /500k|million|series|lead/i.test(intentCard.budgetTier)
     ? 250000
     : /100k|seed|saas/i.test(intentCard.budgetTier)
       ? 150000
       : 80000;
+
+  const sources = [
+    candidate.twitterUrl ? 'x' : '',
+    candidate.linkedinUrl ? 'linkedin' : '',
+    candidate.githubUrl ? 'github' : '',
+    candidate.domain ? `domain:${candidate.domain}` : '',
+    candidate.redditUrl ? 'reddit' : '',
+    'corpus',
+  ].filter(Boolean);
+
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    score?: Record<string, unknown>;
+    fit_path_timing?: Record<string, unknown>;
+    three_gates?: Record<string, unknown>;
+    playbooks?: Record<string, unknown>[];
+  }>('/api/v1/ledger/playbooks', {
+    intent_id: intentCard.id,
+    intent_title: intentCard.want || 'Strategic partner intro',
+    candidate_key: candidate.key,
+    candidate_name: candidate.name || 'Candidate',
+    candidate_org: candidate.org || '',
+    candidate_role: candidate.role || '',
+    candidate_bio: candidate.bio || '',
+    expected_deal_value_usd: baseValueUsd,
+    hard_constraints: intentCard.avoid
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    violated_constraints: score.gates.hardConstraintsPassed ? [] : [score.fit.evidence],
+    sources,
+    fit_signals: (candidate.reasons || []).slice(0, 3),
+    timing_signals: candidate.evidenceSnippet ? [candidate.evidenceSnippet] : [],
+    fit_score: score.fit.score,
+    path_score: score.path.score,
+    timing_score: score.timing.score,
+    fit_evidence: score.fit.evidence,
+    path_evidence: score.path.evidence,
+    timing_evidence: score.timing.evidence,
+  });
+
+  if (remote?.ok && Array.isArray(remote.playbooks) && remote.playbooks.length > 0) {
+    const mergedScore = normalizeRemoteFitPathTiming(
+      remote.fit_path_timing || remote.score,
+      remote.three_gates,
+      score,
+    );
+    return {
+      score: mergedScore,
+      playbooks: remote.playbooks.map((pb, idx) =>
+        normalizeRemotePlaybook(pb, idx, candidate.key, settledOutcomesCount, ownerName),
+      ),
+    };
+  }
+
+  const firstName = candidate.name.trim().split(/\s+/)[0] || candidate.name;
+  const org = candidate.org || 'their team';
+  const cleanWant = smartClip(intentCard.want, 72);
+  const cleanGoal = smartClip(intentCard.successLooksLike, 72);
+  const cleanReason = smartClip(candidate.reasons?.[0] || candidate.role, 72);
+  const cleanOwner = (ownerName || 'Founder').trim();
 
   const multiplierRatio = score.product / 27; // 0 to 1
   const uncertainLabel =
@@ -872,7 +1580,7 @@ export async function fetchPlaybooksForCandidate(
       expectedValueLabel: `${formatUsdCompact((baseValueUsd * warmProb) / 100)} weighted (${formatUsdCompact(baseValueUsd)} upside)`,
       expectedWeightedUsd: Math.round((baseValueUsd * warmProb) / 100),
       downside: 'Uses 1 warm favor with your mutual connector if timing is off.',
-      firstMessageSkeleton: `Hi [Connector] — quick favor: ${firstName} at ${org} came up because of ${candidate.reasons?.[0] || candidate.role}. We're working on "${intentCard.want.slice(0, 72)}" and prepared a 2-min private brief (zero deck spam). Would you feel comfortable forwarding a 3-line intro?`,
+      firstMessageSkeleton: `Hey — quick favor if you know ${firstName} at ${org} well. Their work on ${cleanReason} stood out while we're focused on ${cleanWant}. I put together a crisp 2-minute private brief with zero deck spam — would you feel comfortable forwarding a short double opt-in intro? — ${cleanOwner}`,
       boostLever: 'Attach 1 specific observation from their recent launch so the connector looks sharp forwarding it.',
       checkInDate: addDaysIso(5),
       trustLevelRequired: 'lend',
@@ -889,7 +1597,7 @@ export async function fetchPlaybooksForCandidate(
       expectedValueLabel: `${formatUsdCompact((baseValueUsd * 1.15 * giveProb) / 100)} weighted (${formatUsdCompact(baseValueUsd * 1.15)} upside)`,
       expectedWeightedUsd: Math.round((baseValueUsd * 1.15 * giveProb) / 100),
       downside: '45 min of upfront teardown work with no guarantee of reply.',
-      firstMessageSkeleton: `Hi ${firstName} — admired your work at ${org}. Put together a 4-bullet benchmark note relevant to ${candidate.role} — no ask attached. If useful, happy to share our private Reception brief on "${intentCard.want.slice(0, 64)}". — ${ownerName}`,
+      firstMessageSkeleton: `Hi ${firstName} — admired your work at ${org}. I put together a 4-bullet benchmark note relevant to ${candidate.role} with no ask attached. If it's useful, I'd be happy to share our private Reception brief on ${cleanWant}. — ${cleanOwner}`,
       boostLever: 'Deliver one concrete insight or warm customer lead inside the very first message.',
       checkInDate: addDaysIso(7),
       trustLevelRequired: 'say',
@@ -906,7 +1614,7 @@ export async function fetchPlaybooksForCandidate(
       expectedValueLabel: `${formatUsdCompact((baseValueUsd * receptionProb) / 100)} weighted (${formatUsdCompact(baseValueUsd)} upside)`,
       expectedWeightedUsd: Math.round((baseValueUsd * receptionProb) / 100),
       downside: 'Requires your Approved Materials Vault to be razor-sharp; zero valuation quotes.',
-      firstMessageSkeleton: `Hi ${firstName} — instead of asking for a cold 30-min call, I set up a private 2-min Reception brief for you at [Reception Link]. My AI Twin can answer verified thesis/metrics questions from approved materials (or hand straight to me anytime). — ${ownerName}`,
+      firstMessageSkeleton: `Hi ${firstName} — instead of asking for a cold 30-minute call, I put together a private 2-minute Reception brief tailored for you. My AI Twin can answer verified background and product questions on your own clock, or pass you straight to me anytime. — ${cleanOwner}`,
       boostLever: 'Pair the private link with 1 crisp sentence explaining why you picked only 3 people this week.',
       checkInDate: addDaysIso(6),
       trustLevelRequired: 'say',
@@ -923,7 +1631,7 @@ export async function fetchPlaybooksForCandidate(
       expectedValueLabel: `${formatUsdCompact((baseValueUsd * 1.4 * pilotProb) / 100)} weighted (${formatUsdCompact(baseValueUsd * 1.4)} upside)`,
       expectedWeightedUsd: Math.round((baseValueUsd * 1.4 * pilotProb) / 100),
       downside: 'Higher scoping commitment if they accept immediately.',
-      firstMessageSkeleton: `Hi ${firstName} — saw your focus at ${org}. Rather than a vague intro chat, we'd love to propose a zero-risk 14-day proof sprint aimed at "${intentCard.successLooksLike.slice(0, 72)}". Open to a 15-min scope check next week? — ${ownerName}`,
+      firstMessageSkeleton: `Hi ${firstName} — saw your focus at ${org}. Rather than a vague intro chat, we'd love to propose a zero-risk 14-day proof sprint aimed at ${cleanGoal}. Open to a 15-minute scope check next week? — ${cleanOwner}`,
       boostLever: 'Define a clear exit ramp so they see zero lock-in risk.',
       checkInDate: addDaysIso(10),
       trustLevelRequired: 'give',
@@ -1036,18 +1744,50 @@ function writeLedgerBets(bets: LockedBet[]) {
 }
 
 export async function lockBet(betInput: Omit<LockedBet, 'betId' | 'lockedAt'>): Promise<LockedBet> {
-  const newBet: LockedBet = {
+  let newBet: LockedBet = {
     ...betInput,
     betId: `bet_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     lockedAt: new Date().toISOString(),
   };
 
-  // Deduplicate if same candidate + playbook already locked and unsettled, else append immutably
+  // Append immutably to local ledger
   const existing = loadLedgerBets();
   const next = [newBet, ...existing];
   writeLedgerBets(next);
 
-  await postBackendJson('/api/v1/ledger/bets', newBet);
+  const remote = await postBackendJson<{ ok?: boolean; bet?: { bet_id?: string; locked_at?: string } }>(
+    '/api/v1/ledger/bets',
+    {
+      intent_id: newBet.intentId,
+      intent_title: newBet.intentTitle || 'Active goal',
+      candidate_key: newBet.candidateKey,
+      candidate_name: newBet.candidateName,
+      candidate_org: newBet.candidateOrg,
+      playbook_id: newBet.playbookId,
+      playbook_title: newBet.playbookTitle,
+      locked_prob_pct: Math.max(0, Math.min(100, Math.round(newBet.lockedProbPct))),
+      locked_prob_low: newBet.lockedProbRange ? newBet.lockedProbRange[0] : undefined,
+      locked_prob_high: newBet.lockedProbRange ? newBet.lockedProbRange[1] : undefined,
+      outcomes_basis_count: newBet.outcomesBasisCount,
+      uncertain_label: newBet.uncertainLabel,
+      expected_value_usd: Math.max(0, Math.round(newBet.expectedValueUsd)),
+      check_in_date: newBet.checkInDate,
+      facts_snapshot: newBet.factsSnapshot,
+      clock_type: newBet.clockType === 'fast_ai' ? 'fast' : 'slow',
+    },
+  );
+
+  if (remote?.ok && remote.bet?.bet_id) {
+    const syncedBet: LockedBet = {
+      ...newBet,
+      betId: remote.bet.bet_id,
+      lockedAt: remote.bet.locked_at || newBet.lockedAt,
+    };
+    const updatedList = loadLedgerBets().map((b) => (b.betId === newBet.betId ? syncedBet : b));
+    writeLedgerBets(updatedList);
+    newBet = syncedBet;
+  }
+
   return newBet;
 }
 
@@ -1079,7 +1819,15 @@ export async function settleBetOutcome(
   });
   writeLedgerBets(updated);
 
-  await postBackendJson(`/api/v1/ledger/bets/${encodeURIComponent(betId)}/settle`, outcome);
+  const cleanNote = (outcome.outcomeNote || '').trim();
+  await postBackendJson(`/api/v1/ledger/bets/${encodeURIComponent(betId)}/outcome`, {
+    outcome_stage: outcome.outcomeStage,
+    outcome_reason: outcome.outcomeReason,
+    actor_type: outcome.actorType,
+    auditor_name: outcome.auditorName.trim() || 'Owner',
+    note: cleanNote,
+    outcome_note: cleanNote,
+  });
   return updated;
 }
 
@@ -1214,7 +1962,15 @@ export async function saveApprovedMaterials(
       // ignore
     }
   }
-  await postBackendJson('/api/v1/reception/materials', next);
+  await postBackendJson('/api/v1/reception/materials', {
+    replace_all: true,
+    items: items.map((item) => ({
+      material_id: item.id,
+      topic: item.topic,
+      approved_answer: item.approvedAnswer,
+      source_ref: item.sourceRef,
+    })),
+  });
   return next;
 }
 
@@ -1235,10 +1991,7 @@ function sanitizeIntroPhrase(raw: string | undefined, maxLen: number): string {
     .replace(/\s+/g, ' ')
     .trim();
   text = text.replace(/^["'“”]+|["'“”]+$/g, '').trim();
-  if (text.length > maxLen) {
-    text = `${text.slice(0, maxLen - 1).trimEnd()}…`;
-  }
-  return text;
+  return smartClip(text, maxLen);
 }
 
 export function buildBoardyCcIntro(
@@ -1353,11 +2106,13 @@ function normalizeReceptionMessage(raw: unknown, idx: number): ReceptionMessage 
     role,
     text,
     sourceCitation:
-      typeof rec.sourceCitation === 'string'
+      typeof rec.sourceCitation === 'string' && rec.sourceCitation
         ? rec.sourceCitation
         : typeof rec.source_citation === 'string' && rec.source_citation
           ? rec.source_citation
-          : undefined,
+          : typeof rec.cited_source_ref === 'string' && rec.cited_source_ref
+            ? rec.cited_source_ref
+            : undefined,
     escalatedToOwner: Boolean(rec.escalatedToOwner ?? rec.escalated_to_owner),
     createdAt:
       typeof rec.createdAt === 'string' && rec.createdAt
@@ -1677,6 +2432,16 @@ export async function revokeReceptionLink(token: string): Promise<ReceptionLink[
   return updated;
 }
 
+function upsertLocalReceptionLink(link: ReceptionLink): void {
+  const existing = loadReceptionLinks();
+  const idx = existing.findIndex((l) => l.token === link.token);
+  const nextList =
+    idx !== -1
+      ? existing.map((l, i) => (i === idx ? link : l))
+      : [link, ...existing];
+  writeReceptionLinks(nextList);
+}
+
 export async function fetchPublicReception(
   token: string,
 ): Promise<{ link: ReceptionLink | null; vault: ApprovedMaterialsVault }> {
@@ -1706,6 +2471,7 @@ export async function fetchPublicReception(
               ccIntroStatus: local.ccIntroStatus,
             }
           : normalized;
+      upsertLocalReceptionLink(finalLink);
       return { link: finalLink, vault: remote.vault || vault };
     }
   }
@@ -1722,13 +2488,19 @@ export async function respondToReceptionDecision(
 
   const remote = await postBackendJson<{
     ok?: boolean;
+    token?: string;
     link?: Record<string, unknown>;
+    counterparty_decision?: string;
+    counterparty_responded_at?: string;
+    owner_email?: string;
+    candidate_email?: string;
     cc_intro_subject?: string;
     cc_intro_body?: string;
     cc_intro_status?: string;
     ccIntroSubject?: string;
     ccIntroBody?: string;
     ccIntroStatus?: string;
+    [key: string]: unknown;
   }>(`/api/v1/reception/public/${encodeURIComponent(token)}/respond`, {
     decision: params.decision,
     guest_email: cleanEmail,
@@ -1737,10 +2509,20 @@ export async function respondToReceptionDecision(
 
   const existing = loadReceptionLinks();
   const idx = existing.findIndex((l) => l.token === token);
-  const localBase = idx !== -1 ? existing[idx] : undefined;
+  let baseLink: ReceptionLink | undefined = idx !== -1 ? existing[idx] : undefined;
+
+  if (!baseLink && remote?.ok) {
+    const publicFetched = await fetchPublicReception(token);
+    if (publicFetched.link) {
+      baseLink = publicFetched.link;
+    }
+  }
+
   const remoteNormalized = remote?.link
-    ? normalizeReceptionLink(remote.link, localBase)
-    : localBase || null;
+    ? normalizeReceptionLink(remote.link, baseLink)
+    : remote?.ok
+      ? normalizeReceptionLink({ token, ...remote }, baseLink)
+      : baseLink || null;
 
   if (!remoteNormalized) {
     return { ok: false, link: null };
@@ -1748,9 +2530,18 @@ export async function respondToReceptionDecision(
 
   const nextLink: ReceptionLink = {
     ...remoteNormalized,
-    candidateEmail: cleanEmail || remoteNormalized.candidateEmail,
+    ownerEmail:
+      (typeof remote?.owner_email === 'string' && remote.owner_email.trim()) ||
+      remoteNormalized.ownerEmail,
+    candidateEmail:
+      cleanEmail ||
+      (typeof remote?.candidate_email === 'string' && remote.candidate_email.trim()) ||
+      remoteNormalized.candidateEmail,
     counterpartyDecision: params.decision,
-    counterpartyRespondedAt: remoteNormalized.counterpartyRespondedAt || now,
+    counterpartyRespondedAt:
+      (typeof remote?.counterparty_responded_at === 'string' && remote.counterparty_responded_at) ||
+      remoteNormalized.counterpartyRespondedAt ||
+      now,
   };
 
   if (params.decision === 'accepted') {
@@ -1767,12 +2558,7 @@ export async function respondToReceptionDecision(
     nextLink.ccIntroStatus = remoteStatus || nextLink.ccIntroStatus || 'cc_draft_ready';
   }
 
-  const nextList =
-    idx !== -1
-      ? existing.map((l, i) => (i === idx ? nextLink : l))
-      : [nextLink, ...existing];
-  writeReceptionLinks(nextList);
-
+  upsertLocalReceptionLink(nextLink);
   return { ok: true, link: nextLink };
 }
 
@@ -1852,15 +2638,27 @@ export async function syncReceptionLinksFromBackend(): Promise<ReceptionLink[]> 
   return merged;
 }
 
+const MATERIAL_STOPWORDS = new Set([
+  'what', 'how', 'your', 'about', 'does', 'with', 'that', 'this', 'from',
+  'have', 'could', 'would', 'tell', 'can', 'you', 'the', 'for', 'and', 'but',
+  'not', 'are', 'was', 'were', 'did', 'has', 'had', 'will', 'should', 'any',
+  'some', 'more', 'all', 'our', 'their', 'into', 'out', 'his', 'her', 'its',
+  'who', 'when', 'where', 'please', 'share', 'give',
+]);
+
 function findMatchingApprovedMaterial(
   question: string,
   vault: ApprovedMaterialsVault,
 ): ApprovedMaterialItem | null {
-  const q = question.toLowerCase();
+  const q = question.toLowerCase().trim();
   const qWords = q
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^a-z0-9\u4e00-\u9fff\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 3 && !['what', 'how', 'your', 'about', 'does', 'with', 'that', 'this', 'from', 'have', 'could', 'would', 'tell'].includes(w));
+    .filter((w) => {
+      if (!w) return false;
+      if (/[\u4e00-\u9fff]/.test(w)) return w.length >= 2;
+      return w.length >= 3 && !MATERIAL_STOPWORDS.has(w);
+    });
 
   let best: ApprovedMaterialItem | null = null;
   let bestScore = 0;
@@ -1868,24 +2666,49 @@ function findMatchingApprovedMaterial(
   for (const item of vault.items) {
     const topicLower = item.topic.toLowerCase();
     const bodyLower = `${item.topic} ${item.approvedAnswer} ${item.sourceRef}`.toLowerCase();
+    const topicTokens = new Set(topicLower.replace(/[^a-z0-9\u4e00-\u9fff\s]/g, ' ').split(/\s+/).filter(Boolean));
+    const bodyTokens = new Set(bodyLower.replace(/[^a-z0-9\u4e00-\u9fff\s]/g, ' ').split(/\s+/).filter(Boolean));
     let score = 0;
-    if (q.includes(topicLower) || topicLower.includes(q.trim())) score += 8;
+    if (q.includes(topicLower) || (q.length >= 4 && topicLower.includes(q))) score += 8;
     for (const w of qWords) {
-      if (topicLower.includes(w)) score += 3;
-      else if (bodyLower.includes(w)) score += 1;
+      if (/[\u4e00-\u9fff]/.test(w)) {
+        if (topicLower.includes(w)) score += 3;
+        else if (bodyLower.includes(w)) score += 1;
+      } else {
+        if (tokenMatchesCandidate(w, topicLower, topicTokens)) score += 3;
+        else if (tokenMatchesCandidate(w, bodyLower, bodyTokens)) score += 1;
+      }
     }
-    // Common semantic synonyms
-    if (/thesis|vision|product|build|mission|do you do/i.test(q) && /thesis|product/i.test(topicLower)) {
+    // Bilingual English + Chinese semantic synonym matching
+    if (
+      /thesis|vision|product|build|mission|overview|about|do you do|(?:简介|介绍|产品|项目|做什么|方向|愿景|理念|公司|背景)/i.test(q) &&
+      /thesis|product|mission|overview|intro|(?:产品|项目|简介|介绍)/i.test(topicLower)
+    ) {
       score += 4;
     }
-    if (/traction|metric|growth|revenue|users|beta|proof|number/i.test(q) && /traction|metric/i.test(topicLower)) {
+    if (
+      /traction|metric|growth|revenue|users|beta|proof|number|milestone|data|(?:指标|数据|增长|营收|收入|用户|客户|进展|里程碑|案例|规模)/i.test(q) &&
+      /traction|metric|milestone|proof|(?:指标|数据|进展)/i.test(topicLower)
+    ) {
       score += 4;
     }
-    if (/who|ideal|partner|profile|looking for|fit|counterparty/i.test(q) && /profile|counterparty|partner/i.test(topicLower)) {
+    if (
+      /who|ideal|partner|profile|looking for|fit|counterparty|why|collab|cooperation|(?:为什么|合作|适合|对象|寻找|合伙|伙伴|匹配|需求|条件)/i.test(q) &&
+      /profile|counterparty|partner|team|(?:合作|对象|伙伴|团队)/i.test(topicLower)
+    ) {
       score += 4;
     }
-    if (/meet|call|next step|schedule|format|calendar|intro|process/i.test(q) && /next step|meeting/i.test(topicLower)) {
+    if (
+      /meet|call|next step|schedule|format|calendar|intro|process|chat|time|(?:约时间|见面|会议|通话|下一步|流程|日程|沟通|聊一聊|怎么联系|联系)/i.test(q) &&
+      /next step|meeting|schedule|intro|(?:见面|约时间|下一步)/i.test(topicLower)
+    ) {
       score += 4;
+    }
+    if (
+      /team|founder|background|bio|(?:团队|创始人|成员|经历)/i.test(q) &&
+      /team|background|thesis|product|(?:团队|简介|介绍)/i.test(topicLower)
+    ) {
+      score += 3;
     }
 
     if (score > bestScore) {
@@ -1906,21 +2729,87 @@ export async function askReceptionTwin(
 
   const remote = await postBackendJson<{
     ok?: boolean;
-    link?: ReceptionLink;
-    reply?: ReceptionMessage;
+    token?: string;
+    link?: Record<string, unknown>;
+    reply?: Record<string, unknown>;
+    answer?: string;
+    cited_source_ref?: string | null;
+    escalated_to_owner?: boolean;
+    visitor_message?: Record<string, unknown>;
+    twin_message?: Record<string, unknown>;
   }>(`/api/v1/reception/public/${encodeURIComponent(token)}/ask`, { question: cleanQ });
 
-  if (remote?.ok && remote.link && remote.reply) {
-    return { ok: true, link: remote.link, reply: remote.reply };
+  const localLinks = loadReceptionLinks();
+  const localMatch = localLinks.find((l) => l.token === token) || null;
+
+  if (remote?.ok) {
+    let baseLink = remote.link
+      ? normalizeReceptionLink(remote.link, localMatch || undefined)
+      : localMatch;
+    if (!baseLink) {
+      const fetched = await fetchPublicReception(token);
+      baseLink = fetched.link;
+    }
+    const ownerName = baseLink?.ownerName || 'the owner';
+    const rawReply = remote.reply || remote.twin_message;
+    const normalizedReply = rawReply
+      ? normalizeReceptionMessage(rawReply, 0)
+      : typeof remote.answer === 'string' && remote.answer.trim()
+        ? {
+            id: `msg_t_${Date.now().toString(36)}`,
+            role: 'twin' as const,
+            text: remote.answer.trim(),
+            sourceCitation: remote.cited_source_ref ? `From ${ownerName}'s brief` : undefined,
+            escalatedToOwner: Boolean(remote.escalated_to_owner),
+            createdAt: new Date().toISOString(),
+          }
+        : null;
+
+    if (normalizedReply) {
+      if (normalizedReply.sourceCitation) {
+        normalizedReply.sourceCitation = `From ${ownerName}'s brief`;
+      }
+      const guestMsg =
+        (remote.visitor_message ? normalizeReceptionMessage(remote.visitor_message, 0) : null) || {
+          id: `msg_g_${Date.now().toString(36)}`,
+          role: 'guest' as const,
+          text: cleanQ,
+          createdAt: new Date().toISOString(),
+        };
+
+      const resolvedLink: ReceptionLink = baseLink
+        ? {
+            ...baseLink,
+            messages: baseLink.messages.some((m) => m.id === normalizedReply.id)
+              ? baseLink.messages
+              : [...baseLink.messages, guestMsg, normalizedReply],
+          }
+        : {
+            token,
+            ownerName,
+            twinName: 'AI Twin',
+            candidateKey: 'guest',
+            candidateName: 'Invited Guest',
+            candidateOrg: '',
+            intentTitle: 'Private introduction',
+            materialsVersion: 1,
+            active: true,
+            messages: [guestMsg, normalizedReply],
+            createdAt: new Date().toISOString(),
+            counterpartyDecision: 'pending',
+          };
+
+      upsertLocalReceptionLink(resolvedLink);
+      return { ok: true, link: resolvedLink, reply: normalizedReply };
+    }
   }
 
-  const links = loadReceptionLinks();
-  const idx = links.findIndex((l) => l.token === token);
-  if (idx === -1 || !links[idx].active) {
-    return { ok: false, link: links[idx] || null, reply: null };
+  const idx = localLinks.findIndex((l) => l.token === token);
+  if (idx === -1 || !localLinks[idx].active) {
+    return { ok: false, link: localLinks[idx] || null, reply: null };
   }
 
-  const link = links[idx];
+  const link = localLinks[idx];
   const vault = loadApprovedMaterials();
   const now = new Date().toISOString();
 
@@ -1931,7 +2820,7 @@ export async function askReceptionTwin(
     createdAt: now,
   };
 
-  // STRICT RED-LINE GUARDRAIL (never quote valuation/pricing/terms/promises!)
+  // STRICT RED-LINE GUARDRAIL (warm personal-assistant voice, never quotes valuation/terms/commitments)
   const matchedRedLine = RED_LINE_PATTERNS.find((rule) => rule.regex.test(cleanQ));
   let reply: ReceptionMessage;
 
@@ -1939,7 +2828,7 @@ export async function askReceptionTwin(
     reply = {
       id: `msg_t_${Date.now().toString(36)}_esc`,
       role: 'twin',
-      text: `I cannot speak on ${matchedRedLine.label} — I only share verified facts from ${link.ownerName}'s Approved Materials (v${vault.version}) and never quote valuations, terms, or commitments. I have flagged your exact question for ${link.ownerName} to answer personally.`,
+      text: `I leave ${matchedRedLine.label} strictly to ${link.ownerName} so nothing gets misquoted. I've passed your question straight to ${link.ownerName} for a personal reply.`,
       escalatedToOwner: true,
       createdAt: new Date().toISOString(),
     };
@@ -1950,7 +2839,7 @@ export async function askReceptionTwin(
         id: `msg_t_${Date.now().toString(36)}_ok`,
         role: 'twin',
         text: matchedItem.approvedAnswer,
-        sourceCitation: `Approved Material v${vault.version} · ${matchedItem.sourceRef}`,
+        sourceCitation: `From ${link.ownerName}'s brief`,
         escalatedToOwner: false,
         createdAt: new Date().toISOString(),
       };
@@ -1958,7 +2847,7 @@ export async function askReceptionTwin(
       reply = {
         id: `msg_t_${Date.now().toString(36)}_uncov`,
         role: 'twin',
-        text: `That topic is not covered in ${link.ownerName}'s Approved Materials (v${vault.version}), so I will not guess or fabricate an answer. I have escalated your question directly to ${link.ownerName}'s Reception Inbox for a personal reply.`,
+        text: `I don't have the exact details on that yet, and I'd rather not guess. I've flagged this for ${link.ownerName} to answer personally.`,
         escalatedToOwner: true,
         createdAt: new Date().toISOString(),
       };
@@ -1970,9 +2859,7 @@ export async function askReceptionTwin(
     materialsVersion: vault.version,
     messages: [...link.messages, guestMsg, reply],
   };
-  const nextLinks = [...links];
-  nextLinks[idx] = updatedLink;
-  writeReceptionLinks(nextLinks);
+  upsertLocalReceptionLink(updatedLink);
 
   return { ok: true, link: updatedLink, reply };
 }
@@ -1984,38 +2871,73 @@ export async function sendDirectGuestMessageToOwner(
   const clean = note.trim();
   if (!clean) return { ok: false, link: null };
 
-  const links = loadReceptionLinks();
-  const idx = links.findIndex((l) => l.token === token);
-  if (idx === -1 || !links[idx].active) return { ok: false, link: null };
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    link?: Record<string, unknown>;
+    [key: string]: unknown;
+  }>(`/api/v1/reception/public/${encodeURIComponent(token)}/direct`, {
+    note: clean,
+  });
 
-  const link = links[idx];
+  const links = loadReceptionLinks();
+  const localMatch = links.find((l) => l.token === token) || null;
+  if (localMatch && !localMatch.active) return { ok: false, link: null };
+
+  let baseLink: ReceptionLink | null = remote?.link
+    ? normalizeReceptionLink(remote.link, localMatch || undefined)
+    : localMatch;
+
+  if (!baseLink && remote?.ok) {
+    const fetched = await fetchPublicReception(token);
+    baseLink = fetched.link;
+  }
+
+  if (!baseLink) {
+    // Support cross-device guest even when localStorage has no prior copy
+    const fetched = await fetchPublicReception(token);
+    baseLink =
+      fetched.link ||
+      (remote?.ok
+        ? {
+            token,
+            ownerName: 'the owner',
+            twinName: 'AI Twin',
+            candidateKey: 'guest',
+            candidateName: 'Invited Guest',
+            candidateOrg: '',
+            intentTitle: 'Private introduction',
+            materialsVersion: 1,
+            active: true,
+            messages: [],
+            createdAt: new Date().toISOString(),
+            counterpartyDecision: 'pending',
+          }
+        : null);
+  }
+
+  if (!baseLink || !baseLink.active) return { ok: false, link: null };
+
   const now = new Date().toISOString();
   const directMsg: ReceptionMessage = {
     id: `msg_direct_${Date.now().toString(36)}`,
     role: 'guest',
-    text: `[Direct to ${link.ownerName}] ${clean}`,
+    text: `Note for ${baseLink.ownerName}: ${clean}`,
     escalatedToOwner: true,
     createdAt: now,
   };
   const ackMsg: ReceptionMessage = {
     id: `msg_ack_${Date.now().toString(36)}`,
     role: 'twin',
-    text: `Delivered directly to ${link.ownerName}'s inbox without AI interpretation. ${link.ownerName} will follow up personally.`,
+    text: `Passed straight to ${baseLink.ownerName} as written — no AI summary in between. ${baseLink.ownerName} will follow up personally.`,
     escalatedToOwner: true,
     createdAt: new Date().toISOString(),
   };
 
   const updatedLink: ReceptionLink = {
-    ...link,
-    messages: [...link.messages, directMsg, ackMsg],
+    ...baseLink,
+    messages: [...baseLink.messages, directMsg, ackMsg],
   };
-  const nextLinks = [...links];
-  nextLinks[idx] = updatedLink;
-  writeReceptionLinks(nextLinks);
-
-  await postBackendJson(`/api/v1/reception/public/${encodeURIComponent(token)}/direct`, {
-    note: clean,
-  });
+  upsertLocalReceptionLink(updatedLink);
 
   return { ok: true, link: updatedLink };
 }
@@ -2024,10 +2946,6 @@ export async function claimReceptionMiniTwin(
   token: string,
   prefs: { focus: string; avoid: string; meetingPreference: string },
 ): Promise<{ ok: boolean; link: ReceptionLink | null }> {
-  const links = loadReceptionLinks();
-  const idx = links.findIndex((l) => l.token === token);
-  if (idx === -1) return { ok: false, link: null };
-
   const claimed: ClaimedMiniTwin = {
     focus: prefs.focus.trim(),
     avoid: prefs.avoid.trim(),
@@ -2035,14 +2953,56 @@ export async function claimReceptionMiniTwin(
     claimedAt: new Date().toISOString(),
   };
 
-  const updatedLink: ReceptionLink = {
-    ...links[idx],
-    miniTwinClaimed: claimed,
-  };
-  const nextLinks = [...links];
-  nextLinks[idx] = updatedLink;
-  writeReceptionLinks(nextLinks);
+  const remote = await postBackendJson<{
+    ok?: boolean;
+    token?: string;
+    claimed?: boolean;
+    link?: Record<string, unknown>;
+    mini_twin?: Record<string, unknown>;
+  }>(`/api/v1/reception/public/${encodeURIComponent(token)}/claim-mini-twin`, {
+    focus_areas: claimed.focus || 'High-signal strategic introductions',
+    deal_breakers: claimed.avoid || 'No unsolicited cold outreach',
+    meeting_preference: claimed.meetingPreference || '20-min focused intro call',
+    consent_confirmed: true,
+  });
 
-  await postBackendJson(`/api/v1/reception/public/${encodeURIComponent(token)}/claim-mini-twin`, claimed);
+  const links = loadReceptionLinks();
+  const localMatch = links.find((l) => l.token === token) || null;
+
+  let baseLink: ReceptionLink | null = remote?.link
+    ? normalizeReceptionLink(remote.link, localMatch || undefined)
+    : localMatch;
+
+  if (!baseLink && remote?.ok) {
+    const fetched = await fetchPublicReception(token);
+    baseLink = fetched.link;
+  }
+
+  if (!baseLink && remote?.ok) {
+    baseLink = {
+      token,
+      ownerName: 'Owner',
+      twinName: 'AI Twin',
+      candidateKey: 'guest',
+      candidateName: 'Invited Guest',
+      candidateOrg: '',
+      intentTitle: 'Private introduction',
+      materialsVersion: 1,
+      active: true,
+      messages: [],
+      createdAt: new Date().toISOString(),
+      counterpartyDecision: 'pending',
+    };
+  }
+
+  if (!baseLink) return { ok: false, link: null };
+
+  const remoteMini = remote?.mini_twin ? normalizeMiniTwin(remote.mini_twin) : undefined;
+  const updatedLink: ReceptionLink = {
+    ...baseLink,
+    miniTwinClaimed: remoteMini || claimed,
+  };
+  upsertLocalReceptionLink(updatedLink);
+
   return { ok: true, link: updatedLink };
 }
