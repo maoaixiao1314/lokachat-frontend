@@ -1614,27 +1614,6 @@ function formatChannelHumanLabel(channel: 'email' | 'x' | 'linkedin' | 'reddit')
   return 'Direct Email';
 }
 
-function formatHandleFromUrl(url?: string): string {
-  if (!url) return '';
-  try {
-    const u = new URL(url);
-    const segs = u.pathname.split('/').filter(Boolean);
-    if (segs.length === 0) return u.hostname;
-    if (u.hostname.includes('x.com') || u.hostname.includes('twitter.com')) {
-      return `@${segs[0].replace(/^@/, '')}`;
-    }
-    if (u.hostname.includes('github.com')) {
-      return `github.com/${segs[0]}`;
-    }
-    if (u.hostname.includes('linkedin.com')) {
-      return `linkedin.com/${segs.slice(0, 2).join('/')}`;
-    }
-    return `${u.hostname}/${segs[0]}`;
-  } catch {
-    return url.slice(0, 36);
-  }
-}
-
 /**
  * Honest, transparent Profile-Grounded Screening Engine used when no Live LLM API key is configured.
  * Grounded 100% in the candidate's real profile facts (name, role, org, bio, social handles, domain)
@@ -1658,14 +1637,51 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
   const candidateFirst = candidate.name.split(/\s+/)[0] || candidate.name;
   const orgName = (candidate.org || 'their venture').trim();
   const roleLabel = (candidate.role || 'Founder').trim();
-  const bioExcerpt = cleanProfileExcerpt(candidate, 108);
+  const bioExcerpt = cleanProfileExcerpt(candidate, 52);
+  const bioHighlight = bioExcerpt
+    .replace(/[.!?…]+$/g, '')
+    .split(/\s+/)
+    .slice(0, 5)
+    .join(' ')
+    .trim();
   const wantFocus = smartClip(cleanIntent, 84);
+  const wantShort = cleanIntent
+    .replace(/^(looking for|find|need|seeking|want)\s+/i, '')
+    .replace(/^(a|an)\s+/i, '')
+    .split(/\s+/)
+    .slice(0, 4)
+    .join(' ')
+    .replace(/[,.;:]+$/, '') || 'founder match';
   const avoidFocus = smartClip(
     (intentCardContext?.avoid || '').replace(/^(?:avoid\s*:\s*)+/i, '').trim(),
     72,
   );
+  const avoidShort = avoidFocus
+    .split(/[,;]/)[0]
+    .trim()
+    .split(/\s+/)
+    .slice(0, 3)
+    .join(' ');
   const approachFocus = smartClip((intentCardContext?.approach || '').trim(), 72);
   const lowerIntent = cleanIntent.toLowerCase();
+
+  let approachShort = 'a focused 15-min scope';
+  if (/(cash-?flow|revenue|mrr|arr|saas|non-dilutive|yield)/.test(lowerIntent)) {
+    approachShort = 'clean non-dilutive terms';
+  } else if (/(seed|fundrais|investor|check|angel|vc|round|pre-seed|capital|lead)/.test(lowerIntent)) {
+    approachShort = 'traction & thesis fit';
+  } else if (/(cto|co-?founder|engineer|principal|talent|ml|webrtc|voice|robotics|hiring)/.test(lowerIntent)) {
+    approachShort = 'founding technical ownership';
+  } else if (/(enterprise|ciso|buyer|pilot|hospital|security|agent|auth|contract)/.test(lowerIntent)) {
+    approachShort = 'a 30-day pilot scope';
+  } else if (approachFocus) {
+    approachShort = approachFocus
+      .replace(/[.!?…]+$/g, '')
+      .split(/\s+/)
+      .slice(0, 4)
+      .join(' ')
+      .toLowerCase();
+  }
 
   const dimensions = computeScoreDimensions(candidate, cleanIntent);
   const weighted = Math.round(
@@ -1687,80 +1703,49 @@ export function buildGroundedPreviewPreChat(params: RunTwinPreChatParams): TwinP
         ? 'reddit'
         : 'email';
   const channelLabel = formatChannelHumanLabel(recommendedChannel);
+  const shortRole = roleLabel.split(/[,|·]/)[0].trim().split(/\s+/).slice(0, 2).join(' ') || 'Founder';
+  const shortOrg = orgName.split(/\s+/).slice(0, 2).join(' ');
 
-  const reachableChannelsList = [
-    candidate.twitterUrl ? `X (${formatHandleFromUrl(candidate.twitterUrl)})` : '',
-    candidate.linkedinUrl ? `LinkedIn` : '',
-    candidate.githubUrl ? `GitHub (${formatHandleFromUrl(candidate.githubUrl)})` : '',
-    candidate.domain ? candidate.domain : '',
-  ].filter(Boolean);
-
-  // Intent-specific Round 2 & Round 3 exchanges (concise 1–2 sentences, natural private-agent voice)
-  let proxyProbe = `Before I bring this to ${candidateFirst}, what's the concrete mutual upside — and can the first conversation stay tight at 15 minutes?`;
-  let twinAnswer = `${ownerName} keeps first calls focused at 15 minutes with real context shared beforehand${avoidFocus ? `, intentionally steering clear of ${avoidFocus}` : ''}.`;
-
-  if (/(cash-?flow|revenue|mrr|arr|saas|non-dilutive|yield)/.test(lowerIntent)) {
-    proxyProbe = `Before I surface this to ${candidateFirst}, is this a clean founder-to-founder recurring-revenue structure, or an equity pitch in disguise?`;
-    twinAnswer = `Direct founder-to-founder with transparent non-dilutive terms and a 15-minute unit-economics review${avoidFocus ? ` — no ${avoidFocus}` : ''}.`;
-  } else if (/(seed|fundrais|investor|check|angel|vc|round|pre-seed|capital|lead)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} only takes meetings where stage and thesis line up cleanly. What traction signal and round focus should I pass along?`;
-    twinAnswer = `${ownerName} is sharing concrete traction numbers and round focus up front so the first 15 minutes are pure thesis fit${avoidFocus ? `, explicitly avoiding ${avoidFocus}` : ''}.`;
-  } else if (/(cto|co-?founder|engineer|principal|talent|ml|webrtc|voice|robotics|hiring)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} only engages on high-ownership technical scopes with real autonomy. What's the core systems problem and founding mandate?`;
-    twinAnswer = `Hands-on architectural ownership from day one, clear founding equity, and a sharp technical walkthrough${avoidFocus ? ` — steering well clear of ${avoidFocus}` : ''}.`;
-  } else if (/(enterprise|ciso|buyer|pilot|hospital|security|agent|auth|contract)/.test(lowerIntent)) {
-    proxyProbe = `${candidateFirst} skips generic vendor demos unless security and near-term ROI are concrete. What measurable problem gets solved in the first 30 days?`;
-    twinAnswer = `A bounded 30-day pilot with verifiable week-one metrics and direct engineering support${avoidFocus ? `, without ${avoidFocus}` : ''}.`;
-  }
-
-  const approachClause = approachFocus
-    ? ` We're planning to open with ${approachFocus}.`
-    : '';
-  const cleanBioSentence = /[.!?…]$/.test(bioExcerpt) ? bioExcerpt : `${bioExcerpt}.`;
-
+  // Crisp 4-round Twin ↔ Proxy Twin pre-chat (strictly 1 punchy sentence, <= 18 words per round)
   const turns: TwinPreChatTurn[] = [
     {
       round: 1,
       speaker: 'my_twin',
       speakerName: myTwin.name,
-      role: 'Your 1:1 Twin',
-      message: `Hi — I'm ${myTwin.name}, reaching out for ${ownerName} around ${wantFocus}. ${candidate.name}'s work as ${roleLabel} at ${orgName} stood out right away.${approachClause} Worth checking if our priorities overlap?`,
+      role: 'Your Twin',
+      message: `Looking for a ${wantShort} — is ${candidateFirst} open to a direct founder conversation?`,
     },
     {
       round: 2,
       speaker: 'target_twin',
-      speakerName: `${candidateFirst}'s Proxy Twin`,
-      role: `Proxy Twin · ${orgName}`,
-      message: `There's real overlap with ${candidateFirst}'s focus at ${orgName} — ${cleanBioSentence} ${proxyProbe}`,
+      speakerName: `${candidateFirst}'s Twin`,
+      role: `Twin · ${shortOrg}`,
+      message: `Focused on ${shortRole} work at ${shortOrg}${bioHighlight ? ` (${bioHighlight})` : ''}. Needs high-conviction scope, zero spam.`,
     },
     {
       round: 3,
       speaker: 'my_twin',
       speakerName: myTwin.name,
-      role: 'Your 1:1 Twin',
-      message: `${twinAnswer} Neither side gets pinged until both ${ownerName} and ${candidateFirst} opt in.`,
+      role: 'Your Twin',
+      message: `Direct founder-to-founder, aligned on ${approachShort}, 100% private until both sides opt in.`,
     },
     {
       round: 4,
       speaker: 'target_twin',
-      speakerName: `${candidateFirst}'s Proxy Twin`,
-      role: `Proxy Twin · ${orgName}`,
-      message: `That checks ${candidateFirst}'s key boxes (${dimensions.domainFit}/100 domain alignment). I'll put a short brief in front of ${candidateFirst} on my side${reachableChannelsList.length > 0 ? ` — ${channelLabel} is the cleanest path once both sides say yes` : ''}; if ${ownerName} gives the green light too, let's open the intro.`,
+      speakerName: `${candidateFirst}'s Twin`,
+      role: `Twin · ${shortOrg}`,
+      message: `${dimensions.domainFit}/100 domain fit — ready for a private match card if you both say yes.`,
     },
   ];
 
-  // Editorial 1-sentence Key Takeaway — zero parenthesized raw bio paste!
-  const cleanApproachEnd = approachFocus.replace(/[.…]+$/, '');
-  const synergySummary = cleanApproachEnd
-    ? `${candidate.name} (${roleLabel}, ${orgName}) maps cleanly to ${wantFocus}, with ${channelLabel} ready for a focused opening led by ${cleanApproachEnd}.`
-    : `${candidate.name} brings hands-on ${roleLabel} depth at ${orgName} that lines up with ${wantFocus}, backed by a direct ${channelLabel} path.`;
+  // Crisp 1-sentence AI insight (<= 18 words)
+  const synergySummary = `${candidate.name} (${shortRole}, ${shortOrg}) fits ${wantShort} with a direct ${channelLabel} warm path.`;
 
+  // 3 ultra-short 2-word highlight pills
   const objectionsResolved = [
-    `Confirmed ${roleLabel} ownership & domain overlap at ${orgName}`,
-    avoidFocus
-      ? `Filtered against avoid criteria (${smartClip(avoidFocus, 48)})`
-      : `Scoped to a concise 15-minute first conversation`,
-    `Cleanest warm route identified via ${channelLabel}`,
+    `${shortRole} fit`,
+    avoidShort ? `No ${avoidShort.split(/\s+/).slice(0, 1).join('')}` : 'Direct scope',
+    `${channelLabel} path`,
   ];
 
   const subjectIntent = smartClip(cleanIntent, 38);
@@ -2065,7 +2050,7 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
             myTwin.thesis ? `Owner Thesis: ${myTwin.thesis}` : '',
             `You are initiating a private Agent-to-Agent pre-qualification handshake with ${candidate.name}'s Proxy Twin.`,
             `Target Real Profile:\n${candidateContext}`,
-            `Task (Round 1 of ${totalRounds}): Deliver a crisp, zero-fluff 2-3 sentence opening pitch grounded specifically in ${candidate.name}'s real work at ${candidate.org}, and ask ONE sharp qualifying question to verify mutual fit.`,
+            `Task (Round 1 of ${totalRounds}): Write ONE punchy sentence (strictly <= 18 words) grounded in ${candidate.name}'s work at ${candidate.org}, asking if they're open to a direct founder chat.`,
           ]
             .filter(Boolean)
             .join('\n')
@@ -2073,7 +2058,7 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
             `You are ${myTwin.name}, the 1:1 Personal AI Twin representing ${ownerName}.`,
             `Intent: "${intent}"`,
             `Conversation so far:\n${transcriptSoFar}`,
-            `Task (Round ${r} of ${totalRounds}): Directly address the constraint or diligence question raised by ${candidateFirst}'s Proxy Twin in 2-3 sharp sentences, propose a concrete low-friction structure/upside, and ask if we should unlock a warm human intro.`,
+            `Task (Round ${r} of ${totalRounds}): Answer ${candidateFirst}'s Twin in ONE crisp sentence (strictly <= 18 words), confirming private double opt-in and clear scope.`,
           ].join('\n')
       : r < totalRounds
         ? [
@@ -2081,13 +2066,13 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
             candidateContext,
             `Incoming Intent from ${myTwin.name} (representing ${ownerName}): "${intent}"`,
             `Conversation so far:\n${transcriptSoFar}`,
-            `Task (Round ${r} of ${totalRounds}): Respond candidly as ${candidateFirst}'s protective Proxy Twin in 2-3 sentences. Acknowledge what actually overlaps with ${candidate.org}'s real focus, and raise ONE realistic diligence objection, bandwidth filter, or deal criterion that must be met.`,
+            `Task (Round ${r} of ${totalRounds}): Reply candidly as ${candidateFirst}'s Twin in ONE crisp sentence (strictly <= 18 words) stating their focus at ${candidate.org} and key bar.`,
           ].join('\n')
         : [
             `You are the Proxy AI Twin of ${candidate.name} (${candidate.role}), strictly grounded in their real profile:`,
             candidateContext,
             `Conversation so far:\n${transcriptSoFar}`,
-            `Task (Final Round ${r} of ${totalRounds}): Deliver ${candidateFirst}'s honest qualification verdict in 2-3 crisp sentences — state clearly whether this is a strong match, worth a quick 15-min call, or a pass, and specify the exact hook that will get ${candidateFirst} to reply fast.`,
+            `Task (Final Round ${r} of ${totalRounds}): Deliver ${candidateFirst}'s verdict in ONE crisp sentence (strictly <= 18 words) confirming domain fit and readiness for a private match card if both say yes.`,
           ].join('\n');
 
     const llmRes = await callDirectLlm({
@@ -2131,8 +2116,8 @@ export async function runTwinPreChat(params: RunTwinPreChatParams): Promise<Twin
     `  "mutualFitScore": 0-100 integer grounded honestly in the transcript,`,
     `  "dimensions": {"domainFit": 0-100, "stageAlignment": 0-100, "dealUrgency": 0-100, "warmPath": 0-100},`,
     `  "verdict": "strong_match" | "worth_exploring" | "pass",`,
-    `  "synergySummary": "1 crisp sentence summarizing why both sides fit (or don't)",`,
-    `  "objectionsResolved": ["short bullet 1", "short bullet 2"],`,
+    `  "synergySummary": "1 crisp sentence (<= 18 words) summarizing why both sides fit",`,
+    `  "objectionsResolved": ["2-word highlight 1", "2-word highlight 2", "2-word highlight 3"],`,
     `  "recommendedChannel": "email" | "x" | "linkedin" | "reddit",`,
     `  "warmIntroEmailSubject": "<= 55 char sharp subject referencing Twin pre-match",`,
     `  "warmIntroEmail": "70-95 word warm intro email mentioning ${myTwin.name} already aligned with their profile & linking ${roomUrl}",`,

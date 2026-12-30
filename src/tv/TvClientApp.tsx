@@ -108,7 +108,6 @@ import { realtimeVoiceClient, type RealtimeVoiceState } from './realtimeVoiceCli
 import { resolveVoiceProfile, voiceEngine } from './voiceEngine';
 import { webrtcClient, type WebRtcConnectionState } from './webrtcClient';
 import {
-  applyInterventionToCard,
   buildBoardyCcIntro,
   buildBoardyCcMailtoUrl,
   buildDefaultIntentCard,
@@ -116,7 +115,6 @@ import {
   computeFitPathTiming,
   computeLedgerStats,
   createReceptionLink,
-  fetchInterventions,
   fetchPlaybooksForCandidate,
   loadApprovedMaterials,
   loadIntentCard,
@@ -136,8 +134,6 @@ import {
   type CalibrationTrialResult,
   type FitPathTimingScore,
   type IntentCard,
-  type InterventionCategory,
-  type InterventionPoint,
   type LockedBet,
   type OutcomeReason,
   type OutcomeStage,
@@ -446,6 +442,335 @@ function shapeIntentCardForRequest(rawQuery: string, matchedIdea?: IdeaItem | nu
   return saveIntentCard(base);
 }
 
+type AiFilterChipKind = 'include' | 'exclude';
+
+interface AiFilterChip {
+  id: string;
+  label: string;
+  kind: AiFilterChipKind;
+}
+
+interface AiSuggestedChip {
+  id: string;
+  label: string;
+  kind: AiFilterChipKind;
+}
+
+function normalizeChipPhrase(raw: string, maxWords = 4): string {
+  const cleaned = raw
+    .replace(/["'“”‘’]/g, '')
+    .replace(/[.,;:!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.split(/\s+/).slice(0, maxWords).join(' ');
+}
+
+function parseUserFilterInput(raw: string): AiFilterChip | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const excludeMatch = trimmed.match(/^(?:no|not|without|avoid|exclude|skip|-)\s+(.+)$/i);
+  if (excludeMatch) {
+    const core = normalizeChipPhrase(excludeMatch[1], 3);
+    if (!core) return null;
+    const cap = core.charAt(0).toUpperCase() + core.slice(1);
+    const label = /^no\s/i.test(cap) ? cap : `No ${core.toLowerCase()}`;
+    return {
+      id: `exc_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+      label,
+      kind: 'exclude',
+    };
+  }
+  const cleanInclude = trimmed.replace(/^(?:only|must\s+have|must|prefer|with|has|add|filter\s+by|filter|in)\s+/i, '');
+  const core = normalizeChipPhrase(cleanInclude || trimmed, 4);
+  if (!core) return null;
+  const label = core.charAt(0).toUpperCase() + core.slice(1);
+  return {
+    id: `inc_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    label,
+    kind: 'include',
+  };
+}
+
+function isRefinementFollowUp(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/^(?:no|not|without|avoid|exclude|skip|only|must|prefer|with|has|add|filter|-)\b/i.test(trimmed)) {
+    return true;
+  }
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  return words.length <= 5 && trimmed.length <= 44;
+}
+
+function deriveInitialAiChips(query: string, card: IntentCard): AiFilterChip[] {
+  const raw = (query || card.want || '').trim();
+  const lower = raw.toLowerCase();
+  const chips: AiFilterChip[] = [];
+
+  if (/(cto|co-?founder|webrtc|voice|engineer|principal|ml|robotics|hiring)/.test(lower)) {
+    chips.push({
+      id: 'inc_founding_cto',
+      label: /co-?founder/.test(lower) ? 'Technical co-founder' : 'Founding CTO',
+      kind: 'include',
+    });
+    chips.push({
+      id: 'inc_domain_voice',
+      label: /webrtc/.test(lower)
+        ? 'Voice AI · WebRTC'
+        : /robotics/.test(lower)
+          ? 'Robotics systems'
+          : /voice/.test(lower)
+            ? 'Voice AI'
+            : 'AI systems',
+      kind: 'include',
+    });
+    chips.push({ id: 'inc_hands_on', label: 'Hands-on builder', kind: 'include' });
+    chips.push({ id: 'exc_agencies', label: 'No agencies', kind: 'exclude' });
+    chips.push({ id: 'exc_recruiters', label: 'No recruiters', kind: 'exclude' });
+    return chips;
+  }
+
+  if (/(seed|investor|angel|vc|check|round|pre-seed|capital|fundrais)/.test(lower)) {
+    chips.push({ id: 'inc_seed_inv', label: 'Seed investors', kind: 'include' });
+    chips.push({
+      id: 'inc_check_size',
+      label: /100k|check/i.test(lower) ? '$100K+ checks' : 'Active check-writer',
+      kind: 'include',
+    });
+    chips.push({
+      id: 'inc_ai_infra',
+      label: /infra/.test(lower) ? 'AI infra' : 'AI & deep tech',
+      kind: 'include',
+    });
+    chips.push({ id: 'exc_scouts', label: 'No passive scouts', kind: 'exclude' });
+    chips.push({ id: 'exc_brokers', label: 'No brokers', kind: 'exclude' });
+    return chips;
+  }
+
+  if (/(saas|profitable|mrr|arr|cash-?flow|revenue|listing|acquir|yield)/.test(lower)) {
+    chips.push({ id: 'inc_b2b_saas', label: 'B2B AI SaaS', kind: 'include' });
+    chips.push({ id: 'inc_profitable', label: 'Profitable MRR', kind: 'include' });
+    chips.push({ id: 'inc_direct_founder', label: 'Direct founder', kind: 'include' });
+    chips.push({ id: 'exc_brokers', label: 'No brokers', kind: 'exclude' });
+    chips.push({ id: 'exc_agencies', label: 'No agencies', kind: 'exclude' });
+    return chips;
+  }
+
+  if (/(enterprise|ciso|buyer|security|agent auth|governance|procurement|pilot)/.test(lower)) {
+    chips.push({ id: 'inc_ciso', label: 'Enterprise CISO', kind: 'include' });
+    chips.push({
+      id: 'inc_security',
+      label: /auth|identity/.test(lower) ? 'AI agent auth' : 'AI security',
+      kind: 'include',
+    });
+    chips.push({ id: 'inc_budget', label: 'Budget owner', kind: 'include' });
+    chips.push({ id: 'exc_resellers', label: 'No resellers', kind: 'exclude' });
+    chips.push({ id: 'exc_consultants', label: 'No consultants', kind: 'exclude' });
+    return chips;
+  }
+
+  const stop = new Set([
+    'find', 'looking', 'for', 'need', 'want', 'seeking', 'with', 'that', 'this',
+    'who', 'are', 'and', 'the', 'our', 'your', 'about', 'into', 'from', 'best',
+  ]);
+  const tokens = raw
+    .replace(/[^a-zA-Z0-9$+-/\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !stop.has(w.toLowerCase()));
+  if (tokens.length >= 2) {
+    const firstPhrase = tokens.slice(0, 2).join(' ');
+    chips.push({
+      id: `inc_${firstPhrase.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+      label: firstPhrase.charAt(0).toUpperCase() + firstPhrase.slice(1),
+      kind: 'include',
+    });
+  } else if (tokens.length === 1) {
+    chips.push({
+      id: `inc_${tokens[0].toLowerCase()}`,
+      label: tokens[0].charAt(0).toUpperCase() + tokens[0].slice(1),
+      kind: 'include',
+    });
+  }
+  if (tokens.length >= 4) {
+    const secondPhrase = tokens.slice(2, 4).join(' ');
+    chips.push({
+      id: `inc_${secondPhrase.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+      label: secondPhrase.charAt(0).toUpperCase() + secondPhrase.slice(1),
+      kind: 'include',
+    });
+  }
+  chips.push({ id: 'inc_direct_founder', label: 'Direct founder', kind: 'include' });
+  chips.push({ id: 'exc_agencies', label: 'No agencies', kind: 'exclude' });
+  return chips;
+}
+
+function deriveAiSuggestedChips(activeChips: AiFilterChip[], query: string): AiSuggestedChip[] {
+  const activeLabels = new Set(activeChips.map((c) => c.label.toLowerCase()));
+  const lower = (query || '').toLowerCase();
+  const candidates: AiSuggestedChip[] = /(seed|investor|angel|vc|check|round|capital)/.test(lower)
+    ? [
+        { id: 'sug_ex_founder', label: 'Ex-founder', kind: 'include' },
+        { id: 'sug_linkedin_warm', label: 'LinkedIn warm', kind: 'include' },
+        { id: 'sug_series_a', label: 'Lead check', kind: 'include' },
+        { id: 'sug_open_source', label: 'Open-source', kind: 'include' },
+      ]
+    : /(enterprise|ciso|buyer|security|pilot)/.test(lower)
+      ? [
+          { id: 'sug_linkedin_warm', label: 'LinkedIn warm', kind: 'include' },
+          { id: 'sug_ex_founder', label: 'Ex-founder', kind: 'include' },
+          { id: 'sug_fast_pilot', label: 'Fast pilot', kind: 'include' },
+          { id: 'sug_open_source', label: 'Open-source', kind: 'include' },
+        ]
+      : [
+          { id: 'sug_open_source', label: 'Open-source', kind: 'include' },
+          { id: 'sug_ex_founder', label: 'Ex-founder', kind: 'include' },
+          { id: 'sug_linkedin_warm', label: 'LinkedIn warm', kind: 'include' },
+          { id: 'sug_shipped_ai', label: 'Shipped AI', kind: 'include' },
+        ];
+
+  return candidates.filter((c) => !activeLabels.has(c.label.toLowerCase())).slice(0, 2);
+}
+
+function expandChipKeywords(label: string): string[] {
+  const clean = label.replace(/^no\s+/i, '').trim().toLowerCase();
+  const out = new Set<string>(
+    clean
+      .replace(/[^a-z0-9$+-/\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2),
+  );
+  if (/open[- ]?source|oss|github/.test(clean)) {
+    ['github', 'open-source', 'open source', 'oss', 'maintainer', 'repo'].forEach((w) => out.add(w));
+  }
+  if (/ex-?founder|founder/.test(clean)) {
+    ['founder', 'co-founder', 'cofounder', 'ceo', 'cto', 'built', 'exited'].forEach((w) => out.add(w));
+  }
+  if (/linkedin/.test(clean)) {
+    ['linkedin'].forEach((w) => out.add(w));
+  }
+  if (/voice|webrtc/.test(clean)) {
+    ['voice', 'audio', 'speech', 'webrtc', 'realtime', 'real-time', 'ai'].forEach((w) => out.add(w));
+  }
+  if (/cto|hands-on|builder|technical/.test(clean)) {
+    ['cto', 'engineer', 'architect', 'builder', 'principal', 'staff', 'github', 'ship'].forEach((w) => out.add(w));
+  }
+  if (/seed|investor|check|angel/.test(clean)) {
+    ['seed', 'investor', 'angel', 'partner', 'vc', 'fund', 'capital', 'check'].forEach((w) => out.add(w));
+  }
+  if (/saas|mrr|profitable/.test(clean)) {
+    ['saas', 'b2b', 'mrr', 'arr', 'revenue', 'profitable', 'ai', 'founder'].forEach((w) => out.add(w));
+  }
+  if (/ciso|enterprise|security|budget|pilot/.test(clean)) {
+    ['ciso', 'security', 'enterprise', 'vp', 'head', 'chief', 'auth', 'identity', 'agent'].forEach((w) => out.add(w));
+  }
+  if (/agenc/.test(clean)) {
+    ['agency', 'agencies', 'outsourcing', 'studio', 'dev shop'].forEach((w) => out.add(w));
+  }
+  if (/recruit/.test(clean)) {
+    ['recruiter', 'recruiting', 'staffing', 'talent', 'headhunt'].forEach((w) => out.add(w));
+  }
+  if (/consult/.test(clean)) {
+    ['consultant', 'consulting', 'advisory', 'advisor'].forEach((w) => out.add(w));
+  }
+  if (/broker|reseller|scout/.test(clean)) {
+    ['broker', 'middleman', 'reseller', 'scout', 'intermediary'].forEach((w) => out.add(w));
+  }
+  return Array.from(out);
+}
+
+function scorePersonAgainstAiChips(
+  person: PlatformPerson,
+  chips: AiFilterChip[],
+): { delta: number; matchedIncludes: number; hitExclude: boolean } {
+  if (chips.length === 0) return { delta: 0, matchedIncludes: 0, hitExclude: false };
+  const haystack = [
+    person.name,
+    person.role,
+    person.org,
+    person.bio,
+    person.companyDescription,
+    person.evidenceSnippet,
+    ...(person.reasons || []),
+    person.linkedinUrl ? 'linkedin warm' : '',
+    person.githubUrl ? 'github open-source open source oss' : '',
+    person.twitterUrl ? 'x twitter active' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  let delta = 0;
+  let matchedIncludes = 0;
+  let hitExclude = false;
+
+  for (const chip of chips) {
+    const kws = expandChipKeywords(chip.label);
+    const matched = kws.some((kw) => haystack.includes(kw));
+    if (chip.kind === 'include') {
+      if (matched) {
+        matchedIncludes += 1;
+        delta += 14;
+      }
+    } else if (matched) {
+      hitExclude = true;
+      delta -= 40;
+    }
+  }
+
+  return { delta, matchedIncludes, hitExclude };
+}
+
+function applyAiChipsToIntentCard(baseCard: IntentCard, chips: AiFilterChip[]): IntentCard {
+  const includes = chips.filter((c) => c.kind === 'include').map((c) => c.label);
+  const excludes = chips
+    .filter((c) => c.kind === 'exclude')
+    .map((c) => c.label.replace(/^no\s+/i, '').trim())
+    .filter(Boolean);
+  return saveIntentCard({
+    ...baseCard,
+    want: includes.length > 0 ? includes.join(' · ') : baseCard.want,
+    avoid: excludes.length > 0 ? excludes.join(', ') : '',
+    version: baseCard.version + 1,
+  });
+}
+
+function extractCompactHighlightPills(
+  person: PlatformPerson,
+  prechat?: TwinPreChatResult,
+): string[] {
+  const raw = (prechat?.objectionsResolved || []).slice(0, 3);
+  const pills: string[] = [];
+  for (const item of raw) {
+    const clean = item
+      .replace(/^(confirmed|verified|filtered against|scoped to|cleanest warm route identified via)\s+/i, '')
+      .replace(/\(.*?\)/g, '')
+      .trim();
+    const words = clean.split(/\s+/).filter(Boolean);
+    if (words.length > 0 && words.length <= 3) {
+      pills.push(words.join(' '));
+    }
+  }
+  if (pills.length < 3) {
+    const roleShort = (person.role || 'Founder').split(/[,|·/]/)[0].trim().split(/\s+/).slice(0, 2).join(' ');
+    const fallbacks = [
+      `${roleShort} fit`,
+      person.githubUrl ? 'Active builder' : person.org ? `At ${person.org.split(/\s+/)[0]}` : 'Direct scope',
+      person.linkedinUrl
+        ? 'LinkedIn path'
+        : person.twitterUrl
+          ? 'Direct X path'
+          : 'Direct email',
+    ];
+    for (const fb of fallbacks) {
+      if (pills.length >= 3) break;
+      if (!pills.some((p) => p.toLowerCase() === fb.toLowerCase())) {
+        pills.push(fb);
+      }
+    }
+  }
+  return pills.slice(0, 3);
+}
+
 export const TvClientApp: React.FC = () => {
   const privy = usePrivyBridge();
   // ---------------- 2-Step Journey Onboarding Gate ----------------
@@ -532,22 +857,24 @@ export const TvClientApp: React.FC = () => {
   });
   const [isOwnerPreviewingReception, setIsOwnerPreviewingReception] = useState(false);
 
-  // Capability 1: Live Intent Strip + One-at-a-Time Suggestion + 5-Person Calibration Modal
+  // Capability 1: Happenstance-Style AI Live Filter Chips + 5-Person Calibration Modal
   const [intentCard, setIntentCard] = useState<IntentCard>(() => loadIntentCard());
   const intentCardRef = useRef<IntentCard>(intentCard);
-  const [intentDrawerOpen, setIntentDrawerOpen] = useState(false);
-  const [intentCardEditing, setIntentCardEditing] = useState(false);
+  const [aiFilterChips, setAiFilterChips] = useState<AiFilterChip[]>(() =>
+    deriveInitialAiChips(intentCard.want, intentCard),
+  );
+  const aiFilterChipsRef = useRef<AiFilterChip[]>(aiFilterChips);
+  const [inlineChipInputOpen, setInlineChipInputOpen] = useState(false);
+  const [inlineChipDraft, setInlineChipDraft] = useState('');
+  const inlineChipInputRef = useRef<HTMLInputElement | null>(null);
   const [rerankingIntent, setRerankingIntent] = useState(false);
   const [followUpScanning, setFollowUpScanning] = useState(false);
-  const [intentHighlightField, setIntentHighlightField] = useState<'want' | 'avoid' | 'approach' | null>(null);
-  const intentHighlightTimerRef = useRef<number | null>(null);
-  const [activeIntervention, setActiveIntervention] = useState<InterventionPoint | null>(null);
-  const [interventionLoading, setInterventionLoading] = useState(false);
-  const [rejectedInterventionCategories, setRejectedInterventionCategories] = useState<
-    InterventionCategory[]
-  >([]);
-  const [seenInterventionIds, setSeenInterventionIds] = useState<string[]>([]);
-  const [interventionsReviewed, setInterventionsReviewed] = useState(0);
+  const [optInSpotlightModal, setOptInSpotlightModal] = useState<{
+    person: PlatformPerson;
+    session?: TwinPreChatResult;
+    receptionLink: ReceptionLink;
+  } | null>(null);
+  const [optInLinkCopied, setOptInLinkCopied] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [calibrationVerdicts, setCalibrationVerdicts] = useState<
     Record<string, { verdict: 'right' | 'wrong'; reason?: CalibrationRejectReason }>
@@ -812,6 +1139,16 @@ export const TvClientApp: React.FC = () => {
   useEffect(() => {
     intentCardRef.current = intentCard;
   }, [intentCard]);
+
+  useEffect(() => {
+    aiFilterChipsRef.current = aiFilterChips;
+  }, [aiFilterChips]);
+
+  useEffect(() => {
+    if (inlineChipInputOpen) {
+      inlineChipInputRef.current?.focus();
+    }
+  }, [inlineChipInputOpen]);
 
   useEffect(() => {
     latestCalibrationRef.current = latestCalibration;
@@ -1205,12 +1542,14 @@ export const TvClientApp: React.FC = () => {
 
     const scored = filtered.map((p) => {
       const fpt = computeFitPathTiming(p, intentCard, latestCalibration);
+      const chipEval = scorePersonAgainstAiChips(p, aiFilterChips);
       const calBias = rightSet.has(p.key) ? 2 : wrongSet.has(p.key) ? -2 : 0;
       const pc = prechatByKey[p.key];
       return {
         person: p,
         product: fpt.product,
         tieBreaker: fpt.tieBreaker ?? 0,
+        chipDelta: chipEval.delta,
         calBias,
         fitScore: pc ? pc.mutualFitScore : p.matchPct,
       };
@@ -1219,12 +1558,43 @@ export const TvClientApp: React.FC = () => {
     return scored
       .sort((a, b) => {
         if (b.calBias !== a.calBias) return b.calBias - a.calBias;
+        if (b.chipDelta !== a.chipDelta) return b.chipDelta - a.chipDelta;
         if (b.product !== a.product) return b.product - a.product;
         if (b.tieBreaker !== a.tieBreaker) return b.tieBreaker - a.tieBreaker;
         return b.fitScore - a.fitScore;
       })
       .map((item) => item.person);
-  }, [huntPlatformFilter, huntedPeople, intentCard, latestCalibration, prechatByKey]);
+  }, [aiFilterChips, huntPlatformFilter, huntedPeople, intentCard, latestCalibration, prechatByKey]);
+
+  const funnelMatchedCount = useMemo(() => {
+    const pool = visibleHuntedPeople;
+    if (pool.length === 0) return 0;
+    const includeChips = aiFilterChips.filter((c) => c.kind === 'include');
+    const excludeChips = aiFilterChips.filter((c) => c.kind === 'exclude');
+    let strongCount = 0;
+    let nonExcludedCount = 0;
+    for (const p of pool) {
+      const ev = scorePersonAgainstAiChips(p, aiFilterChips);
+      if (!ev.hitExclude) {
+        nonExcludedCount += 1;
+        if (includeChips.length === 0 || ev.matchedIncludes > 0) {
+          strongCount += 1;
+        }
+      }
+    }
+    const base = strongCount > 0 ? strongCount : nonExcludedCount;
+    const specificityFactor = Math.max(
+      0.3,
+      1 - Math.max(0, includeChips.length - 1) * 0.14 - excludeChips.length * 0.08,
+    );
+    const refined = Math.round(base * specificityFactor);
+    return Math.max(Math.min(3, pool.length), Math.min(pool.length, refined));
+  }, [aiFilterChips, visibleHuntedPeople]);
+
+  const aiSuggestedChips = useMemo(
+    () => deriveAiSuggestedChips(aiFilterChips, activeQueryLabel || intentCard.want),
+    [activeQueryLabel, aiFilterChips, intentCard.want],
+  );
 
   // 2 spacious, ultra-clean slow-gliding porcelain intent lanes (leaves generous room for 100x Finder + Live People Preview!)
   const tracks = useMemo(() => {
@@ -1264,9 +1634,18 @@ export const TvClientApp: React.FC = () => {
     }
   }, []);
 
-  // Close floating topbar / open-web / voice-room popovers & calibration modal on outside click or Escape
+  // Close floating topbar / open-web / voice-room popovers & modals on outside click or Escape
   useEffect(() => {
-    if (!profileMenuOpen && !openWebMenuOpen && !voiceMoreMenuOpen && !calibrationOpen) return;
+    if (
+      !profileMenuOpen &&
+      !openWebMenuOpen &&
+      !voiceMoreMenuOpen &&
+      !calibrationOpen &&
+      !optInSpotlightModal &&
+      !inlineChipInputOpen
+    ) {
+      return;
+    }
     const onPointerDown = (ev: MouseEvent) => {
       const target = ev.target as Node | null;
       if (profileMenuOpen && profileMenuRef.current && target && !profileMenuRef.current.contains(target)) {
@@ -1285,6 +1664,8 @@ export const TvClientApp: React.FC = () => {
         setOpenWebMenuOpen(false);
         setVoiceMoreMenuOpen(false);
         setCalibrationOpen(false);
+        setOptInSpotlightModal(null);
+        setInlineChipInputOpen(false);
       }
     };
     window.addEventListener('mousedown', onPointerDown);
@@ -1293,7 +1674,14 @@ export const TvClientApp: React.FC = () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [calibrationOpen, openWebMenuOpen, profileMenuOpen, voiceMoreMenuOpen]);
+  }, [
+    calibrationOpen,
+    inlineChipInputOpen,
+    openWebMenuOpen,
+    optInSpotlightModal,
+    profileMenuOpen,
+    voiceMoreMenuOpen,
+  ]);
 
   // Auto-run 100x Open-Web Swarm on mount so Landing IMMEDIATELY displays 35-40+ real people + live 4-platform counts!
   // Honors initial mandate saved from Onboarding Step 2 (`loka.web.initial_idea.v1`).
@@ -1568,9 +1956,6 @@ export const TvClientApp: React.FC = () => {
     return () => {
       clearLoungeRevealTimers();
       clearHuntScanTimers();
-      if (intentHighlightTimerRef.current !== null) {
-        window.clearTimeout(intentHighlightTimerRef.current);
-      }
     };
   }, [clearLoungeRevealTimers, clearHuntScanTimers]);
 
@@ -1937,7 +2322,7 @@ export const TvClientApp: React.FC = () => {
     [executeInitialHunt, ideas, selectedIdea],
   );
 
-  // Zero-Intercept Direct Search: silently shapes Intent Card + fetches tip in background + immediately enters Results!
+  // Zero-Intercept Direct Search: silently shapes Intent Card + derives AI Live Filter Chips + immediately enters Results!
   const prepareIntentAndSearch = useCallback(
     (
       rawQuery: string,
@@ -1950,23 +2335,12 @@ export const TvClientApp: React.FC = () => {
       const shaped = shapeIntentCardForRequest(clean || effectiveLabel, matchedIdea);
       intentCardRef.current = shaped;
       setIntentCard(shaped);
-      setIntentCardEditing(false);
-      setIntentDrawerOpen(false);
+      const nextChips = deriveInitialAiChips(clean || effectiveLabel, shaped);
+      aiFilterChipsRef.current = nextChips;
+      setAiFilterChips(nextChips);
+      setInlineChipInputOpen(false);
+      setInlineChipDraft('');
       setCalibrationOpen(false);
-      setIntentHighlightField(null);
-
-      // Fetch a tailored suggestion in background without ever blocking the user
-      setInterventionLoading(true);
-      setSeenInterventionIds([]);
-      setRejectedInterventionCategories([]);
-      void fetchInterventions(shaped, [], [], 0)
-        .then((pt) => {
-          setActiveIntervention(pt);
-          setSeenInterventionIds([pt.id.replace(/_\d+$/, '')]);
-        })
-        .finally(() => {
-          setInterventionLoading(false);
-        });
 
       launchConsumerSearch(clean || effectiveLabel, matchedIdea, effectiveLabel, shaped, isFollowUp);
     },
@@ -1999,36 +2373,18 @@ export const TvClientApp: React.FC = () => {
     [intentAmplifierInput, intentCard.want, prepareIntentAndSearch, selectedIdea],
   );
 
-  const handleAmplifyAndHuntSubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      const raw = intentAmplifierInput.trim();
-      if (!raw) {
-        if (hasSearched && selectedIdea) {
-          prepareIntentAndSearch(
-            activeQueryLabel || selectedIdea.title,
-            selectedIdea,
-            activeQueryLabel || selectedIdea.title,
-            true,
-          );
-        }
-        return;
-      }
-      prepareIntentAndSearch(raw, null, raw, hasSearched);
-    },
-    [activeQueryLabel, hasSearched, intentAmplifierInput, prepareIntentAndSearch, selectedIdea],
-  );
-
   // Instant in-place re-rank & Twin pre-chat refresh (no full-screen scan overlay!)
   const rerankAndRefreshLounge = useCallback(
     async (
       nextCard: IntentCard,
       nextCalibration: CalibrationTrialResult | null,
       toastMsg?: string,
+      overrideChips?: AiFilterChip[],
     ) => {
       if (!selectedIdea) return;
       intentCardRef.current = nextCard;
       latestCalibrationRef.current = nextCalibration;
+      const activeChips = overrideChips || aiFilterChipsRef.current;
       const sid = huntSessionIdRef.current;
       setRerankingIntent(true);
 
@@ -2045,11 +2401,13 @@ export const TvClientApp: React.FC = () => {
 
       const scoredPool = huntedPeople.map((p) => {
         const fpt = computeFitPathTiming(p, nextCard, nextCalibration);
+        const chipEval = scorePersonAgainstAiChips(p, activeChips);
         const calBias = rightSet.has(p.key) ? 2 : wrongSet.has(p.key) ? -2 : 0;
         return {
           person: p,
           product: fpt.product,
           tieBreaker: fpt.tieBreaker ?? 0,
+          chipDelta: chipEval.delta,
           calBias,
         };
       });
@@ -2058,6 +2416,7 @@ export const TvClientApp: React.FC = () => {
         .sort(
           (a, b) =>
             b.calBias - a.calBias ||
+            b.chipDelta - a.chipDelta ||
             b.product - a.product ||
             b.tieBreaker - a.tieBreaker ||
             b.person.matchPct - a.person.matchPct,
@@ -2149,6 +2508,61 @@ export const TvClientApp: React.FC = () => {
       showToast,
       triggerLoungeRoundReveal,
       twinName,
+    ],
+  );
+
+  const handleAmplifyAndHuntSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const raw = intentAmplifierInput.trim();
+      if (!raw) {
+        if (hasSearched && selectedIdea) {
+          prepareIntentAndSearch(
+            activeQueryLabel || selectedIdea.title,
+            selectedIdea,
+            activeQueryLabel || selectedIdea.title,
+            true,
+          );
+        }
+        return;
+      }
+
+      // In Results view, short/refinement follow-ups seamlessly become live AI Filter Chips & re-rank in place!
+      if (viewMode === 'results' && hasSearched && huntedPeople.length > 0 && isRefinementFollowUp(raw)) {
+        const parsedChip = parseUserFilterInput(raw);
+        if (parsedChip) {
+          const exists = aiFilterChipsRef.current.some(
+            (c) => c.label.toLowerCase() === parsedChip.label.toLowerCase(),
+          );
+          const nextChips = exists
+            ? aiFilterChipsRef.current
+            : [...aiFilterChipsRef.current, parsedChip];
+          aiFilterChipsRef.current = nextChips;
+          setAiFilterChips(nextChips);
+          setIntentAmplifierInput('');
+          const nextCard = applyAiChipsToIntentCard(intentCardRef.current, nextChips);
+          setIntentCard(nextCard);
+          void rerankAndRefreshLounge(
+            nextCard,
+            latestCalibrationRef.current,
+            `Added filter "${parsedChip.label}" — re-ranking matches`,
+            nextChips,
+          );
+          return;
+        }
+      }
+
+      prepareIntentAndSearch(raw, null, raw, hasSearched);
+    },
+    [
+      activeQueryLabel,
+      hasSearched,
+      huntedPeople.length,
+      intentAmplifierInput,
+      prepareIntentAndSearch,
+      rerankAndRefreshLounge,
+      selectedIdea,
+      viewMode,
     ],
   );
 
@@ -3645,6 +4059,7 @@ export const TvClientApp: React.FC = () => {
     // If user pinned a specific 3-person batch (e.g. "Bring in next 3 matches"), keep them in front while ranking internally
     const scoreOne = (p: PlatformPerson, idx: number) => {
       const fpt = computeFitPathTiming(p, intentCard, latestCalibration);
+      const chipEval = scorePersonAgainstAiChips(p, aiFilterChips);
       const calBias = rightSet.has(p.key) ? 2 : wrongSet.has(p.key) ? -2 : 0;
       const isPinned = loungeCandidateKeys.includes(p.key) ? 1 : 0;
       return {
@@ -3652,6 +4067,7 @@ export const TvClientApp: React.FC = () => {
         idx,
         isPinned,
         calBias,
+        chipDelta: chipEval.delta,
         product: fpt.product,
         tieBreaker: fpt.tieBreaker ?? 0,
       };
@@ -3662,12 +4078,13 @@ export const TvClientApp: React.FC = () => {
     const ranked = (qualified.length > 0 ? qualified : scored).sort((a, b) => {
       if (b.isPinned !== a.isPinned) return b.isPinned - a.isPinned;
       if (b.calBias !== a.calBias) return b.calBias - a.calBias;
+      if (b.chipDelta !== a.chipDelta) return b.chipDelta - a.chipDelta;
       if (b.product !== a.product) return b.product - a.product;
       if (b.tieBreaker !== a.tieBreaker) return b.tieBreaker - a.tieBreaker;
       return a.idx - b.idx;
     });
     return ranked.slice(0, 5).map((item) => item.person);
-  }, [intentCard, latestCalibration, loungeCandidateKeys, peopleByKeyMap, visibleHuntedPeople]);
+  }, [aiFilterChips, intentCard, latestCalibration, loungeCandidateKeys, peopleByKeyMap, visibleHuntedPeople]);
 
   const activeLoungePerson: PlatformPerson | null = useMemo(() => {
     if (activeLoungeKey) {
@@ -3693,22 +4110,6 @@ export const TvClientApp: React.FC = () => {
       ...(wildcardPerson ? [{ person: wildcardPerson, isWildcard: true }] : []),
     ].slice(0, 5);
   }, [huntedPeople]);
-
-  // Boot initial one-at-a-time Axiom Intervention card on Home
-  useEffect(() => {
-    if (activeIntervention) return;
-    let mounted = true;
-    setInterventionLoading(true);
-    void fetchInterventions(intentCard, [], [], 0).then((pt) => {
-      if (!mounted) return;
-      setActiveIntervention(pt);
-      setSeenInterventionIds([pt.id.replace(/_\d+$/, '')]);
-      setInterventionLoading(false);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [activeIntervention, intentCard]);
 
   // Compute / fetch Playbook Cards + Multiplicative Fit × Path × Timing for the active Precision Top 3 candidate
   useEffect(() => {
@@ -4056,43 +4457,6 @@ export const TvClientApp: React.FC = () => {
     return deduped;
   };
 
-  const handleApproveMatch = async (
-    session: TwinPreChatResult,
-    channel?: 'email' | 'x' | 'linkedin' | 'reddit',
-  ) => {
-    const chosenChannel = channel || session.recommendedChannel || 'email';
-    await savePreChatDecision(
-      session.intentId,
-      session.candidateKey,
-      session.sessionId,
-      'approved',
-      chosenChannel,
-    );
-    const person = sessionToPlatformPerson(session);
-    const matchScore = Math.max(
-      62,
-      Math.min(99, Math.round(session.mutualFitScore ?? person.matchPct ?? 86)),
-    );
-    await createReceptionLink({
-      ownerName: ownerDisplayName,
-      twinName,
-      candidateKey: person.key,
-      candidateName: person.name,
-      candidateOrg: person.org,
-      intentTitle: session.intent || intentCard.want || selectedIdea.title,
-      matchScore,
-      sharedHighlights: extractSharedHighlights(person, session),
-      ownerEmail: journeyProfile?.email,
-    });
-    setReceptionLinks(loadReceptionLinks());
-    refreshSavedSessions(selectedIdea.id);
-    setApprovedTraySessionId(session.sessionId);
-    if (viewMode === 'intros') {
-      setIntrosTab('waiting');
-    }
-    showToast(`You said yes · Waiting on ${firstNameOf(session.candidateName)} to decide privately`);
-  };
-
   const markCandidatePassed = (candidateKey: string, passed: boolean) => {
     setPassedCandidateKeys((prev) => {
       const next = { ...prev };
@@ -4196,82 +4560,52 @@ export const TvClientApp: React.FC = () => {
     handleLaunchRoomWithHandshake(person, session);
   };
 
-  // ---------------- Strategy Leap Handlers (No Hooks Below Early Return) ----------------
+  // ---------------- AI Live Filter Chips & Strategy Handlers (No Hooks Below Early Return) ----------------
   const ownerDisplayName =
     journeyProfile?.username || journeyProfile?.email?.split('@')[0] || twinName || 'Founder';
 
-  const handleInterventionAction = async (action: 'accept' | 'reject' | 'different') => {
-    if (!activeIntervention || interventionLoading) return;
-    setInterventionLoading(true);
-    const nextReviewed = interventionsReviewed + 1;
-    let nextCard = intentCard;
-    let nextRejected = rejectedInterventionCategories;
-
-    if (action === 'accept') {
-      nextCard = applyInterventionToCard(intentCard, activeIntervention, 'accept');
-      let updatedPillar: 'want' | 'avoid' | 'approach' = 'approach';
-      if (activeIntervention.targetField === 'want') {
-        updatedPillar = 'want';
-      } else if (activeIntervention.targetField === 'avoid') {
-        updatedPillar = 'avoid';
-      } else {
-        const patch = activeIntervention.suggestedPatch.trim();
-        if (
-          patch &&
-          !nextCard.leversToMove.some((s) => s.toLowerCase() === patch.toLowerCase())
-        ) {
-          nextCard = saveIntentCard({
-            ...nextCard,
-            leversToMove: [patch, ...nextCard.leversToMove].slice(0, 5),
-          });
-        }
-        updatedPillar = 'approach';
-      }
-      setIntentCard(nextCard);
-      setIntentHighlightField(updatedPillar);
-      if (intentHighlightTimerRef.current !== null) {
-        window.clearTimeout(intentHighlightTimerRef.current);
-      }
-      intentHighlightTimerRef.current = window.setTimeout(() => {
-        setIntentHighlightField(null);
-      }, 2200);
-      if (huntedPeople.length > 0 && viewMode === 'results') {
-        void rerankAndRefreshLounge(
-          nextCard,
-          latestCalibration,
-          `Applied "${activeIntervention.categoryLabel}" — re-ranking top matches`,
-        );
-      } else {
-        showToast(`Applied "${activeIntervention.categoryLabel}" to your brief`);
-      }
-    } else if (action === 'reject') {
-      nextCard = applyInterventionToCard(intentCard, activeIntervention, 'reject');
-      setIntentCard(nextCard);
-      setIntentHighlightField('avoid');
-      if (intentHighlightTimerRef.current !== null) {
-        window.clearTimeout(intentHighlightTimerRef.current);
-      }
-      intentHighlightTimerRef.current = window.setTimeout(() => {
-        setIntentHighlightField(null);
-      }, 1800);
-      nextRejected = Array.from(new Set([...rejectedInterventionCategories, activeIntervention.category]));
-      setRejectedInterventionCategories(nextRejected);
-      showToast('Skipped — showing another suggestion');
+  const commitAiFilterChips = (nextChips: AiFilterChip[], toastMsg: string) => {
+    aiFilterChipsRef.current = nextChips;
+    setAiFilterChips(nextChips);
+    const nextCard = applyAiChipsToIntentCard(intentCardRef.current, nextChips);
+    setIntentCard(nextCard);
+    if (huntedPeople.length > 0 && viewMode === 'results') {
+      void rerankAndRefreshLounge(nextCard, latestCalibration, toastMsg, nextChips);
     } else {
-      nextRejected = Array.from(new Set([...rejectedInterventionCategories, activeIntervention.category]));
+      showToast(toastMsg);
     }
+  };
 
-    setInterventionsReviewed(nextReviewed);
-    const baseKey = activeIntervention.id.replace(/_\d+$/, '');
-    const nextSeen = Array.from(new Set([...seenInterventionIds, baseKey]));
-    setSeenInterventionIds(nextSeen);
+  const handleRemoveAiChip = (chipId: string) => {
+    const removed = aiFilterChips.find((c) => c.id === chipId);
+    const nextChips = aiFilterChips.filter((c) => c.id !== chipId);
+    commitAiFilterChips(
+      nextChips,
+      removed ? `Removed "${removed.label}" — updating matches` : 'Filter removed — updating matches',
+    );
+  };
 
-    try {
-      const nextPt = await fetchInterventions(nextCard, nextRejected, nextSeen, nextReviewed);
-      setActiveIntervention(nextPt);
-    } finally {
-      setInterventionLoading(false);
+  const handleAddSuggestedAiChip = (chip: AiSuggestedChip) => {
+    if (aiFilterChips.some((c) => c.label.toLowerCase() === chip.label.toLowerCase())) return;
+    const nextChips: AiFilterChip[] = [
+      ...aiFilterChips,
+      { id: chip.id, label: chip.label, kind: chip.kind },
+    ];
+    commitAiFilterChips(nextChips, `Added "${chip.label}" — re-ranking top matches`);
+  };
+
+  const handleInlineFilterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseUserFilterInput(inlineChipDraft);
+    setInlineChipDraft('');
+    setInlineChipInputOpen(false);
+    if (!parsed) return;
+    if (aiFilterChips.some((c) => c.label.toLowerCase() === parsed.label.toLowerCase())) {
+      showToast(`"${parsed.label}" is already active`);
+      return;
     }
+    const nextChips = [...aiFilterChips, parsed];
+    commitAiFilterChips(nextChips, `Added "${parsed.label}" — re-ranking top matches`);
   };
 
   const handleSaveCalibrationAndHunt = async () => {
@@ -4341,8 +4675,8 @@ export const TvClientApp: React.FC = () => {
       handleSpotlightInLounge(nextFromPool);
       return;
     }
-    setIntentDrawerOpen(true);
-    showToast('No more unreviewed matches — refine your brief to expand');
+    setInlineChipInputOpen(true);
+    showToast('No more unreviewed matches — adjust your filter chips to expand');
   };
 
   // Auto-refill next 3 matches when user passes all 3 in current batch
@@ -4363,8 +4697,8 @@ export const TvClientApp: React.FC = () => {
       if (huntHasMore && !huntExpanding) {
         await handleExpandHuntMore();
       } else {
-        setIntentDrawerOpen(true);
-        showToast('Reached end of current pool — refine your brief to widen matches');
+        setInlineChipInputOpen(true);
+        showToast('Reached end of current pool — adjust your filter chips to widen matches');
       }
       return;
     }
@@ -4488,39 +4822,45 @@ export const TvClientApp: React.FC = () => {
   };
 
   // Double Opt-In Step 1 -> Step 2 (Biseoting + Boardy):
-  // Silently records approval + locks recommended approach + mints private decision card link for counterparty
+  // Unified entry for Results main card, More people, and Intros -> Needs review.
+  // Silently records approval + mints private decision card link + opens centered confirmation spotlight modal!
   const handleDoubleOptInApprove = async (
     person: PlatformPerson,
-    recommendedPlaybook: PlaybookCard | undefined,
-    fptScore: FitPathTimingScore,
+    recommendedPlaybook?: PlaybookCard,
+    fptScore?: FitPathTimingScore,
     existingSession?: TwinPreChatResult,
   ) => {
-    if (recommendedPlaybook && !ledgerBets.some((b) => b.candidateKey === person.key)) {
+    const resolvedFpt = fptScore || computeFitPathTiming(person, intentCard, latestCalibration);
+    const resolvedPlaybook =
+      recommendedPlaybook || playbooksByKey[person.key]?.playbooks?.[0];
+
+    if (resolvedPlaybook && !ledgerBets.some((b) => b.candidateKey === person.key)) {
       const locked = await lockBet({
         intentId: intentCard.id,
         intentTitle: intentCard.want,
         candidateKey: person.key,
         candidateName: person.name,
         candidateOrg: person.org,
-        playbookId: recommendedPlaybook.id,
-        playbookTitle: recommendedPlaybook.title,
-        lockedProbPct: recommendedPlaybook.probabilityPct,
-        lockedProbRange: recommendedPlaybook.probabilityRange,
-        outcomesBasisCount: recommendedPlaybook.outcomesBasisCount,
-        uncertainLabel: recommendedPlaybook.uncertainLabel,
-        expectedValueUsd: recommendedPlaybook.expectedValueUsd,
-        checkInDate: recommendedPlaybook.checkInDate,
+        playbookId: resolvedPlaybook.id,
+        playbookTitle: resolvedPlaybook.title,
+        lockedProbPct: resolvedPlaybook.probabilityPct,
+        lockedProbRange: resolvedPlaybook.probabilityRange,
+        outcomesBasisCount: resolvedPlaybook.outcomesBasisCount,
+        uncertainLabel: resolvedPlaybook.uncertainLabel,
+        expectedValueUsd: resolvedPlaybook.expectedValueUsd,
+        checkInDate: resolvedPlaybook.checkInDate,
         factsSnapshot: {
-          fit: fptScore.fit.score,
-          path: fptScore.path.score,
-          timing: fptScore.timing.score,
-          product: fptScore.product,
+          fit: resolvedFpt.fit.score,
+          path: resolvedFpt.path.score,
+          timing: resolvedFpt.timing.score,
+          product: resolvedFpt.product,
         },
         clockType: 'slow_human',
       });
       setLedgerBets((prev) => [locked, ...prev]);
     }
 
+    let resolvedSession = existingSession;
     if (existingSession) {
       await savePreChatDecision(
         existingSession.intentId,
@@ -4532,7 +4872,7 @@ export const TvClientApp: React.FC = () => {
       refreshSavedSessions(selectedIdea.id);
     } else {
       const roomUrl = `${window.location.origin}${window.location.pathname}?idea=${encodeURIComponent(selectedIdea.id)}`;
-      createQuickReachConnection({
+      resolvedSession = createQuickReachConnection({
         intentId: selectedIdea.id,
         intent: intentCard.want || selectedIdea.title,
         myTwinName: twinName,
@@ -4546,24 +4886,38 @@ export const TvClientApp: React.FC = () => {
 
     const matchScore = Math.max(
       62,
-      Math.min(99, Math.round(existingSession?.mutualFitScore ?? person.matchPct ?? 86)),
+      Math.min(99, Math.round(resolvedSession?.mutualFitScore ?? person.matchPct ?? 86)),
     );
-    await createReceptionLink({
-      ownerName: ownerDisplayName,
-      twinName,
-      candidateKey: person.key,
-      candidateName: person.name,
-      candidateOrg: person.org,
-      intentTitle: intentCard.want || selectedIdea.title,
-      matchScore,
-      sharedHighlights: extractSharedHighlights(person, existingSession),
-      ownerEmail: journeyProfile?.email,
-    });
+    const existingActiveLink = receptionLinks.find(
+      (r) => r.candidateKey === person.key && r.active,
+    );
+    const createdLink =
+      existingActiveLink ||
+      (await createReceptionLink({
+        ownerName: ownerDisplayName,
+        twinName,
+        candidateKey: person.key,
+        candidateName: person.name,
+        candidateOrg: person.org,
+        intentTitle: resolvedSession?.intent || intentCard.want || selectedIdea.title,
+        matchScore,
+        sharedHighlights: extractSharedHighlights(person, resolvedSession),
+        ownerEmail: journeyProfile?.email,
+      }));
     setReceptionLinks(loadReceptionLinks());
+    if (resolvedSession?.sessionId) {
+      setApprovedTraySessionId(resolvedSession.sessionId);
+    }
+    if (viewMode === 'intros') {
+      setIntrosTab('waiting');
+    }
 
-    showToast(
-      `You said yes · Private match card ready for ${firstNameOf(person.name)}`,
-    );
+    setOptInLinkCopied(false);
+    setOptInSpotlightModal({
+      person,
+      session: resolvedSession,
+      receptionLink: createdLink,
+    });
   };
 
   // Pass candidate cleanly & persistently (works even if prechat session hasn't finished yet)
@@ -5638,242 +5992,104 @@ export const TvClientApp: React.FC = () => {
                           </div>
                         </div>
 
-                        {/* 2.2. Live Intent Strip (44px Default Collapsed Bar + Expandable 3-Column Drawer) */}
-                        <section className="tv-live-intent-strip" aria-label="Active search brief">
-                          <div
-                            className="tv-live-intent-bar"
-                            role="button"
-                            tabIndex={0}
-                            aria-expanded={intentDrawerOpen}
-                            onClick={() => setIntentDrawerOpen((open) => !open)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setIntentDrawerOpen((open) => !open);
-                              }
-                            }}
-                          >
-                            <div className="tv-live-intent-bar-left">
-                              <span className="tv-dot-live" aria-hidden="true" />
-                              <span className="tv-live-intent-eyebrow">INTENT</span>
-                              <span className="tv-live-intent-summary" title={intentCard.want}>
-                                {intentCard.want}
+                        {/* 2.2. Happenstance-Style AI Live Filter Chips Bar (Zero Drawer Clutter, Real-Time Funnel + Re-Rank) */}
+                        <section className="tv-ai-chips-bar" aria-label="AI live search filters">
+                          <div className="tv-ai-chips-flow">
+                            <span
+                              className="tv-ai-funnel-pill"
+                              title="Live funnel: total network scanned → active filter matches → Top 3"
+                            >
+                              <span className="tv-ai-funnel-star" aria-hidden="true">✦</span>
+                              <span>
+                                {corpusCount.toLocaleString()} → <strong>{funnelMatchedCount}</strong> → Top{' '}
+                                {Math.min(3, loungeTabsPeople.length)}
                               </span>
-                              {intentCard.avoid && (
-                                <span className="tv-live-intent-avoid" title={`Avoid: ${intentCard.avoid}`}>
-                                  · Avoid: {intentCard.avoid}
-                                </span>
-                              )}
-                              {activeIntervention && (
-                                <span className="tv-live-intent-tip-pill" title={activeIntervention.whereToMove}>
-                                  <span className="tv-live-intent-suggestion-dot" aria-hidden="true" />
-                                  <span>1 tip</span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="tv-live-intent-bar-right" onClick={(e) => e.stopPropagation()}>
                               {rerankingIntent && (
-                                <span className="tv-live-intent-reranking" role="status">
-                                  <span className="tv-micro-spinner" aria-hidden="true" />
-                                  <span>Re-ranking…</span>
-                                </span>
+                                <span className="tv-micro-spinner" aria-hidden="true" />
                               )}
+                            </span>
+
+                            {aiFilterChips.map((chip) => (
+                              <span
+                                key={chip.id}
+                                className={`tv-ai-chip ${chip.kind === 'exclude' ? 'is-exclude' : 'is-include'}`}
+                              >
+                                <span className="tv-ai-chip-glyph" aria-hidden="true">
+                                  {chip.kind === 'exclude' ? '⊘' : '✦'}
+                                </span>
+                                <span className="tv-ai-chip-label">{chip.label}</span>
+                                <button
+                                  type="button"
+                                  className="tv-ai-chip-del"
+                                  onClick={() => handleRemoveAiChip(chip.id)}
+                                  aria-label={`Remove ${chip.label}`}
+                                  title={`Remove ${chip.label}`}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+
+                            {aiSuggestedChips.map((sug) => (
+                              <button
+                                key={sug.id}
+                                type="button"
+                                className="tv-ai-chip-suggest"
+                                disabled={rerankingIntent}
+                                onClick={() => handleAddSuggestedAiChip(sug)}
+                                title={`Click to add "${sug.label}" and re-rank`}
+                              >
+                                <span className="tv-ai-chip-spark" aria-hidden="true">✨</span>
+                                <span>+ {sug.label}</span>
+                              </button>
+                            ))}
+
+                            {inlineChipInputOpen ? (
+                              <form
+                                className="tv-ai-inline-filter-form"
+                                onSubmit={handleInlineFilterSubmit}
+                              >
+                                <input
+                                  ref={inlineChipInputRef}
+                                  type="text"
+                                  className="tv-ai-inline-filter-input"
+                                  value={inlineChipDraft}
+                                  onChange={(e) => setInlineChipDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      setInlineChipInputOpen(false);
+                                      setInlineChipDraft('');
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (!inlineChipDraft.trim()) {
+                                      setInlineChipInputOpen(false);
+                                    }
+                                  }}
+                                  placeholder='e.g. Series A or no agencies'
+                                  aria-label="Add filter chip"
+                                />
+                                <button type="submit" className="tv-ai-inline-filter-go">
+                                  Add
+                                </button>
+                              </form>
+                            ) : (
                               <button
                                 type="button"
-                                className={`tv-live-intent-chip ${intentDrawerOpen ? 'is-active' : ''}`}
-                                onClick={() => setIntentDrawerOpen((open) => !open)}
+                                className="tv-ai-chip-add"
+                                onClick={() => setInlineChipInputOpen(true)}
                               >
-                                {intentDrawerOpen ? 'Close ▴' : 'Refine ▾'}
+                                + Filter
                               </button>
-                              <button
-                                type="button"
-                                className={`tv-live-intent-chip ${latestCalibration ? 'is-active' : ''}`}
-                                onClick={() => setCalibrationOpen(true)}
-                              >
-                                {latestCalibration ? 'Calibrated ✓' : '5-person check'}
-                              </button>
-                            </div>
-                          </div>
+                            )}
 
-                          <div className={`tv-live-intent-drawer ${intentDrawerOpen ? 'is-open' : ''}`}>
-                            <div>
-                              <div className="tv-live-intent-drawer-inner">
-                                <div className="tv-live-intent-drawer-head">
-                                  <span className="tv-live-intent-drawer-hint">
-                                    Changes immediately re-rank your top matches and refresh Twin pre-chats.
-                                  </span>
-                                  {intentCardEditing ? (
-                                    <div className="tv-live-intent-edit-actions">
-                                      <button
-                                        type="button"
-                                        className="tv-c-hairline-btn"
-                                        onClick={() => setIntentCardEditing(false)}
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="tv-c-obsidian-sm"
-                                        disabled={rerankingIntent}
-                                        onClick={() => {
-                                          setIntentCardEditing(false);
-                                          const saved = saveIntentCard({
-                                            ...intentCard,
-                                            version: intentCard.version + 1,
-                                          });
-                                          setIntentCard(saved);
-                                          setActiveQueryLabel(saved.want);
-                                          void rerankAndRefreshLounge(
-                                            saved,
-                                            latestCalibration,
-                                            'Brief updated — re-ranking top matches',
-                                          );
-                                        }}
-                                      >
-                                        <IconCheck size={12} />
-                                        <span>Save &amp; re-rank</span>
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="tv-c-hairline-btn"
-                                      onClick={() => setIntentCardEditing(true)}
-                                    >
-                                      Edit
-                                    </button>
-                                  )}
-                                </div>
-
-                                {intentCardEditing ? (
-                                  <div className="tv-live-intent-edit-grid">
-                                    <label className="tv-ic-edit-field">
-                                      <span>Looking for</span>
-                                      <input
-                                        type="text"
-                                        value={intentCard.want}
-                                        onChange={(e) =>
-                                          setIntentCard((c) => ({ ...c, want: e.target.value }))
-                                        }
-                                      />
-                                    </label>
-                                    <label className="tv-ic-edit-field">
-                                      <span>Avoiding</span>
-                                      <input
-                                        type="text"
-                                        value={intentCard.avoid}
-                                        onChange={(e) =>
-                                          setIntentCard((c) => ({ ...c, avoid: e.target.value }))
-                                        }
-                                      />
-                                    </label>
-                                    <label className="tv-ic-edit-field">
-                                      <span>Opening approach</span>
-                                      <input
-                                        type="text"
-                                        value={
-                                          intentCard.leversToMove.length > 0
-                                            ? intentCard.leversToMove[0]
-                                            : intentCard.successLooksLike
-                                        }
-                                        onChange={(e) => {
-                                          const nextVal = e.target.value;
-                                          setIntentCard((c) => ({
-                                            ...c,
-                                            leversToMove: [nextVal, ...c.leversToMove.slice(1)],
-                                          }));
-                                        }}
-                                      />
-                                    </label>
-                                  </div>
-                                ) : (
-                                  <div className="tv-live-intent-pillars">
-                                    <div
-                                      className={`tv-intent-pillar ${intentHighlightField === 'want' ? 'is-just-updated' : ''}`}
-                                    >
-                                      <div className="tv-intent-pillar-head">
-                                        <span className="tv-intent-pillar-tag">LOOKING FOR</span>
-                                        {intentHighlightField === 'want' && (
-                                          <span className="tv-intent-updated-badge">Updated ✓</span>
-                                        )}
-                                      </div>
-                                      <p>{intentCard.want}</p>
-                                    </div>
-
-                                    <div
-                                      className={`tv-intent-pillar ${intentHighlightField === 'avoid' ? 'is-just-updated' : ''}`}
-                                    >
-                                      <div className="tv-intent-pillar-head">
-                                        <span className="tv-intent-pillar-tag">AVOIDING</span>
-                                        {intentHighlightField === 'avoid' && (
-                                          <span className="tv-intent-updated-badge">Updated ✓</span>
-                                        )}
-                                      </div>
-                                      <p>{intentCard.avoid}</p>
-                                    </div>
-
-                                    <div
-                                      className={`tv-intent-pillar ${intentHighlightField === 'approach' ? 'is-just-updated' : ''}`}
-                                    >
-                                      <div className="tv-intent-pillar-head">
-                                        <span className="tv-intent-pillar-tag">OPENING APPROACH</span>
-                                        {intentHighlightField === 'approach' && (
-                                          <span className="tv-intent-updated-badge">Updated ✓</span>
-                                        )}
-                                      </div>
-                                      <p>
-                                        {intentCard.leversToMove.length > 0
-                                          ? intentCard.leversToMove[0]
-                                          : intentCard.successLooksLike}
-                                      </p>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {activeIntervention && (
-                                  <div className="tv-intent-upgrade-box">
-                                    <div className="tv-intent-upgrade-head">
-                                      <span className="tv-ic-cat-pill">
-                                        Suggested upgrade · {activeIntervention.categoryLabel}
-                                      </span>
-                                    </div>
-                                    <p className="tv-intent-upgrade-lead">{activeIntervention.whereToMove}</p>
-                                    <p className="tv-intent-upgrade-sub">
-                                      Why it works: {activeIntervention.whatChanges} · Trade-off: {activeIntervention.cost}
-                                    </p>
-                                    <div className="tv-intent-upgrade-actions">
-                                      <button
-                                        type="button"
-                                        className="tv-intent-apply-btn"
-                                        disabled={interventionLoading || rerankingIntent}
-                                        onClick={() => void handleInterventionAction('accept')}
-                                      >
-                                        <IconCheck size={13} />
-                                        <span>Apply &amp; re-rank</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="tv-c-hairline-btn"
-                                        disabled={interventionLoading}
-                                        onClick={() => void handleInterventionAction('reject')}
-                                      >
-                                        <span>Skip</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="tv-c-text-action"
-                                        disabled={interventionLoading}
-                                        onClick={() => void handleInterventionAction('different')}
-                                      >
-                                        <IconRefresh size={12} />
-                                        <span>Another idea</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
+                            <button
+                              type="button"
+                              className={`tv-ai-check-btn ${latestCalibration ? 'is-active' : ''}`}
+                              onClick={() => setCalibrationOpen(true)}
+                            >
+                              {latestCalibration ? 'Calibrated ✓' : '5-person check'}
+                            </button>
                           </div>
                         </section>
 
@@ -6040,11 +6256,11 @@ export const TvClientApp: React.FC = () => {
                                       type="button"
                                       className="tv-c-hairline-btn"
                                       onClick={() => {
-                                        setIntentDrawerOpen(true);
+                                        setInlineChipInputOpen(true);
                                         resultsScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                                       }}
                                     >
-                                      <span>Refine brief</span>
+                                      <span>Adjust filters</span>
                                     </button>
                                   </div>
                                 </div>
@@ -6052,40 +6268,37 @@ export const TvClientApp: React.FC = () => {
                             );
                           }
 
-                          // 100-Point Consumer Scorecard (4 clean dimensions, zero backend formulas)
+                          // Compact 4-Dimension Micro-Metrics (single crisp row inside Hero)
                           const totalScore = Math.max(
                             62,
                             Math.min(99, Math.round(lpc?.mutualFitScore ?? lp.matchPct ?? 86)),
                           );
-                          const scoreLabel =
-                            totalScore >= 86
-                              ? 'Strong Match'
-                              : totalScore >= 75
-                                ? 'Good Fit'
-                                : 'Worth Exploring';
                           const rawDims = lpc?.dimensions;
                           const scoreDimensions = [
                             {
                               id: 'domain',
-                              label: 'Domain Fit',
+                              label: 'Domain',
                               value: Math.max(55, Math.min(99, Math.round(rawDims?.domainFit ?? Math.min(98, totalScore + 3)))),
                             },
                             {
                               id: 'stage',
-                              label: 'Stage Fit',
+                              label: 'Stage',
                               value: Math.max(55, Math.min(99, Math.round(rawDims?.stageAlignment ?? Math.max(68, totalScore - 2)))),
                             },
                             {
                               id: 'urgency',
-                              label: 'Timing & Urgency',
+                              label: 'Timing',
                               value: Math.max(55, Math.min(99, Math.round(rawDims?.dealUrgency ?? Math.max(66, totalScore - 4)))),
                             },
                             {
                               id: 'warmPath',
-                              label: 'Warm Path',
+                              label: 'Path',
                               value: Math.max(55, Math.min(99, Math.round(rawDims?.warmPath ?? Math.max(64, totalScore - 1)))),
                             },
                           ];
+                          const compactHighlights = extractCompactHighlightPills(lp, lpc);
+                          const aiOneLineInsight =
+                            lpc?.synergySummary?.trim() || buildPlainWhyLine(lp);
 
                           // Clear 3-State Biseoting + Boardy Double Opt-In Machine
                           const isCounterpartyDeclined =
@@ -6127,22 +6340,19 @@ export const TvClientApp: React.FC = () => {
                           return (
                             <section
                               ref={loungeCardRef}
-                              className="tv-lounge-card"
+                              className="tv-lounge-card is-compact-spotlight"
                               aria-label="Virtual Twin Lounge"
                             >
-                              {/* Whisper-Clean Header */}
-                              <div className="tv-lounge-topbar">
-                                <div className="tv-lounge-brand">
-                                  <span
-                                    className={`tv-lounge-live-dot ${isLoungeActiveNegotiating || lRevealing ? 'is-pulsing' : ''}`}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="tv-lounge-title">Virtual Twin Lounge</span>
-                                  <span className="tv-lounge-rehearsal-sub">· Private 4-round screening</span>
-                                </div>
-
-                                <div className="tv-lounge-top-right">
-                                  {renderEngineBadge(lpc)}
+                              {/* 1. Single Merged Top Row: Top 3 Real-Avatar Tabs + Quiet Preview / Live AI Badge */}
+                              <div className="tv-lounge-topbar is-slim">
+                                <div className="tv-lounge-top-left">
+                                  <span className="tv-lounge-top3-label">
+                                    <span
+                                      className={`tv-lounge-live-dot ${isLoungeActiveNegotiating || lRevealing ? 'is-pulsing' : ''}`}
+                                      aria-hidden="true"
+                                    />
+                                    <span>Top 3</span>
+                                  </span>
 
                                   {precisionTop3Tabs.length > 0 && (
                                     <div className="tv-lounge-tabs" role="tablist" aria-label="Top 3 matches">
@@ -6202,76 +6412,16 @@ export const TvClientApp: React.FC = () => {
                                     </div>
                                   )}
                                 </div>
+
+                                <div className="tv-lounge-top-right">
+                                  {renderEngineBadge(lpc)}
+                                </div>
                               </div>
 
-                              {/* Dual-Twin Face-Off Header */}
-                              <div className="tv-lounge-faceoff">
-                                <div className="tv-lounge-side is-mine">
-                                  <div className="tv-lounge-my-orb" aria-hidden="true">
-                                    {twinName.slice(0, 2).toUpperCase()}
-                                  </div>
-                                  <div className="tv-lounge-side-meta">
-                                    <strong>{twinName}</strong>
-                                    <span>Your Twin</span>
-                                  </div>
-                                </div>
-
-                                <div className="tv-lounge-connector">
-                                  <div className="tv-lounge-wave-line" aria-hidden="true">
-                                    <span className="tv-lounge-line-bar" />
-                                    <span className={`tv-lounge-wave-bars ${isLoungeActiveNegotiating || lRevealing ? 'is-live' : ''}`}>
-                                      <i />
-                                      <i />
-                                      <i />
-                                    </span>
-                                    <span className="tv-lounge-line-bar" />
-                                  </div>
-                                  <span className="tv-lounge-round-status">
-                                    {isLoungeActiveNegotiating || lRevealing
-                                      ? `Twin chat · Round ${Math.min(lShownCount + 1, lTotalTurns)}/${lTotalTurns}…`
-                                      : `${lTotalTurns}-round Twin chat complete`}
-                                  </span>
-                                </div>
-
-                                <div className="tv-lounge-side is-target">
-                                  <div className="tv-lounge-side-meta is-right">
-                                    <strong>{lp.name}</strong>
-                                    <span className="tv-lounge-target-role">
-                                      {getSubtleRoleSuffix(lp)}
-                                    </span>
-                                    {(lp.twitterUrl || lp.linkedinUrl || lp.githubUrl) && (
-                                      <div className="tv-lounge-micro-links">
-                                        {lp.twitterUrl && (
-                                          <a
-                                            href={lp.twitterUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          >
-                                            X ↗
-                                          </a>
-                                        )}
-                                        {lp.linkedinUrl && (
-                                          <a
-                                            href={lp.linkedinUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          >
-                                            LinkedIn ↗
-                                          </a>
-                                        )}
-                                        {lp.githubUrl && (
-                                          <a
-                                            href={lp.githubUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          >
-                                            GitHub ↗
-                                          </a>
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="tv-lounge-target-avatar">
+                              {/* 2. Merged Person Hero + Light Editorial Match % + Single-Row 4D Micro-Metrics */}
+                              <div className="tv-lounge-person-hero">
+                                <div className="tv-lounge-hero-left">
+                                  <div className="tv-lounge-target-avatar is-hero">
                                     {lp.avatarUrl ? (
                                       <img
                                         src={lp.avatarUrl}
@@ -6283,43 +6433,91 @@ export const TvClientApp: React.FC = () => {
                                     ) : null}
                                     <span>{getInitials(lp.name)}</span>
                                   </div>
+                                  <div className="tv-lounge-hero-id">
+                                    <h3 className="tv-lounge-hero-name">{lp.name}</h3>
+                                    <div className="tv-lounge-hero-subrow">
+                                      <span className="tv-lounge-target-role">
+                                        {getSubtleRoleSuffix(lp)}
+                                      </span>
+                                      {lp.twitterUrl && (
+                                        <>
+                                          <span className="tv-hero-dot" aria-hidden="true">·</span>
+                                          <a
+                                            href={lp.twitterUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="tv-hero-ext-link"
+                                          >
+                                            X ↗
+                                          </a>
+                                        </>
+                                      )}
+                                      {lp.linkedinUrl && (
+                                        <>
+                                          <span className="tv-hero-dot" aria-hidden="true">·</span>
+                                          <a
+                                            href={lp.linkedinUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="tv-hero-ext-link"
+                                          >
+                                            LinkedIn ↗
+                                          </a>
+                                        </>
+                                      )}
+                                      {lp.githubUrl && (
+                                        <>
+                                          <span className="tv-hero-dot" aria-hidden="true">·</span>
+                                          <a
+                                            href={lp.githubUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="tv-hero-ext-link"
+                                          >
+                                            GitHub ↗
+                                          </a>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="tv-lounge-hero-right" aria-label="Match score breakdown">
+                                  <div className="tv-hero-match-headline">
+                                    <span className="tv-hero-match-pct">{totalScore}%</span>
+                                    <span className="tv-hero-match-word">Match</span>
+                                  </div>
+                                  <div className="tv-hero-micro-dims">
+                                    {scoreDimensions.map((dim) => (
+                                      <div key={dim.id} className="tv-hero-micro-dim">
+                                        <span className="tv-hero-micro-dim-text">
+                                          {dim.label} <strong>{dim.value}</strong>
+                                        </span>
+                                        <span className="tv-hero-micro-bar" aria-hidden="true">
+                                          <i style={{ width: `${dim.value}%` }} />
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
                               </div>
 
-                              {/* 100-Point Mutual Fit + 4-Dimension Scorecard (Always Visible Above Fold) */}
-                              <div className="tv-lounge-scorecard" aria-label="Match scorecard">
-                                <div className="tv-scorecard-hero">
-                                  <div className="tv-scorecard-badge">
-                                    <span className="tv-scorecard-num">{totalScore}</span>
-                                    <span className="tv-scorecard-denom">/ 100</span>
-                                  </div>
-                                  <div className="tv-scorecard-meta">
-                                    <strong className="tv-scorecard-verdict">{scoreLabel}</strong>
-                                    <span className="tv-scorecard-why">{buildPlainWhyLine(lp)}</span>
-                                  </div>
-                                </div>
-
-                                <div className="tv-scorecard-dims">
-                                  {scoreDimensions.map((dim) => (
-                                    <div key={dim.id} className="tv-scorecard-dim">
-                                      <div className="tv-scorecard-dim-head">
-                                        <span className="tv-scorecard-dim-label">{dim.label}</span>
-                                        <span className="tv-scorecard-dim-val">{dim.value}</span>
-                                      </div>
-                                      <div className="tv-scorecard-bar-track" aria-hidden="true">
-                                        <div
-                                          className="tv-scorecard-bar-fill"
-                                          style={{ width: `${dim.value}%` }}
-                                        />
-                                      </div>
-                                    </div>
+                              {/* 3. Single Crisp AI Insight + 3 Two-Word Highlight Pills (No Duplicate Key Takeaway Card) */}
+                              <div className="tv-lounge-insight-strip">
+                                <p className="tv-lounge-insight-line">{aiOneLineInsight}</p>
+                                <div className="tv-lounge-highlight-pills">
+                                  {compactHighlights.map((item) => (
+                                    <span key={item} className="tv-lounge-highlight-pill">
+                                      <IconCheck size={10} />
+                                      <span>{item}</span>
+                                    </span>
                                   ))}
                                 </div>
                               </div>
 
-                              {/* Dual-Tab Switcher inside Spotlight Card — Twin Lounge is Default First Tab */}
-                              <div className="tv-spot-tabs-bar">
-                                <div className="tv-c-segmented" role="tablist" aria-label="Spotlight view">
+                              {/* 4. Lightweight Switcher: Twin chat (4) | Intro angles */}
+                              <div className="tv-spot-tabs-bar is-slim">
+                                <div className="tv-c-segmented is-compact" role="tablist" aria-label="Spotlight view">
                                   <button
                                     type="button"
                                     role="tab"
@@ -6327,8 +6525,7 @@ export const TvClientApp: React.FC = () => {
                                     className={`tv-c-seg-btn ${spotlightTab === 'lounge' ? 'is-active' : ''}`}
                                     onClick={() => setSpotlightTab('lounge')}
                                   >
-                                    <span>Twin Lounge</span>
-                                    <span className="tv-seg-sub-count">4 rounds</span>
+                                    <span>Twin chat ({lTotalTurns})</span>
                                   </button>
                                   <button
                                     type="button"
@@ -6337,7 +6534,7 @@ export const TvClientApp: React.FC = () => {
                                     className={`tv-c-seg-btn ${spotlightTab === 'playbooks' ? 'is-active' : ''}`}
                                     onClick={() => setSpotlightTab('playbooks')}
                                   >
-                                    <span>Ways to reach out</span>
+                                    <span>Intro angles</span>
                                   </button>
                                 </div>
 
@@ -6368,126 +6565,81 @@ export const TvClientApp: React.FC = () => {
                                     }
                                     title="Re-run the 4-round Twin conversation"
                                   >
-                                    <IconRefresh size={12} />
+                                    <IconRefresh size={11.5} />
                                     <span>
-                                      {isLoungeActiveNegotiating ? 'Screening…' : 'Re-run Twin chat'}
+                                      {isLoungeActiveNegotiating ? 'Screening…' : 'Re-run'}
                                     </span>
                                   </button>
                                 )}
                               </div>
 
-                              {/* TAB 1 (DEFAULT): TWIN LOUNGE — 4-ROUND DEEP CHAT + KEY TAKEAWAY */}
+                              {/* TAB 1 (DEFAULT): COMPACT 4-ROUND TWIN CHAT (All 4 Short Turns Visible Above Fold, Zero Nested Scroll) */}
                               {spotlightTab === 'lounge' && (
-                                <>
-                                  <div className="tv-lounge-chat-section">
-                                    <div className="tv-lounge-chat-head">
-                                      <span className="tv-lounge-chat-kicker">
-                                        <IconTranscript size={12.5} />
-                                        <span>
-                                          {isLoungeActiveNegotiating
-                                            ? `${twinName} (Your Twin) & ${lpFirstName}'s Twin are talking…`
-                                            : `${twinName} (Your Twin) ↔ ${lpFirstName}'s Twin · 4-round deep chat`}
+                                <div className="tv-lounge-chat-section is-slim">
+                                  <div className="tv-lounge-chat-well is-slim" ref={loungeChatScrollRef}>
+                                    {isLoungeActiveNegotiating && !lpc ? (
+                                      <div className="tv-lounge-typing-row">
+                                        <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                          <i />
+                                          <i />
+                                          <i />
                                         </span>
-                                      </span>
-                                      {lpc && lpc.turns.length > 0 && (
-                                        <button
-                                          type="button"
-                                          className="tv-lounge-collapse-btn"
-                                          onClick={() => setLoungeChatCollapsed((c) => !c)}
-                                        >
-                                          {loungeChatCollapsed ? 'Expand chat' : 'Collapse'}
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    {!loungeChatCollapsed && (
-                                      <div className="tv-lounge-chat-well" ref={loungeChatScrollRef}>
-                                        {isLoungeActiveNegotiating && !lpc ? (
-                                          <div className="tv-lounge-typing-row">
-                                            <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                              <i />
-                                              <i />
-                                              <i />
-                                            </span>
-                                            <span>
-                                              {twinName} (Your Twin) is talking with {lpFirstName}&apos;s Twin across 4 rounds…
-                                            </span>
-                                          </div>
-                                        ) : lpc && lVisibleTurns.length > 0 ? (
-                                          <div className="tv-lounge-bubbles">
-                                            {lVisibleTurns.map((turn, idx) => {
-                                              const isMine = turn.speaker === 'my_twin';
-                                              const speakerLabel = isMine
-                                                ? `${twinName} (Your Twin)`
-                                                : `${lpFirstName}'s Twin`;
-                                              return (
-                                                <div
-                                                  key={`${lpc.sessionId}-r${turn.round}-${idx}`}
-                                                  className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
-                                                >
-                                                  <div className={`tv-lounge-bubble ${isMine ? 'is-mine' : 'is-theirs'}`}>
-                                                    <div className="tv-lounge-bubble-meta">
-                                                      <span className="tv-lounge-round-tag">
-                                                        Round {turn.round}/{lTotalTurns}
-                                                      </span>
-                                                      <strong>{speakerLabel}</strong>
-                                                    </div>
-                                                    <p>{turn.message}</p>
-                                                  </div>
-                                                </div>
-                                              );
-                                            })}
-                                            {lRevealing && (
-                                              <div className="tv-lounge-bubble-row is-theirs">
-                                                <div className="tv-lounge-typing-pill">
-                                                  <span className="tv-lounge-typing-dots" aria-hidden="true">
-                                                    <i />
-                                                    <i />
-                                                    <i />
-                                                  </span>
-                                                  <span>{lNextSpeaker} is replying…</span>
-                                                </div>
-                                              </div>
-                                            )}
-                                          </div>
-                                        ) : (
-                                          <div className="tv-lounge-idle-prompt">
-                                            <p>
-                                              Let {twinName} (Your Twin) run a private 4-round chat with {lpFirstName}&apos;s Twin to verify fit before you decide.
-                                            </p>
-                                            <button
-                                              type="button"
-                                              className="tv-c-obsidian-sm"
-                                              onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
+                                        <span>
+                                          {twinName} &amp; {lpFirstName}&apos;s Twin are running a 4-round check…
+                                        </span>
+                                      </div>
+                                    ) : lpc && lVisibleTurns.length > 0 ? (
+                                      <div className="tv-lounge-bubbles is-slim">
+                                        {lVisibleTurns.map((turn, idx) => {
+                                          const isMine = turn.speaker === 'my_twin';
+                                          const speakerLabel = isMine
+                                            ? twinName
+                                            : `${lpFirstName}'s Twin`;
+                                          return (
+                                            <div
+                                              key={`${lpc.sessionId}-r${turn.round}-${idx}`}
+                                              className={`tv-lounge-bubble-row ${isMine ? 'is-mine' : 'is-theirs'}`}
                                             >
-                                              <span>Start 4-round Twin chat</span>
-                                              <IconArrowRight size={12.5} />
-                                            </button>
+                                              <div className={`tv-lounge-bubble is-slim ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                                <div className="tv-lounge-bubble-meta is-slim">
+                                                  <span className="tv-lounge-round-tag">R{turn.round}</span>
+                                                  <strong>{speakerLabel}</strong>
+                                                </div>
+                                                <p>{turn.message}</p>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                        {lRevealing && (
+                                          <div className="tv-lounge-bubble-row is-theirs">
+                                            <div className="tv-lounge-typing-pill">
+                                              <span className="tv-lounge-typing-dots" aria-hidden="true">
+                                                <i />
+                                                <i />
+                                                <i />
+                                              </span>
+                                              <span>{lNextSpeaker} is replying…</span>
+                                            </div>
                                           </div>
                                         )}
                                       </div>
+                                    ) : (
+                                      <div className="tv-lounge-idle-prompt">
+                                        <p>
+                                          Let {twinName} run a quick 4-round check with {lpFirstName}&apos;s Twin before you decide.
+                                        </p>
+                                        <button
+                                          type="button"
+                                          className="tv-c-obsidian-sm"
+                                          onClick={() => void handleRunSingleTwinPreChat(lp, { spotlightInLounge: true })}
+                                        >
+                                          <span>Start 4-round Twin chat</span>
+                                          <IconArrowRight size={12.5} />
+                                        </button>
+                                      </div>
                                     )}
                                   </div>
-
-                                  {lpc && (
-                                    <div className="tv-lounge-takeaway-card">
-                                      <div className="tv-lounge-takeaway-head">
-                                        <span className="tv-c-micro-label">Key takeaway</span>
-                                      </div>
-                                      <p className="tv-lounge-summary">{lpc.synergySummary}</p>
-                                      {lpc.objectionsResolved && lpc.objectionsResolved.length > 0 && (
-                                        <div className="tv-lounge-resolved-chips">
-                                          {lpc.objectionsResolved.slice(0, 3).map((item) => (
-                                            <span key={item} className="tv-lounge-resolved-chip">
-                                              <IconCheck size={10.5} />
-                                              <span>{item}</span>
-                                            </span>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </>
+                                </div>
                               )}
 
                               {/* TAB 2: WAYS TO REACH OUT (Strictly decoupled from Biseoting double opt-in) */}
@@ -7469,7 +7621,14 @@ export const TvClientApp: React.FC = () => {
                                                     <button
                                                       type="button"
                                                       className="tv-c-obsidian-btn"
-                                                      onClick={() => void handleApproveMatch(prechat)}
+                                                      onClick={() =>
+                                                        void handleDoubleOptInApprove(
+                                                          person,
+                                                          undefined,
+                                                          undefined,
+                                                          prechat,
+                                                        )
+                                                      }
                                                     >
                                                       <span>Want to meet</span>
                                                       <IconArrowRight size={13.5} />
@@ -7628,7 +7787,7 @@ export const TvClientApp: React.FC = () => {
                         <input
                           type="text"
                           className="tv-c-followup-input"
-                          placeholder={`Ask ${twinName} to refine criteria, search someone else, or adjust deal terms…`}
+                          placeholder={`Refine with ${twinName} (e.g. "no consultants", "only Series A") or search someone new…`}
                           value={intentAmplifierInput}
                           onChange={(e) => setIntentAmplifierInput(e.target.value)}
                         />
@@ -7891,7 +8050,14 @@ export const TvClientApp: React.FC = () => {
                                       <button
                                         type="button"
                                         className="tv-c-obsidian-btn"
-                                        onClick={() => void handleApproveMatch(session)}
+                                        onClick={() =>
+                                          void handleDoubleOptInApprove(
+                                            person,
+                                            undefined,
+                                            undefined,
+                                            session,
+                                          )
+                                        }
                                       >
                                         <span>Want to meet</span>
                                         <IconArrowRight size={13.5} />
@@ -9656,6 +9822,135 @@ export const TvClientApp: React.FC = () => {
           </section>
         </div>
       </div>
+
+      {/* Centered Private Match Activated Spotlight Modal (500px — Instant Step 2 Double Opt-In Confirmation) */}
+      {optInSpotlightModal && (() => {
+        const modalPerson = optInSpotlightModal.person;
+        const modalFirst = firstNameOf(modalPerson.name);
+        const modalToken = optInSpotlightModal.receptionLink.token;
+        const modalUrl = buildReceptionUrl(modalToken);
+        return (
+          <div
+            className="tv-modal-overlay tv-optin-overlay"
+            role="presentation"
+            onClick={() => setOptInSpotlightModal(null)}
+          >
+            <div
+              className="tv-modal tv-optin-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Private match activated for ${modalPerson.name}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="tv-icon-btn tv-optin-close"
+                onClick={() => setOptInSpotlightModal(null)}
+                aria-label="Close confirmation"
+              >
+                <IconX size={15} />
+              </button>
+
+              {/* 1. Top 3-Step Double Opt-In Bar */}
+              <div className="tv-optin-stepper" role="list" aria-label="Double opt-in status">
+                <span role="listitem" className="tv-optin-step is-done">
+                  ✓ 1. You said yes
+                </span>
+                <span className="tv-optin-sep" aria-hidden="true">→</span>
+                <span role="listitem" className="tv-optin-step is-current">
+                  ● 2. Waiting on {modalFirst}
+                </span>
+                <span className="tv-optin-sep" aria-hidden="true">→</span>
+                <span role="listitem" className="tv-optin-step">
+                  3. Mutual CC Intro
+                </span>
+              </div>
+
+              {/* 2. Dual-Avatar Private Bridge Visual */}
+              <div className="tv-optin-bridge">
+                <div className="tv-optin-actor">
+                  <div className="tv-optin-twin-orb" aria-hidden="true">
+                    {twinName.slice(0, 2).toUpperCase()}
+                  </div>
+                  <span className="tv-optin-actor-label">{twinName} · Your Twin</span>
+                </div>
+
+                <div className="tv-optin-bridge-mid">
+                  <div className="tv-optin-bridge-track" aria-hidden="true">
+                    <span className="tv-optin-dash" />
+                    <span className="tv-optin-lock-pill">
+                      <span aria-hidden="true">🔒</span>
+                      <span>Private match card ready</span>
+                    </span>
+                    <span className="tv-optin-dash" />
+                  </div>
+                </div>
+
+                <div className="tv-optin-actor">
+                  <div className="tv-optin-person-avatar">
+                    {modalPerson.avatarUrl ? (
+                      <img
+                        src={modalPerson.avatarUrl}
+                        alt={modalPerson.name}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    ) : null}
+                    <span>{getInitials(modalPerson.name)}</span>
+                  </div>
+                  <span className="tv-optin-actor-label">{modalFirst}</span>
+                </div>
+              </div>
+
+              {/* 3. Clear 1-Sentence Human Copy */}
+              <p className="tv-optin-copy">
+                Contact details stay private until <strong>{modalFirst}</strong> also clicks &ldquo;Want to meet&rdquo;. As soon as both say yes, LokaChat sends a double opt-in CC email and unlocks your Voice Room.
+              </p>
+
+              {/* 4. Three Crystal-Clear Action Buttons */}
+              <div className="tv-optin-actions">
+                <button
+                  type="button"
+                  className="tv-c-obsidian-btn tv-optin-primary-btn"
+                  onClick={() => {
+                    setOptInSpotlightModal(null);
+                    handlePreviewReceptionToken(modalToken);
+                  }}
+                >
+                  <span>Preview {modalFirst}&apos;s decision card ↗</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tv-c-hairline-btn tv-optin-secondary-btn"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(modalUrl).catch(() => {});
+                    setOptInLinkCopied(true);
+                    showToast(`Copied private match link for ${modalFirst}`);
+                  }}
+                >
+                  <IconCopy size={13} />
+                  <span>{optInLinkCopied ? 'Copied private match link ✓' : 'Copy private match link'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tv-c-text-action tv-optin-done-btn"
+                  onClick={() => {
+                    setOptInSpotlightModal(null);
+                    if (viewMode === 'results') {
+                      handleAdvanceToNextMatch(modalPerson.key);
+                    }
+                  }}
+                >
+                  <span>Done · Review next match →</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Centered 5-Person Calibration Modal (560px) */}
       {calibrationOpen && (() => {
