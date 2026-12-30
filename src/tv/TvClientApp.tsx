@@ -386,6 +386,42 @@ function formatWebRtcLabel(state: WebRtcConnectionState): string {
   }
 }
 
+function shapeIntentCardForRequest(rawQuery: string, matchedIdea?: IdeaItem | null): IntentCard {
+  const clean = (rawQuery || matchedIdea?.lookingFor || matchedIdea?.title || '').trim();
+  const base = buildDefaultIntentCard(clean);
+  if (clean && /enterprise|ciso|buyer|security|agent auth|governance|procurement/i.test(clean)) {
+    return saveIntentCard({
+      ...base,
+      want: clean,
+      forWhom: 'Enterprise CISOs, VP Engineering, or AI security buyers actively evaluating agent governance',
+      successLooksLike: '2 technical scoping calls with security leaders who own Q2/Q3 AI deployment budgets',
+      avoid: 'Generic IT resellers, consultants without budget authority, and non-technical middlemen',
+      leversToMove: [
+        'Share a 1-page agent identity risk benchmark before asking for calendar time',
+        'Warm 1-hop mutual founder path',
+      ],
+      timeline: 'Next 14 days',
+      budgetTier: 'Enterprise pilot ($50K–$250K)',
+    });
+  }
+  if (clean && /saas|profitable|mrr|arr|cash-flow|cashflow|listing|acquir/i.test(clean)) {
+    return saveIntentCard({
+      ...base,
+      want: clean,
+      forWhom: 'Profitable B2B AI SaaS founders ($50K+ MRR) open to high-signal strategic deals',
+      successLooksLike: '3 warm double-opt-in meetings with clear mutual deal thesis within 14 days',
+      avoid: 'Unverified brokers, pre-revenue pitch decks, and passive advisors with no deal appetite',
+      leversToMove: [
+        'Lead with a concise benchmark memo tailored to their product before proposing a call',
+        'Warm 1-hop mutual founder connector',
+      ],
+      timeline: 'Next 14 days',
+      budgetTier: '$100K–$500K deal scope',
+    });
+  }
+  return saveIntentCard(base);
+}
+
 export const TvClientApp: React.FC = () => {
   const privy = usePrivyBridge();
   // ---------------- 2-Step Journey Onboarding Gate ----------------
@@ -462,7 +498,7 @@ export const TvClientApp: React.FC = () => {
     github: true,
     corpus: true,
   });
-  const [viewMode, setViewMode] = useState<'home' | 'results' | 'intros' | 'ledger'>('home');
+  const [viewMode, setViewMode] = useState<'home' | 'intent' | 'results' | 'intros' | 'ledger'>('home');
   const [introsTab, setIntrosTab] = useState<'waiting' | 'mutual' | 'passed'>('waiting');
   const [ledgerTab, setLedgerTab] = useState<'bets' | 'reception'>('bets');
 
@@ -476,6 +512,10 @@ export const TvClientApp: React.FC = () => {
   // Capability 1: AI-Guessed Intent Card + One-at-a-Time Axiom Intervention + 5-Person Calibration
   const [intentCard, setIntentCard] = useState<IntentCard>(() => loadIntentCard());
   const [intentCardEditing, setIntentCardEditing] = useState(false);
+  const [pendingIntentPresetId, setPendingIntentPresetId] = useState<string | null>(null);
+  const [pendingIntentOriginQuery, setPendingIntentOriginQuery] = useState<string>('');
+  const [intentHighlightField, setIntentHighlightField] = useState<'want' | 'avoid' | 'approach' | null>(null);
+  const intentHighlightTimerRef = useRef<number | null>(null);
   const [activeIntervention, setActiveIntervention] = useState<InterventionPoint | null>(null);
   const [interventionLoading, setInterventionLoading] = useState(false);
   const [rejectedInterventionCategories, setRejectedInterventionCategories] = useState<
@@ -1401,6 +1441,9 @@ export const TvClientApp: React.FC = () => {
     return () => {
       clearLoungeRevealTimers();
       clearHuntScanTimers();
+      if (intentHighlightTimerRef.current !== null) {
+        window.clearTimeout(intentHighlightTimerRef.current);
+      }
     };
   }, [clearLoungeRevealTimers, clearHuntScanTimers]);
 
@@ -1720,12 +1763,86 @@ export const TvClientApp: React.FC = () => {
     [executeInitialHunt, ideas, selectedIdea],
   );
 
+  const openIntentCardStep = useCallback(
+    (rawQuery: string, matchedIdea?: IdeaItem | null, displayLabel?: string) => {
+      const clean = (rawQuery || displayLabel || intentCard.want || selectedIdea?.title || '').trim();
+      const effectiveLabel = (displayLabel || clean || intentCard.want).trim();
+      const shaped = shapeIntentCardForRequest(clean || effectiveLabel, matchedIdea);
+      setIntentCard(shaped);
+      setIntentCardEditing(false);
+      setCalibrationOpen(false);
+      setIntentHighlightField(null);
+      setPendingIntentPresetId(matchedIdea?.id || null);
+      setPendingIntentOriginQuery(shaped.want);
+      if (matchedIdea) {
+        setSelectedIdeaId(matchedIdea.id);
+      }
+      setActiveQueryLabel(effectiveLabel);
+      setIntentAmplifierInput(effectiveLabel);
+      setScreenState('broadcast');
+      setViewMode('intent');
+      setProfileMenuOpen(false);
+      setOpenWebMenuOpen(false);
+
+      // Refresh a tailored upgrade suggestion in the background for this Intent Card
+      setInterventionLoading(true);
+      setSeenInterventionIds([]);
+      setRejectedInterventionCategories([]);
+      void fetchInterventions(shaped, [], [], 0)
+        .then((pt) => {
+          setActiveIntervention(pt);
+          setSeenInterventionIds([pt.id.replace(/_\d+$/, '')]);
+        })
+        .finally(() => {
+          setInterventionLoading(false);
+        });
+    },
+    [intentCard.want, selectedIdea?.title],
+  );
+
+  const handleConfirmIntentAndScan = useCallback(() => {
+    const finalWant = intentCard.want.trim() || activeQueryLabel || selectedIdea.title;
+    const presetIdea =
+      pendingIntentPresetId &&
+      finalWant.toLowerCase() === pendingIntentOriginQuery.trim().toLowerCase()
+        ? ideas.find((i) => i.id === pendingIntentPresetId) || null
+        : null;
+    setIntentCardEditing(false);
+    setCalibrationOpen(false);
+    launchConsumerSearch(finalWant, presetIdea, finalWant);
+  }, [
+    activeQueryLabel,
+    ideas,
+    intentCard.want,
+    launchConsumerSearch,
+    pendingIntentOriginQuery,
+    pendingIntentPresetId,
+    selectedIdea.title,
+  ]);
+
   const handleQuickPresetHunt = useCallback(
     (preset: { label: string; ideaId?: string; query: string }) => {
       const found = preset.ideaId ? ideas.find((i) => i.id === preset.ideaId) : null;
-      launchConsumerSearch(preset.query, found, preset.label);
+      openIntentCardStep(preset.query, found, preset.label);
     },
-    [ideas, launchConsumerSearch],
+    [ideas, openIntentCardStep],
+  );
+
+  const handleHomeIntentSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const raw = intentAmplifierInput.trim();
+      if (!raw) {
+        openIntentCardStep(
+          intentCard.want || selectedIdea.title,
+          selectedIdea,
+          intentCard.want || selectedIdea.title,
+        );
+        return;
+      }
+      openIntentCardStep(raw, null, raw);
+    },
+    [intentAmplifierInput, intentCard.want, openIntentCardStep, selectedIdea],
   );
 
   const handleAmplifyAndHuntSubmit = useCallback(
@@ -1738,6 +1855,10 @@ export const TvClientApp: React.FC = () => {
         }
         return;
       }
+      const shaped = shapeIntentCardForRequest(raw, null);
+      setIntentCard(shaped);
+      setPendingIntentPresetId(null);
+      setPendingIntentOriginQuery(shaped.want);
       launchConsumerSearch(raw, null, raw);
     },
     [activeQueryLabel, hasSearched, intentAmplifierInput, launchConsumerSearch, selectedIdea],
@@ -2662,12 +2783,19 @@ export const TvClientApp: React.FC = () => {
       if (!clean) return;
       if (screenState === 'call') {
         void handleSendCallMessage(undefined, clean);
+      } else if (viewMode === 'home') {
+        openIntentCardStep(clean, null, clean);
+        showToast(`Shaped your Intent Card for “${clean.slice(0, 48)}”`);
       } else {
+        const shaped = shapeIntentCardForRequest(clean, null);
+        setIntentCard(shaped);
+        setPendingIntentPresetId(null);
+        setPendingIntentOriginQuery(shaped.want);
         launchConsumerSearch(clean, null, clean);
         showToast(`Searching for “${clean.slice(0, 48)}”`);
       }
     },
-    [handleSendCallMessage, launchConsumerSearch, screenState, showToast],
+    [handleSendCallMessage, launchConsumerSearch, openIntentCardStep, screenState, showToast, viewMode],
   );
 
   // Fallback MediaRecorder -> Real STT (/api/v1/voice/stt or Direct OpenAI Whisper, ZERO fake transcripts!)
@@ -3746,11 +3874,43 @@ export const TvClientApp: React.FC = () => {
 
     if (action === 'accept') {
       nextCard = applyInterventionToCard(intentCard, activeIntervention, 'accept');
+      let updatedPillar: 'want' | 'avoid' | 'approach' = 'approach';
+      if (activeIntervention.targetField === 'want') {
+        updatedPillar = 'want';
+      } else if (activeIntervention.targetField === 'avoid') {
+        updatedPillar = 'avoid';
+      } else {
+        const patch = activeIntervention.suggestedPatch.trim();
+        if (
+          patch &&
+          !nextCard.leversToMove.some((s) => s.toLowerCase() === patch.toLowerCase())
+        ) {
+          nextCard = saveIntentCard({
+            ...nextCard,
+            leversToMove: [patch, ...nextCard.leversToMove].slice(0, 5),
+          });
+        }
+        updatedPillar = 'approach';
+      }
       setIntentCard(nextCard);
-      showToast(`Updated your goal with "${activeIntervention.categoryLabel}"`);
+      setIntentHighlightField(updatedPillar);
+      if (intentHighlightTimerRef.current !== null) {
+        window.clearTimeout(intentHighlightTimerRef.current);
+      }
+      intentHighlightTimerRef.current = window.setTimeout(() => {
+        setIntentHighlightField(null);
+      }, 2200);
+      showToast(`Applied "${activeIntervention.categoryLabel}" to your Intent Card`);
     } else if (action === 'reject') {
       nextCard = applyInterventionToCard(intentCard, activeIntervention, 'reject');
       setIntentCard(nextCard);
+      setIntentHighlightField('avoid');
+      if (intentHighlightTimerRef.current !== null) {
+        window.clearTimeout(intentHighlightTimerRef.current);
+      }
+      intentHighlightTimerRef.current = window.setTimeout(() => {
+        setIntentHighlightField(null);
+      }, 1800);
       nextRejected = Array.from(new Set([...rejectedInterventionCategories, activeIntervention.category]));
       setRejectedInterventionCategories(nextRejected);
       showToast('Skipped — showing another suggestion');
@@ -4291,6 +4451,131 @@ export const TvClientApp: React.FC = () => {
       >
         Live AI ↗
       </button>
+    );
+  };
+
+  // Unified 4-Step Linear Journey Stepper (shared seamlessly between Step 2 Intent Card & Step 3 Results)
+  const renderGlobalStepper = (activeStage: 'intent' | 'results') => {
+    const activeLpRec = activeLoungePerson ? receptionByCandidateKey.get(activeLoungePerson.key) : undefined;
+    const activeLpPc = activeLoungePerson ? prechatByKey[activeLoungePerson.key] : undefined;
+    const isActiveCandidateOptedIn = Boolean(
+      activeLoungePerson &&
+        (activeLpRec?.counterpartyDecision === 'accepted' ||
+          activeLpPc?.decisionStatus === 'connected' ||
+          activeLpPc?.decisionStatus === 'approved' ||
+          Boolean(mutualAgreedKeys[activeLoungePerson.key]) ||
+          ledgerBets.some((b) => b.candidateKey === activeLoungePerson.key) ||
+          Boolean(activeLpRec && activeLpRec.counterpartyDecision !== 'declined')),
+    );
+    const isScanning = activeStage === 'results' && (huntScanActive || huntLoading);
+    const isStep4Active =
+      activeStage === 'results' &&
+      !isScanning &&
+      (isActiveCandidateOptedIn || mutualMatchesList.length > 0);
+    const canJumpToIntros = introsTotalCount > 0;
+
+    return (
+      <nav className="tv-global-stepper" aria-label="Matchmaking journey steps">
+        {/* Step 1: Your ask */}
+        <button
+          type="button"
+          className="tv-gstep-pill is-done is-clickable"
+          onClick={() => {
+            setIntentAmplifierInput(intentCard.want || activeQueryLabel || '');
+            setViewMode('home');
+          }}
+          title="Return to Step 1 and edit your ask"
+        >
+          <span className="tv-gstep-check" aria-hidden="true">✓</span>
+          <span>1. Your ask</span>
+        </button>
+
+        <span className="tv-gstep-sep" aria-hidden="true">→</span>
+
+        {/* Step 2: Intent Card */}
+        {activeStage === 'intent' ? (
+          <span className="tv-gstep-pill is-current" aria-current="step">
+            <span className="tv-gstep-dot is-light" aria-hidden="true" />
+            <span>2. Intent Card</span>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="tv-gstep-pill is-done is-clickable"
+            onClick={() => {
+              setIntentCardEditing(false);
+              setViewMode('intent');
+            }}
+            title="Review or tweak your Intent Card and re-scan"
+          >
+            <span className="tv-gstep-check" aria-hidden="true">✓</span>
+            <span>2. Intent Card</span>
+          </button>
+        )}
+
+        <span className="tv-gstep-sep" aria-hidden="true">→</span>
+
+        {/* Step 3: Twin Lounge (or Scanning 5 sources…) */}
+        {activeStage === 'results' ? (
+          <span
+            className={`tv-gstep-pill ${isScanning ? 'is-live' : isStep4Active ? 'is-done' : 'is-current'}`}
+            aria-current={!isStep4Active ? 'step' : undefined}
+          >
+            {isScanning ? (
+              <span className="tv-gstep-dot is-pulsing" aria-hidden="true" />
+            ) : isStep4Active ? (
+              <span className="tv-gstep-check" aria-hidden="true">✓</span>
+            ) : (
+              <span className={`tv-gstep-dot ${isAnyLoungeNegotiating ? 'is-pulsing' : 'is-light'}`} aria-hidden="true" />
+            )}
+            <span>{isScanning ? '3. Scanning 5 sources…' : '3. Twin Lounge'}</span>
+          </span>
+        ) : hasSearched ? (
+          <button
+            type="button"
+            className="tv-gstep-pill is-upcoming is-clickable"
+            onClick={() => setViewMode('results')}
+            title="Return to your Twin Lounge matches"
+          >
+            <span>3. Twin Lounge</span>
+          </button>
+        ) : (
+          <span className="tv-gstep-pill is-upcoming">
+            <span>3. Twin Lounge</span>
+          </span>
+        )}
+
+        <span className="tv-gstep-sep" aria-hidden="true">→</span>
+
+        {/* Step 4: Double Opt-In */}
+        {canJumpToIntros || (activeStage === 'results' && !isScanning) ? (
+          <button
+            type="button"
+            className={`tv-gstep-pill is-clickable ${isStep4Active ? 'is-optin-live' : canJumpToIntros ? 'is-ready' : 'is-upcoming'}`}
+            aria-current={isStep4Active ? 'step' : undefined}
+            onClick={() => {
+              if (canJumpToIntros) {
+                setIntrosTab(
+                  waitingOnThemList.length === 0 && mutualMatchesList.length > 0
+                    ? 'mutual'
+                    : 'waiting',
+                );
+                setViewMode('intros');
+              } else {
+                const doiEl = document.querySelector('.tv-doi-panel');
+                doiEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }}
+          >
+            {isStep4Active && <span className="tv-gstep-dot is-emerald" aria-hidden="true" />}
+            <span>4. Double Opt-In</span>
+          </button>
+        ) : (
+          <span className="tv-gstep-pill is-upcoming">
+            <span>4. Double Opt-In</span>
+          </span>
+        )}
+      </nav>
     );
   };
 
@@ -4845,7 +5130,7 @@ export const TvClientApp: React.FC = () => {
             {/* ================= CONSUMER WORKSPACE (HOME / RESULTS / INTROS) ================= */}
             {screenState === 'broadcast' && (
               <div className="tv-c-stage">
-                {/* -------- STATE A: CENTERED BOARDY-STYLE HOME CANVAS -------- */}
+                {/* -------- STEP 1: PURE ONE-SCREEN HOME CANVAS (Boardy × Happenstance) -------- */}
                 {viewMode === 'home' && (
                   <div className="tv-c-home">
                     <div className="tv-c-home-inner">
@@ -4867,10 +5152,10 @@ export const TvClientApp: React.FC = () => {
                       <h1 className="tv-c-home-title">Who do you want to meet?</h1>
 
                       <p className="tv-c-home-sub">
-                        {twinName} searches X, LinkedIn, Reddit, GitHub &amp; {corpusCount.toLocaleString()} founders — talks to their Twin first, and only introduces once you both say yes.
+                        Tell {twinName} who you want to meet — we&apos;ll shape your Intent Card, scan 5 sources, pre-chat via Twins, and only intro on mutual yes.
                       </p>
 
-                      <form className="tv-c-home-pill" onSubmit={handleAmplifyAndHuntSubmit}>
+                      <form className="tv-c-home-pill" onSubmit={handleHomeIntentSubmit}>
                         <button
                           type="button"
                           className={`tv-c-mic-btn ${micListening ? 'is-live' : ''}`}
@@ -4891,7 +5176,7 @@ export const TvClientApp: React.FC = () => {
                         />
 
                         <button type="submit" className="tv-c-find-btn">
-                          <span>Find</span>
+                          <span>Next: Intent Card</span>
                           <IconArrowRight size={14} />
                         </button>
                       </form>
@@ -4909,304 +5194,24 @@ export const TvClientApp: React.FC = () => {
                         ))}
                       </div>
 
-                      {/* Current Goal Card + Single Suggestion Box */}
-                      <section className="tv-ic-shell" aria-label="Your current goal and suggestion">
-                        <div className="tv-ic-card">
-                          <div className="tv-ic-head">
-                            <div className="tv-ic-head-left">
-                              <span className="tv-dot-live" aria-hidden="true" />
-                              <strong className="tv-ic-title">Your current goal</strong>
-                              <button
-                                type="button"
-                                className="tv-c-text-action"
-                                onClick={() => setIntentCardEditing((e) => !e)}
-                              >
-                                {intentCardEditing ? 'Done' : 'Edit'}
-                              </button>
-                              <button
-                                type="button"
-                                className="tv-c-text-action"
-                                onClick={() => setCalibrationOpen((o) => !o)}
-                              >
-                                {latestCalibration
-                                  ? 'Quick 5-person check ✓'
-                                  : 'Quick 5-person check'}
-                              </button>
-                            </div>
-
-                            <button
-                              type="button"
-                              className="tv-c-obsidian-sm"
-                              onClick={() =>
-                                launchConsumerSearch(intentCard.want, null, intentCard.want)
-                              }
-                            >
-                              <span>Find top 3</span>
-                              <IconArrowRight size={13} />
-                            </button>
-                          </div>
-
-                          {intentCardEditing ? (
-                            <div className="tv-ic-edit-grid">
-                              <label className="tv-ic-edit-field is-full">
-                                <span>Looking for</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.want}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, want: e.target.value, version: c.version + 1 }),
-                                    )
-                                  }
-                                />
-                              </label>
-                              <label className="tv-ic-edit-field">
-                                <span>For whom</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.forWhom}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, forWhom: e.target.value }),
-                                    )
-                                  }
-                                />
-                              </label>
-                              <label className="tv-ic-edit-field">
-                                <span>What good looks like</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.successLooksLike}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, successLooksLike: e.target.value }),
-                                    )
-                                  }
-                                />
-                              </label>
-                              <label className="tv-ic-edit-field">
-                                <span>Avoiding</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.avoid}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, avoid: e.target.value }),
-                                    )
-                                  }
-                                />
-                              </label>
-                              <label className="tv-ic-edit-field">
-                                <span>Timeline</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.timeline}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, timeline: e.target.value }),
-                                    )
-                                  }
-                                />
-                              </label>
-                              <label className="tv-ic-edit-field">
-                                <span>Scope</span>
-                                <input
-                                  type="text"
-                                  value={intentCard.budgetTier}
-                                  onChange={(e) =>
-                                    setIntentCard((c) =>
-                                      saveIntentCard({ ...c, budgetTier: e.target.value }),
-                                    )
-                                  }
-                                />
-                              </label>
-                            </div>
-                          ) : (
-                            <div className="tv-ic-summary-grid">
-                              <div className="tv-ic-cell">
-                                <span className="tv-ic-label">Looking for</span>
-                                <p>{intentCard.want}</p>
-                              </div>
-                              <div className="tv-ic-cell">
-                                <span className="tv-ic-label">Avoiding</span>
-                                <p>{intentCard.avoid}</p>
-                              </div>
-                              <div className="tv-ic-cell">
-                                <span className="tv-ic-label">Approach</span>
-                                <p>
-                                  {intentCard.leversToMove.length > 0
-                                    ? intentCard.leversToMove[0]
-                                    : intentCard.successLooksLike}
-                                </p>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Single Suggestion Box (1-at-a-time engine runs silently in background) */}
-                          {activeIntervention && (
-                            <div className="tv-ic-intervention">
-                              <div className="tv-ic-int-top">
-                                <span className="tv-ic-cat-pill">
-                                  Tip · {activeIntervention.categoryLabel}
-                                </span>
-                              </div>
-
-                              <p className="tv-ic-tip-lead">{activeIntervention.whereToMove}</p>
-                              <p className="tv-ic-tip-sub">
-                                {activeIntervention.whatChanges} · Trade-off: {activeIntervention.cost}
-                              </p>
-
-                              <div className="tv-ic-int-actions">
-                                <button
-                                  type="button"
-                                  className="tv-c-hairline-btn is-accept"
-                                  disabled={interventionLoading}
-                                  onClick={() => void handleInterventionAction('accept')}
-                                >
-                                  <IconCheck size={12.5} />
-                                  <span>Use this</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="tv-c-hairline-btn"
-                                  disabled={interventionLoading}
-                                  onClick={() => void handleInterventionAction('reject')}
-                                >
-                                  <span>Skip</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  className="tv-c-text-action"
-                                  disabled={interventionLoading}
-                                  onClick={() => void handleInterventionAction('different')}
-                                >
-                                  <IconRefresh size={12} />
-                                  <span>Another idea</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Inline Quick 5-Person Check Panel */}
-                        {calibrationOpen && (() => {
-                          const markedCount = Object.keys(calibrationVerdicts).length;
-                          const rejectReasons: CalibrationRejectReason[] = [
-                            'Wrong stage',
-                            'Wrong sector',
-                            'No path',
-                            'Already know',
-                          ];
-
-                          return (
-                            <div className="tv-cal-drawer" role="region" aria-label="Quick 5-person check">
-                              <div className="tv-cal-head">
-                                <div>
-                                  <strong>Quick 5-person check</strong>
-                                  <p>
-                                    Tell {twinName} which of these 5 people fit what you&apos;re looking for.
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="tv-cal-list">
-                                {calibrationCandidates.map(({ person }) => {
-                                  const state = calibrationVerdicts[person.key];
-                                  const verdict = state?.verdict || 'right';
-                                  const whyLine =
-                                    person.reasons?.[0] || person.evidenceSnippet || person.bio || `${person.role} at ${person.org}`;
-
-                                  return (
-                                    <div key={person.key} className="tv-cal-row">
-                                      <div className="tv-cal-person">
-                                        <div className="tv-cal-name-row">
-                                          <strong>{person.name}</strong>
-                                          <span>{getSubtleRoleSuffix(person)}</span>
-                                        </div>
-                                        <p>{whyLine}</p>
-                                        {verdict === 'wrong' && (
-                                          <div className="tv-cal-reasons">
-                                            {rejectReasons.map((r) => (
-                                              <button
-                                                key={r}
-                                                type="button"
-                                                className={`tv-cal-reason-chip ${state?.reason === r ? 'is-selected' : ''}`}
-                                                onClick={() =>
-                                                  setCalibrationVerdicts((prev) => ({
-                                                    ...prev,
-                                                    [person.key]: { verdict: 'wrong', reason: r },
-                                                  }))
-                                                }
-                                              >
-                                                {r}
-                                              </button>
-                                            ))}
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      <div className="tv-cal-toggle">
-                                        <button
-                                          type="button"
-                                          className={`tv-cal-btn ${verdict === 'right' ? 'is-right' : ''}`}
-                                          onClick={() =>
-                                            setCalibrationVerdicts((prev) => ({
-                                              ...prev,
-                                              [person.key]: { verdict: 'right' },
-                                            }))
-                                          }
-                                        >
-                                          ✓ Good fit
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className={`tv-cal-btn ${verdict === 'wrong' ? 'is-wrong' : ''}`}
-                                          onClick={() =>
-                                            setCalibrationVerdicts((prev) => ({
-                                              ...prev,
-                                              [person.key]: {
-                                                verdict: 'wrong',
-                                                reason: prev[person.key]?.reason || 'Wrong stage',
-                                              },
-                                            }))
-                                          }
-                                        >
-                                          ✕ Skip
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-
-                              <div className="tv-cal-foot">
-                                <span className="tv-cal-foot-hint">
-                                  {markedCount > 0
-                                    ? 'Your picks will shape your top 3 right away.'
-                                    : 'Mark anyone who isn’t a fit, then see your top 3.'}
-                                </span>
-                                <div className="tv-cal-foot-btns">
-                                  <button
-                                    type="button"
-                                    className="tv-c-hairline-btn"
-                                    onClick={() => setCalibrationOpen(false)}
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="tv-c-obsidian-sm"
-                                    onClick={() => void handleSaveCalibrationAndHunt()}
-                                  >
-                                    <span>Save &amp; find top 3</span>
-                                    <IconArrowRight size={13} />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </section>
+                      {/* Minimal 4-Step Path Micro-Indicator */}
+                      <div className="tv-home-path-strip" aria-label="How LokaChat works">
+                        <span className="tv-home-path-step">
+                          <strong>1.</strong> Describe who you need
+                        </span>
+                        <span className="tv-home-path-sep" aria-hidden="true">·</span>
+                        <span className="tv-home-path-step">
+                          <strong>2.</strong> Confirm Intent Card
+                        </span>
+                        <span className="tv-home-path-sep" aria-hidden="true">·</span>
+                        <span className="tv-home-path-step">
+                          <strong>3.</strong> Twins pre-chat
+                        </span>
+                        <span className="tv-home-path-sep" aria-hidden="true">·</span>
+                        <span className="tv-home-path-step">
+                          <strong>4.</strong> Mutual CC intro
+                        </span>
+                      </div>
 
                       {/* Quiet Studio Capabilities Bar — 1-click access to Voice Room, 46 Experts, Twin Memory & Nostr E2E */}
                       <nav className="tv-c-cap-bar" aria-label="Studio capabilities">
@@ -5261,44 +5266,364 @@ export const TvClientApp: React.FC = () => {
                   </div>
                 )}
 
-                {/* -------- STATE B: CENTERED HAPPENSTANCE-STYLE RESULTS THREAD -------- */}
+                {/* -------- STEP 2: DEDICATED CENTERED INTENT CARD VIEW -------- */}
+                {viewMode === 'intent' && (
+                  <div className="tv-intent-stage">
+                    <div className="tv-intent-col">
+                      {/* Unified 4-Step Linear Stepper */}
+                      {renderGlobalStepper('intent')}
+
+                      {/* Hero Intent Card */}
+                      <section className="tv-intent-hero-card" aria-label="Your Intent Card">
+                        <div className="tv-intent-hero-head">
+                          <div className="tv-intent-hero-title-wrap">
+                            <div className="tv-intent-hero-kicker">
+                              <span className="tv-dot-live" aria-hidden="true" />
+                              <h2>Your Intent Card</h2>
+                            </div>
+                            <p className="tv-intent-hero-sub">
+                              {twinName} translated your request into a clear search brief. Review or tweak before scanning 5 sources.
+                            </p>
+                          </div>
+
+                          <div className="tv-intent-hero-actions">
+                            <button
+                              type="button"
+                              className="tv-c-hairline-btn"
+                              onClick={() => setIntentCardEditing((e) => !e)}
+                            >
+                              {intentCardEditing ? 'Done' : 'Edit'}
+                            </button>
+                            <button
+                              type="button"
+                              className="tv-c-hairline-btn"
+                              onClick={() => setCalibrationOpen((o) => !o)}
+                            >
+                              {latestCalibration ? '5-person check ✓' : '5-person check'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {intentCardEditing ? (
+                          <div className="tv-ic-edit-grid">
+                            <label className="tv-ic-edit-field is-full">
+                              <span>Looking for</span>
+                              <input
+                                type="text"
+                                value={intentCard.want}
+                                onChange={(e) =>
+                                  setIntentCard((c) =>
+                                    saveIntentCard({ ...c, want: e.target.value, version: c.version + 1 }),
+                                  )
+                                }
+                              />
+                            </label>
+                            <label className="tv-ic-edit-field is-full">
+                              <span>Avoiding</span>
+                              <input
+                                type="text"
+                                value={intentCard.avoid}
+                                onChange={(e) =>
+                                  setIntentCard((c) =>
+                                    saveIntentCard({ ...c, avoid: e.target.value }),
+                                  )
+                                }
+                              />
+                            </label>
+                            <label className="tv-ic-edit-field is-full">
+                              <span>Opening approach</span>
+                              <input
+                                type="text"
+                                value={
+                                  intentCard.leversToMove.length > 0
+                                    ? intentCard.leversToMove[0]
+                                    : intentCard.successLooksLike
+                                }
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setIntentCard((c) =>
+                                    saveIntentCard({
+                                      ...c,
+                                      leversToMove: [nextVal, ...c.leversToMove.slice(1)],
+                                    }),
+                                  );
+                                }}
+                              />
+                            </label>
+                            <label className="tv-ic-edit-field">
+                              <span>For whom</span>
+                              <input
+                                type="text"
+                                value={intentCard.forWhom}
+                                onChange={(e) =>
+                                  setIntentCard((c) =>
+                                    saveIntentCard({ ...c, forWhom: e.target.value }),
+                                  )
+                                }
+                              />
+                            </label>
+                            <label className="tv-ic-edit-field">
+                              <span>Timeline</span>
+                              <input
+                                type="text"
+                                value={intentCard.timeline}
+                                onChange={(e) =>
+                                  setIntentCard((c) =>
+                                    saveIntentCard({ ...c, timeline: e.target.value }),
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="tv-intent-pillars">
+                            <div
+                              className={`tv-intent-pillar ${intentHighlightField === 'want' ? 'is-just-updated' : ''}`}
+                            >
+                              <div className="tv-intent-pillar-head">
+                                <span className="tv-intent-pillar-tag">LOOKING FOR</span>
+                                {intentHighlightField === 'want' && (
+                                  <span className="tv-intent-updated-badge">Updated ✓</span>
+                                )}
+                              </div>
+                              <p>{intentCard.want}</p>
+                            </div>
+
+                            <div
+                              className={`tv-intent-pillar ${intentHighlightField === 'avoid' ? 'is-just-updated' : ''}`}
+                            >
+                              <div className="tv-intent-pillar-head">
+                                <span className="tv-intent-pillar-tag">AVOIDING</span>
+                                {intentHighlightField === 'avoid' && (
+                                  <span className="tv-intent-updated-badge">Updated ✓</span>
+                                )}
+                              </div>
+                              <p>{intentCard.avoid}</p>
+                            </div>
+
+                            <div
+                              className={`tv-intent-pillar ${intentHighlightField === 'approach' ? 'is-just-updated' : ''}`}
+                            >
+                              <div className="tv-intent-pillar-head">
+                                <span className="tv-intent-pillar-tag">OPENING APPROACH</span>
+                                {intentHighlightField === 'approach' && (
+                                  <span className="tv-intent-updated-badge">Updated ✓</span>
+                                )}
+                              </div>
+                              <p>
+                                {intentCard.leversToMove.length > 0
+                                  ? intentCard.leversToMove[0]
+                                  : intentCard.successLooksLike}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Single Suggested Upgrade Box */}
+                        {activeIntervention && (
+                          <div className="tv-intent-upgrade-box">
+                            <div className="tv-intent-upgrade-head">
+                              <span className="tv-ic-cat-pill">
+                                Suggested upgrade · {activeIntervention.categoryLabel}
+                              </span>
+                            </div>
+
+                            <p className="tv-intent-upgrade-lead">{activeIntervention.whereToMove}</p>
+                            <p className="tv-intent-upgrade-sub">
+                              Why it works: {activeIntervention.whatChanges} · Trade-off: {activeIntervention.cost}
+                            </p>
+
+                            <div className="tv-intent-upgrade-actions">
+                              <button
+                                type="button"
+                                className="tv-intent-apply-btn"
+                                disabled={interventionLoading}
+                                onClick={() => void handleInterventionAction('accept')}
+                              >
+                                <IconCheck size={13} />
+                                <span>Apply to Intent Card</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-c-hairline-btn"
+                                disabled={interventionLoading}
+                                onClick={() => void handleInterventionAction('reject')}
+                              >
+                                <span>Skip</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-c-text-action"
+                                disabled={interventionLoading}
+                                onClick={() => void handleInterventionAction('different')}
+                              >
+                                <IconRefresh size={12} />
+                                <span>Another idea</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Optional 5-Person Calibration Check Drawer */}
+                      {calibrationOpen && (() => {
+                        const markedCount = Object.keys(calibrationVerdicts).length;
+                        const rejectReasons: CalibrationRejectReason[] = [
+                          'Wrong stage',
+                          'Wrong sector',
+                          'No path',
+                          'Already know',
+                        ];
+
+                        return (
+                          <div className="tv-cal-drawer" role="region" aria-label="Quick 5-person check">
+                            <div className="tv-cal-head">
+                              <div>
+                                <strong>Quick 5-person check</strong>
+                                <p>
+                                  Tell {twinName} which of these 5 people fit what you&apos;re looking for.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="tv-cal-list">
+                              {calibrationCandidates.map(({ person }) => {
+                                const state = calibrationVerdicts[person.key];
+                                const verdict = state?.verdict || 'right';
+                                const whyLine =
+                                  person.reasons?.[0] || person.evidenceSnippet || person.bio || `${person.role} at ${person.org}`;
+
+                                return (
+                                  <div key={person.key} className="tv-cal-row">
+                                    <div className="tv-cal-person">
+                                      <div className="tv-cal-name-row">
+                                        <strong>{person.name}</strong>
+                                        <span>{getSubtleRoleSuffix(person)}</span>
+                                      </div>
+                                      <p>{whyLine}</p>
+                                      {verdict === 'wrong' && (
+                                        <div className="tv-cal-reasons">
+                                          {rejectReasons.map((r) => (
+                                            <button
+                                              key={r}
+                                              type="button"
+                                              className={`tv-cal-reason-chip ${state?.reason === r ? 'is-selected' : ''}`}
+                                              onClick={() =>
+                                                setCalibrationVerdicts((prev) => ({
+                                                  ...prev,
+                                                  [person.key]: { verdict: 'wrong', reason: r },
+                                                }))
+                                              }
+                                            >
+                                              {r}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="tv-cal-toggle">
+                                      <button
+                                        type="button"
+                                        className={`tv-cal-btn ${verdict === 'right' ? 'is-right' : ''}`}
+                                        onClick={() =>
+                                          setCalibrationVerdicts((prev) => ({
+                                            ...prev,
+                                            [person.key]: { verdict: 'right' },
+                                          }))
+                                        }
+                                      >
+                                        ✓ Good fit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={`tv-cal-btn ${verdict === 'wrong' ? 'is-wrong' : ''}`}
+                                        onClick={() =>
+                                          setCalibrationVerdicts((prev) => ({
+                                            ...prev,
+                                            [person.key]: {
+                                              verdict: 'wrong',
+                                              reason: prev[person.key]?.reason || 'Wrong stage',
+                                            },
+                                          }))
+                                        }
+                                      >
+                                        ✕ Skip
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="tv-cal-foot">
+                              <span className="tv-cal-foot-hint">
+                                {markedCount > 0
+                                  ? 'Your picks will shape your top 3 right away.'
+                                  : 'Mark anyone who isn’t a fit, then scan 5 sources.'}
+                              </span>
+                              <div className="tv-cal-foot-btns">
+                                <button
+                                  type="button"
+                                  className="tv-c-hairline-btn"
+                                  onClick={() => setCalibrationOpen(false)}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  className="tv-c-obsidian-sm"
+                                  onClick={() => void handleSaveCalibrationAndHunt()}
+                                >
+                                  <span>Save &amp; scan 5 sources</span>
+                                  <IconArrowRight size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Prominent Bottom Primary Action Bar */}
+                      <div className="tv-intent-cta-bar">
+                        <button
+                          type="button"
+                          className="tv-intent-back-btn"
+                          onClick={() => {
+                            setIntentAmplifierInput(intentCard.want || activeQueryLabel || '');
+                            setViewMode('home');
+                          }}
+                        >
+                          <IconArrowLeft size={14} />
+                          <span>Edit ask</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="tv-intent-confirm-btn"
+                          onClick={handleConfirmIntentAndScan}
+                        >
+                          <span>Confirm Intent Card &amp; Scan 5 Sources</span>
+                          <IconArrowRight size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* -------- STEP 3 & 4: CENTERED HAPPENSTANCE-STYLE RESULTS THREAD -------- */}
                 {viewMode === 'results' && (
                   <div className="tv-c-results-wrap">
                     <div className="tv-c-results-scroll" ref={resultsScrollRef}>
                       <div className="tv-c-results-col">
-                        {/* 1. Right-Aligned Obsidian User Prompt Bubble */}
+                        {/* 1. Unified 4-Step Global Progress Stepper */}
+                        {renderGlobalStepper('results')}
+
+                        {/* 2. Right-Aligned Obsidian User Prompt Bubble */}
                         <div className="tv-c-prompt-row">
                           <div className="tv-c-prompt-bubble">
                             {activeQueryLabel || selectedIdea.title}
                           </div>
-                        </div>
-
-                        {/* 2. Ultra-Quiet 3-Step Progress Bar */}
-                        <div className="tv-c-progress-bar" role="status" aria-label="Progress">
-                          <span className={`tv-c-step-pill ${huntScanActive || huntLoading ? 'is-live' : 'is-done'}`}>
-                            {huntScanActive || huntLoading ? (
-                              <span className="tv-c-step-dot is-pulsing" aria-hidden="true" />
-                            ) : (
-                              <span className="tv-c-step-icon" aria-hidden="true">✓</span>
-                            )}
-                            <span>1. 100x Web Scan</span>
-                          </span>
-                          <span className="tv-c-step-sep" aria-hidden="true">→</span>
-                          <span className={`tv-c-step-pill ${!huntScanActive && !huntLoading && isAnyLoungeNegotiating ? 'is-live' : !huntScanActive && !huntLoading && screenedCountForIntent > 0 ? 'is-done' : ''}`}>
-                            <span className={`tv-c-step-dot ${!huntScanActive && !huntLoading && isAnyLoungeNegotiating ? 'is-pulsing' : ''}`} aria-hidden="true" />
-                            <span>2. Twin Lounge</span>
-                          </span>
-                          <span className="tv-c-step-sep" aria-hidden="true">→</span>
-                          <button
-                            type="button"
-                            className={`tv-c-step-pill is-clickable ${awaitingDecisionList.length > 0 || ledgerBets.length > 0 ? 'is-ready' : ''}`}
-                            onClick={() => {
-                              setIntrosTab('waiting');
-                              setViewMode('intros');
-                            }}
-                          >
-                            <span>3. Double Opt-In Intro</span>
-                          </button>
                         </div>
 
                         {/* 2.5. Muted Warm-Grey 100x Web Scan Card — Auto-hides completely once matching finishes */}
