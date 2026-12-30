@@ -50,6 +50,19 @@ const IconEdit: React.FC<{ size?: number }> = ({ size = 12 }) => (
   </svg>
 );
 
+const IconTinyCaret: React.FC<{ open?: boolean }> = ({ open }) => (
+  <svg
+    width={6}
+    height={6}
+    viewBox="0 0 8 6"
+    fill="none"
+    className={`lc4-ml-caret-svg ${open ? 'is-open' : ''}`}
+    aria-hidden="true"
+  >
+    <path d="M1.2 1.8 4 4.6l2.8-2.8" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 const IconChevronDown: React.FC<{ rotated?: boolean }> = ({ rotated }) => (
   <svg
     width={12}
@@ -346,20 +359,20 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
           <line x1="532" y1="46" x2="596" y2="46" stroke="#147A5B" strokeOpacity="0.35" strokeWidth="1.4" strokeDasharray="3 3" />
           <line className="lc4-flow-unlock" x1="620" y1="46" x2="682" y2="46" stroke="#147A5B" strokeWidth="2" strokeLinecap="round" />
 
-          {/* Flowing GPU pulse particles */}
-          <circle r="2.4" fill="currentColor" fillOpacity="0.55" className="lc4-svg-ink lc4-motion-dot">
+          {/* Flowing GPU pulse particles — hidden at opacity 0 until animateMotion activates */}
+          <circle cx="-20" cy="-20" r="2.4" fill="currentColor" opacity="0" className="lc4-svg-ink lc4-motion-dot">
             <animateMotion dur="5.2s" repeatCount="indefinite" keyTimes="0;0.14;1" calcMode="linear" path="M 65 46 L 156 46" />
-            <animate attributeName="opacity" values="0;0.9;0.9;0;0" keyTimes="0;0.04;0.12;0.15;1" dur="5.2s" repeatCount="indefinite" />
+            <animate attributeName="opacity" values="0;0.55;0.55;0;0" keyTimes="0;0.04;0.12;0.15;1" dur="5.2s" repeatCount="indefinite" />
           </circle>
-          <circle r="2" fill="#2563EB" fillOpacity="0.65" className="lc4-motion-dot">
+          <circle cx="-20" cy="-20" r="2" fill="#2563EB" opacity="0" className="lc4-motion-dot">
             <animateMotion dur="5.2s" repeatCount="indefinite" begin="0.72s" path="M 188 46 C 248 46, 272 20, 396 19" />
-            <animate attributeName="opacity" values="0;0.85;0;0" keyTimes="0;0.12;0.30;1" dur="5.2s" repeatCount="indefinite" begin="0.72s" />
+            <animate attributeName="opacity" values="0;0.65;0;0" keyTimes="0;0.12;0.30;1" dur="5.2s" repeatCount="indefinite" begin="0.72s" />
           </circle>
-          <circle r="2" fill="#2563EB" fillOpacity="0.65" className="lc4-motion-dot">
+          <circle cx="-20" cy="-20" r="2" fill="#2563EB" opacity="0" className="lc4-motion-dot">
             <animateMotion dur="5.2s" repeatCount="indefinite" begin="0.86s" path="M 188 46 C 254 46, 286 68, 434 68" />
-            <animate attributeName="opacity" values="0;0.85;0;0" keyTimes="0;0.12;0.32;1" dur="5.2s" repeatCount="indefinite" begin="0.86s" />
+            <animate attributeName="opacity" values="0;0.65;0;0" keyTimes="0;0.12;0.32;1" dur="5.2s" repeatCount="indefinite" begin="0.86s" />
           </circle>
-          <circle r="3" fill="#2563EB" filter="url(#lc4SoftDotGlow)" className="lc4-motion-dot">
+          <circle cx="-20" cy="-20" r="3" fill="#2563EB" opacity="0" filter="url(#lc4SoftDotGlow)" className="lc4-motion-dot">
             <animateMotion
               dur="5.2s"
               repeatCount="indefinite"
@@ -371,7 +384,7 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
             />
             <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.14;0.18;0.64;0.68;1" dur="5.2s" repeatCount="indefinite" />
           </circle>
-          <circle r="2.8" fill="#147A5B" filter="url(#lc4SoftDotGlow)" className="lc4-motion-dot">
+          <circle cx="-20" cy="-20" r="2.8" fill="#147A5B" opacity="0" filter="url(#lc4SoftDotGlow)" className="lc4-motion-dot">
             <animateMotion
               dur="5.2s"
               repeatCount="indefinite"
@@ -536,7 +549,8 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
               });
             }}
           >
-            {composerMode === 'madlibs' ? '自由编辑整句' : '填空引导模式'}
+            <IconEdit size={11} />
+            <span>{composerMode === 'madlibs' ? '自由编辑整句' : '返回填空引导'}</span>
           </button>
         </div>
 
@@ -551,7 +565,7 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
               onFocus={() => setComposerFocused(true)}
               onBlur={() => setComposerFocused(false)}
             />
-            <span className="lc4-context-hint">分身将结合你的真实背景做四维度判断，绝不编造数字</span>
+            <span className="lc4-context-hint">结合你的背景生成四维度判断</span>
           </div>
         )}
 
@@ -575,12 +589,12 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
                         }}
                       >
                         <span>{val}</span>
-                        <span className="lc4-ml-caret" aria-hidden="true">▾</span>
+                        <IconTinyCaret open={isOpen} />
                       </button>
 
                       {isOpen && (
                         <div className="lc4-ml-popover" role="dialog" aria-label={`选择${cfg.label}`}>
-                          <div className="lc4-ml-pop-title">{cfg.label} · 点选或自定义</div>
+                          <div className="lc4-ml-pop-title">{cfg.label}</div>
                           <div className="lc4-ml-chips">
                             {cfg.suggestions.map((sug) => (
                               <button
@@ -645,7 +659,7 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
 
         <div className="lc4-composer-actions">
           <span className="lc4-composer-micro-hint lc4-desktop-only">
-            {composerMode === 'madlibs' ? '点带下划线词组即可换条件' : '支持回车直接出发'}
+            {composerMode === 'freeform' ? '回车直接发送' : ''}
           </span>
           <div className="lc4-composer-btn-group">
             <button
@@ -683,13 +697,10 @@ export const HeroScene: React.FC<HeroSceneProps> = ({
         ))}
       </div>
 
-      {/* 1-line Privacy Reassurance */}
+      {/* Concise product status line */}
       <p className="lc4-hero-privacy">
         <IconLock size={12} className="lc4-privacy-lock" />
-        <span className="lc4-desktop-only">
-          你的资料绝不用于训练 · 双方点头前彼此完全匿名、绝不露出联系方式
-        </span>
-        <span className="lc4-mobile-only">不用于训练 · 双方点头前完全匿名</span>
+        <span>双方确认前隐藏姓名与联系方式</span>
       </p>
     </section>
   );
@@ -778,7 +789,7 @@ export const IntentReviewCard: React.FC<IntentReviewCardProps> = ({
           </div>
           <span className="lc4-intent-lock-badge">
             <IconLock size={12} />
-            只探路 · 不代签
+            仅筛选 · 不代承诺
           </span>
         </header>
 
@@ -879,10 +890,118 @@ export const IntentReviewCard: React.FC<IntentReviewCardProps> = ({
           </div>
         </footer>
       </section>
+    </div>
+  );
+};
 
-      <p className="lc4-intent-basis">
-        {livingIntent.basisNote || '基于你刚说的话 · 未提供的数字绝不替你编造'}
-      </p>
+export interface UnifiedContextCardProps {
+  intentText: string;
+  onEditIntent: () => void;
+  stats?: FunnelStats;
+  samples?: EliminatedSample[];
+  showPipelineRow: boolean;
+  loungeDone: boolean;
+  loungeCollapsed: boolean;
+  onToggleLounge?: () => void;
+  onReplayFunnel: () => void;
+  onReplayLounge?: () => void;
+}
+
+export const UnifiedContextCard: React.FC<UnifiedContextCardProps> = ({
+  intentText,
+  onEditIntent,
+  stats = DEFAULT_FUNNEL_STATS,
+  samples = DEFAULT_ELIM_SAMPLES,
+  showPipelineRow,
+  loungeDone,
+  loungeCollapsed,
+  onToggleLounge,
+  onReplayFunnel,
+  onReplayLounge,
+}) => {
+  const [elimOpen, setElimOpen] = useState(false);
+
+  const statusNode = loungeDone ? (
+    <>
+      已从 <strong>{stats.total}</strong> 位中筛出 <strong>{stats.kept}</strong> 位，完成 <strong>4</strong> 轮深聊（守住底线 1 次）
+    </>
+  ) : (
+    <>
+      已从 <strong>{stats.total}</strong> 位中筛出 <strong>{stats.kept}</strong> 位，正在进行 <strong>4</strong> 轮深聊…
+    </>
+  );
+
+  return (
+    <div className="lc4-unified-ctx-wrap">
+      <div className="lc4-unified-ctx" role="region" aria-label="本次任务摘要">
+        {/* Row 1: Single-line intent summary with graceful ellipsis */}
+        <div className="lc4-uctx-row is-top">
+          <span className="lc4-uctx-tag">意图</span>
+          <span className="lc4-uctx-text" title={intentText}>
+            {intentText}
+          </span>
+          <button type="button" className="lc4-uctx-edit" onClick={onEditIntent}>
+            微调
+          </button>
+        </div>
+
+        {/* Row 2: Merged funnel + 4-round dialogue summary & quiet actions */}
+        {showPipelineRow && (
+          <div className="lc4-uctx-row is-bottom">
+            <span className="lc4-uctx-status">
+              <span className={`lc4-uctx-dot ${loungeDone ? 'is-emerald' : 'is-cobalt'}`} aria-hidden="true" />
+              <span className="lc4-uctx-status-text">{statusNode}</span>
+            </span>
+            <nav className="lc4-uctx-actions" aria-label="记录操作">
+              <button
+                type="button"
+                className={`lc4-uctx-link ${elimOpen ? 'is-active' : ''}`}
+                onClick={() => setElimOpen((v) => !v)}
+              >
+                {elimOpen ? '收起明细' : '筛除明细'}
+              </button>
+              {loungeDone && onToggleLounge && (
+                <>
+                  <span className="lc4-uctx-sep" aria-hidden="true">·</span>
+                  <button type="button" className="lc4-uctx-link" onClick={onToggleLounge}>
+                    {loungeCollapsed ? '查看 4 轮对话' : '收起对话'}
+                  </button>
+                </>
+              )}
+              <span className="lc4-uctx-sep" aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="lc4-uctx-link"
+                onClick={loungeDone && onReplayLounge ? onReplayLounge : onReplayFunnel}
+              >
+                重播
+              </button>
+            </nav>
+          </div>
+        )}
+      </div>
+
+      {elimOpen && (
+        <div className="lc4-elim-drawer is-standalone lc4-uctx-drawer">
+          <div className="lc4-elim-dist-inline">
+            {stats.breakdown.map((b, i) => (
+              <span key={b.label}>
+                {i > 0 ? ' · ' : ''}
+                {b.label} <strong>{b.count}</strong>
+              </span>
+            ))}
+          </div>
+          <ul className="lc4-elim-list">
+            {samples.slice(0, 6).map((item) => (
+              <li key={item.id}>
+                <span className="lc4-elim-ch">{item.channel}</span>
+                <span className="lc4-elim-role">{item.roleHint}</span>
+                <span className="lc4-elim-reason">× {item.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 };
@@ -1247,7 +1366,7 @@ export const ParallelFunnelStage: React.FC<ParallelFunnelStageProps> = ({
                 strokeLinecap="round"
               />
               {beat === 3 && (
-                <circle r="3.4" fill="#2563EB" className="lc4-motion-dot">
+                <circle cx="-20" cy="-20" r="3.4" fill="#2563EB" opacity="0" className="lc4-motion-dot">
                   <animateMotion dur="0.52s" repeatCount="1" fill="freeze" path="M 48 144 L 602 144" />
                   <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.1;0.88;1" dur="0.52s" fill="freeze" />
                 </circle>

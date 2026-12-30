@@ -71,12 +71,6 @@ const IconCalendar: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
-const IconMicOff: React.FC<{ size?: number }> = ({ size = 13 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M5.6 5.4V4.2a2.4 2.4 0 0 1 4.8 0v3.3M3.5 7.9a4.5 4.5 0 0 0 7.7 3.1M8 12.6v1.8M2.5 2.5l11 11" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
-
 const IconClock: React.FC<{ size?: number }> = ({ size = 13 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <circle cx="8" cy="8" r="5.8" stroke="currentColor" strokeWidth="1.3" />
@@ -210,7 +204,7 @@ function buildSalonSteps(moment: MomentCardData): SalonStep[] {
           id: `r3_shield`,
           round: 3,
           kind: 'shield_card',
-          text: moment.shieldExplanation || '估值与排他条款留给两位真人面谈，绝不替你乱报价。',
+          text: moment.shieldExplanation || '估值与排他条款已留给两位真人面谈。',
           typingMs: 280,
           typingHint: '正在查阅底线边界…',
         });
@@ -235,6 +229,28 @@ const ROUND_LABELS = [
   { round: 4 as const, full: '04 定见面议题', short: '04 定议题' },
 ];
 
+const BUBBLE_TOPIC_LABELS: Record<1 | 2 | 3 | 4, { my_twin: string; peer_twin: string }> = {
+  1: { my_twin: '需求核对', peer_twin: '方向匹配' },
+  2: { my_twin: '条件确认', peer_twin: '额度与周期' },
+  3: { my_twin: '边界回应', peer_twin: '底线试探' },
+  4: { my_twin: '准备事项', peer_twin: '会面议题' },
+};
+
+const KEY_HIGHLIGHT_RE = /(\$[\d.]+[MKB]?[–—-]\$?[\d.]+[MKB]?|\$[\d.]+[MKB]?|\d+\s*(?:分钟|天|周内?|个月|倍|人)|两周|3 周|6 个月|90 天|45 天排他窗口|北美试产|具身智能灵巧手|工业试产线|多模态推理|分层缓存|量化调度|投委会|估值预期|估值倍数底价|创始股权比例|客户名单|脱敏数据|脱敏留存)/g;
+
+function renderHighlightedLine(text: string): React.ReactNode {
+  const parts = text.split(KEY_HIGHLIGHT_RE);
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <strong key={idx} className="lc4-b-key">
+        {part}
+      </strong>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    ),
+  );
+}
+
 /* ──────────────────────────────────────────────────────────────
  * 1. Dual-Twin 4-Round Virtual Salon Theater (Scene 3)
  * ────────────────────────────────────────────────────────────── */
@@ -245,6 +261,7 @@ interface TwinLoungeTheaterProps {
   playKey: number;
   jumpToRound?: number | null;
   collapsed?: boolean;
+  hideCollapsedBar?: boolean;
   onToggleCollapse?: () => void;
   onFinished: () => void;
   onScrollToDecision?: () => void;
@@ -256,6 +273,7 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   playKey,
   jumpToRound,
   collapsed = false,
+  hideCollapsedBar = false,
   onToggleCollapse,
   onFinished,
 }) => {
@@ -269,9 +287,18 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   const [typingStep, setTypingStep] = useState<SalonStep | null>(null);
   const [allDone, setAllDone] = useState(reducedMotion);
   const [localReplay, setLocalReplay] = useState(0);
+  const [scrollMask, setScrollMask] = useState<{ top: boolean; bottom: boolean }>({ top: false, bottom: false });
   const finishedCalledRef = useRef(false);
   const stepRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const streamRef = useRef<HTMLDivElement | null>(null);
+
+  const updateScrollMask = () => {
+    const el = streamRef.current;
+    if (!el) return;
+    const hasTop = el.scrollTop > 8;
+    const hasBottom = el.scrollHeight - el.scrollTop - el.clientHeight > 8;
+    setScrollMask((cur) => (cur.top === hasTop && cur.bottom === hasBottom ? cur : { top: hasTop, bottom: hasBottom }));
+  };
 
   // Auto-scroll inner courtyard smoothly to newest message while playing
   useEffect(() => {
@@ -280,6 +307,7 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
         top: streamRef.current.scrollHeight,
         behavior: 'smooth',
       });
+      window.setTimeout(updateScrollMask, 160);
     }
   }, [visibleCount, typingStep, collapsed]);
 
@@ -416,8 +444,9 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
   // Track which round headers have been rendered
   const renderedRounds = new Set<number>();
 
-  // Gracefully collapsed single-line emerald summary bar once 4 rounds finish (zero-scroll!)
+  // Gracefully collapsed once 4 rounds finish (hidden when UnifiedContextCard owns the single header!)
   if (allDone && collapsed) {
+    if (hideCollapsedBar) return null;
     return (
       <section className="lc4-salon-collapsed-bar" aria-label="双分身 4 轮深聊结论">
         <div className="lc4-scb-left">
@@ -455,7 +484,7 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
               </div>
               <div className="lc4-avatar-meta">
                 <strong>{twinName}</strong>
-                <span>站你这边 · 替你先聊</span>
+                <span>你的分身</span>
               </div>
             </div>
 
@@ -499,7 +528,6 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
               </div>
             </div>
           </div>
-          <p className="lc4-salon-subtitle">双方分身提前替真人聊透，不耗彼此时间与人情</p>
         </header>
 
         {/* Interactive 4-Round Pill Scrubber */}
@@ -553,8 +581,13 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
           </div>
         </div>
 
-        {/* Live Dialogue Stream (bounded 310px inner courtyard with smooth auto-scroll) */}
-        <div ref={streamRef} className="lc4-salon-stream is-bounded" aria-live="polite">
+        {/* Live Dialogue Stream (bounded inner courtyard with custom thin scrollbar & soft edge mask) */}
+        <div
+          ref={streamRef}
+          onScroll={updateScrollMask}
+          className={`lc4-salon-stream is-bounded ${scrollMask.top ? 'has-fade-top' : ''} ${scrollMask.bottom ? 'has-fade-bottom' : ''}`}
+          aria-live="polite"
+        >
           {steps.slice(0, visibleCount).map((step) => {
             const showRoundDivider = !renderedRounds.has(step.round);
             if (showRoundDivider) renderedRounds.add(step.round);
@@ -572,21 +605,21 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
                   <div className="lc4-shield-sheen" aria-hidden="true" />
                   <div className="lc4-shield-top">
                     <div className="lc4-shield-icon-seat">
-                      <IconShieldCheck size={18} draw={!reducedMotion} />
+                      <IconShieldCheck size={16} draw={!reducedMotion} />
                     </div>
                     <div className="lc4-shield-body">
-                      <div className="lc4-shield-headline">{moment.shieldHeadline || '触及你的底线 · 分身已礼貌停住'}</div>
+                      <div className="lc4-shield-headline">{moment.shieldHeadline || '触及底线 · 已拦截'}</div>
                       <p className="lc4-shield-desc">{step.text}</p>
                     </div>
-                    <span className="lc4-shield-chip">零代签生效</span>
+                    <span className="lc4-shield-chip">已拦截</span>
                   </div>
                   <div className="lc4-shield-divider" />
                   <div className="lc4-shield-concerns">
-                    <span className="lc4-concerns-lead">顺手替你摸清对方最在意的 {concerns.length} 个顾虑：</span>
+                    <span className="lc4-concerns-lead">对方关注顾虑</span>
                     <div className="lc4-concerns-list">
-                      {concerns.map((c, idx) => (
-                        <span key={c} className="lc4-concern-item">
-                          {idx === 0 ? '①' : idx === 1 ? '②' : '③'} {c}
+                      {concerns.map((c) => (
+                        <span key={c} className="lc4-concern-pill">
+                          {c}
                         </span>
                       ))}
                     </div>
@@ -596,26 +629,29 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
             }
 
             const isMe = step.kind === 'my_twin';
+            const topicTag = BUBBLE_TOPIC_LABELS[step.round][step.kind];
             return (
               <React.Fragment key={step.id}>
                 {showRoundDivider && (
                   <div className={`lc4-round-divider ${step.round === 3 ? 'is-amber' : ''}`}>
-                    <span>
-                      · · · {ROUND_LABELS[step.round - 1].full} · · ·
-                    </span>
+                    <span>{ROUND_LABELS[step.round - 1].full}</span>
                   </div>
                 )}
                 <div
                   ref={(el) => {
                     stepRefs.current[step.id] = el;
                   }}
-                  className={`lc4-bubble-wrap ${isMe ? 'is-me' : 'is-peer'}`}
+                  className={`lc4-msg-row ${isMe ? 'is-me' : 'is-peer'}`}
                 >
-                  <span className="lc4-bubble-meta">
-                    {isMe ? `${twinName} · 0${step.round}` : `对方分身 · 匿名 · 0${step.round}`}
-                  </span>
+                  <div className={`lc4-msg-avatar ${isMe ? 'is-me' : 'is-peer'}`} aria-hidden="true">
+                    {isMe ? getInitials(twinName) : <IconLock size={11} />}
+                  </div>
                   <div className={`lc4-bubble ${isMe ? 'is-me' : 'is-peer'}`}>
-                    <p>{step.text}</p>
+                    <div className="lc4-bubble-head">
+                      <span className={`lc4-bubble-tag ${isMe ? 'is-me' : 'is-peer'}`}>{topicTag}</span>
+                      <span className="lc4-bubble-idx">0{step.round}</span>
+                    </div>
+                    <p className="lc4-bubble-text">{renderHighlightedLine(step.text)}</p>
                   </div>
                 </div>
               </React.Fragment>
@@ -623,7 +659,10 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
           })}
 
           {typingStep && typingStep.kind !== 'shield_card' && (
-            <div className={`lc4-bubble-wrap ${typingStep.kind === 'my_twin' ? 'is-me' : 'is-peer'}`}>
+            <div className={`lc4-msg-row ${typingStep.kind === 'my_twin' ? 'is-me' : 'is-peer'}`}>
+              <div className={`lc4-msg-avatar ${typingStep.kind === 'my_twin' ? 'is-me' : 'is-peer'}`} aria-hidden="true">
+                {typingStep.kind === 'my_twin' ? getInitials(twinName) : <IconLock size={11} />}
+              </div>
               <div className={`lc4-typing-bubble ${typingStep.kind === 'my_twin' ? 'is-me' : 'is-peer'}`}>
                 <span className="lc4-typing-dots" aria-hidden="true">
                   <i />
@@ -638,17 +677,12 @@ export const TwinLoungeTheater: React.FC<TwinLoungeTheaterProps> = ({
           {typingStep && typingStep.kind === 'shield_card' && (
             <div className="lc4-shield-pause-cue">
               <span className="lc4-status-dot is-amber" />
-              <span>触及底线边界，分身正在礼貌停住…</span>
+              <span>触及底线边界，正在拦截…</span>
             </div>
           )}
         </div>
 
-        {/* Quiet reassurance note inside court */}
-        {!allDone && (
-          <div className="lc4-salon-foot-whisper">它说的每一句你都能看见，也可以随时叫停。</div>
-        )}
-
-        {/* Round 4 Emerald Conclusion Bar (never auto-loses transcript!) */}
+        {/* Round 4 Emerald Conclusion Bar */}
         {allDone && (
           <footer className="lc4-salon-conclusion">
             <div className="lc4-conclusion-left">
@@ -717,6 +751,8 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
       index: '01',
       title: '需求双向契合',
       verdict: '双向对路',
+      headline: moment.commercialOverlap,
+      evidence: '已完成需求与方向交叉核对。',
       detail: moment.commercialOverlap,
       tone: 'cobalt',
     },
@@ -724,6 +760,8 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
       index: '02',
       title: '决策权与真实路径',
       verdict: '本人拍板',
+      headline: moment.openingBrief,
+      evidence: '已排除非决策人与中间顾问。',
       detail: moment.openingBrief,
       tone: 'emerald',
     },
@@ -731,6 +769,8 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
       index: '03',
       title: '活跃窗口与推进节奏',
       verdict: '窗口正开',
+      headline: moment.recentPublicFact || '近期活跃稳定',
+      evidence: '反馈周期可控，适合近期安排 20 分钟初谈。',
       detail: moment.recentPublicFact || '近期活跃稳定，反馈周期可控。',
       tone: 'ink',
     },
@@ -738,6 +778,8 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
       index: '04',
       title: '风险排雷与底线核验',
       verdict: '底线已守',
+      headline: '敏感条款已拦截',
+      evidence: moment.shieldExplanation || '估值与条款已留给真人面谈。',
       detail: moment.shieldExplanation || '敏感估值与条款已提前拦截，留给真人当面确认。',
       tone: 'amber',
     },
@@ -759,7 +801,7 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
           <div className="lc4-dec-id-body">
             <div className="lc4-dec-id-top">
               <strong>{anonLabel}</strong>
-              <span className="lc4-dec-reveal-pill">双方点头后揭晓姓名与联系</span>
+              <span className="lc4-dec-reveal-pill">确认后揭晓姓名与联系</span>
             </div>
             <div className="lc4-dec-region">
               {moment.regionAndStage || moment.peer.city || '可直接上会拍板'}
@@ -770,11 +812,11 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
           </div>
         </div>
 
-        {/* ② Four-Dimension Deep Judgment 2×2 Crisp Grid */}
+        {/* ② Four-Dimension Deep Judgment — 2×2 Swiss Hairline Grid */}
         <div className="lc4-dec-block is-grid-compact">
           <div className="lc4-dec-kicker-row">
             <span className="lc4-dec-kicker">四维度深度判断</span>
-            <span className="lc4-dec-kicker-sub">基于你的个人背景与 4 轮实聊核验</span>
+            <span className="lc4-dec-kicker-sub">基于背景与 4 轮对话</span>
           </div>
           <div className="lc4-4d-grid">
             {fourDimensions.map((dim) => (
@@ -784,9 +826,13 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
                     <em>{dim.index}</em>
                     <strong>{dim.title}</strong>
                   </span>
-                  <span className={`lc4-4d-verdict is-${dim.tone}`}>{dim.verdict}</span>
+                  <span className={`lc4-4d-verdict is-${dim.tone}`}>
+                    <i className="lc4-4d-vdot" aria-hidden="true" />
+                    {dim.verdict}
+                  </span>
                 </div>
-                <p className="lc4-4d-detail">{dim.detail}</p>
+                <p className="lc4-4d-headline">{dim.headline || dim.detail}</p>
+                {dim.evidence && <p className="lc4-4d-evidence">{dim.evidence}</p>}
               </article>
             ))}
           </div>
@@ -807,7 +853,8 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
                       className={`lc4-slot-pill is-sm ${selected ? 'is-selected' : ''}`}
                       onClick={() => onSelectSlot(slot.id)}
                     >
-                      {formatted.full}
+                      {selected && <IconCheck size={12} />}
+                      <span>{formatted.full}</span>
                     </button>
                   );
                 })}
@@ -856,10 +903,6 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
               <button type="button" className="lc4-text-ghost" onClick={onEditIntent}>
                 改方向
               </button>
-              <span className="lc4-dock-lock-whisper lc4-desktop-only">
-                <IconLock size={11} />
-                双方点头前不露出手机与邮箱
-              </span>
             </div>
 
             {passOpen && (
@@ -887,7 +930,7 @@ export const DecisionMomentCard: React.FC<DecisionMomentCardProps> = ({
             <div className="lc4-waiting-head">
               <div className="lc4-waiting-title">
                 <span className="lc4-wait-emerald-dot" aria-hidden="true" />
-                <strong>{outreachPhase >= 3 ? '对方已确认接受邀约 · 正在来电通知你' : '分身已自动外联，无需你手动转发'}</strong>
+                <strong>{outreachPhase >= 3 ? '对方已确认接受邀约 · 正在来电通知你' : '已自动发送邀约，等待对方确认'}</strong>
               </div>
               <span className="lc4-waiting-slot">预留 {slotDisplay.full}</span>
             </div>
@@ -1176,7 +1219,7 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
           </div>
         </div>
 
-        {/* Calendar Export + Native Privacy Hint */}
+        {/* Calendar Export */}
         <div className="lc4-host-meta-row">
           <button
             type="button"
@@ -1184,22 +1227,17 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
             onClick={() => downloadMeetingIcs(ccIntro, sharedAgenda)}
           >
             <IconCalendar size={14} />
-            <span>加进我的日历 (.ics)</span>
+            <span>加进日历 (.ics)</span>
           </button>
-          <span className="lc4-host-slot">{ccIntro.peerContactChannel || '双向已锁定 · 日历与直连信息已同步'}</span>
-        </div>
-        <div className="lc4-native-privacy-hint">
-          <IconMicOff size={13} />
-          <span>原生通话 / 视频 / 线下直连 · 不旁听、不录音</span>
+          <span className="lc4-host-slot">{ccIntro.peerContactChannel || '日历与直连信息已同步'}</span>
         </div>
 
         {/* Strict Separation A: Neutral Shared Agenda (Both Visible) */}
         <div className="lc4-shared-agenda">
           <div className="lc4-split-head">
             <span className="lc4-emerald-badge">
-              <i aria-hidden="true" /> 双方共见
+              <i aria-hidden="true" /> 双方议题
             </span>
-            <span className="lc4-split-sub">中神只把真问题摆上桌</span>
           </div>
           <ol className="lc4-agenda-list">
             {sharedAgenda.map((q, idx) => (
@@ -1220,7 +1258,7 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
         <div className="lc4-private-margin">
           <div className="lc4-split-head">
             <span className="lc4-cobalt-lock-badge">
-              <IconLock size={11} /> 仅你可见 · 你的分身提醒
+              <IconLock size={11} /> 私密提醒
             </span>
             {privateNudges.length < 3 && !addingNudge && (
               <button type="button" className="lc4-add-nudge-btn" onClick={() => setAddingNudge(true)}>
@@ -1261,8 +1299,6 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
               </div>
             </div>
           )}
-
-          <p className="lc4-nudge-ethics">这条提醒就算被对方看见也不难堪——只守底线，不教套路。</p>
         </div>
       </section>
 
@@ -1361,7 +1397,7 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
               <span className="lc4-promise-label">到期后轻确认</span>
               <div className="lc4-promise-followup">
                 <IconClock size={13} />
-                <span>到期 24 小时后，中神会轻问双方一句是否按期推进</span>
+                <span>到期 24 小时后提醒确认进展</span>
               </div>
             </div>
           </div>
@@ -1381,23 +1417,20 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
                 </div>
               </div>
             ) : (
-              <>
-                <p className="lc4-promise-note">双方各自确认后才算记下 · 修改实时同步</p>
-                <div className="lc4-promise-actions">
-                  {!myPromiseConfirmed ? (
-                    <button type="button" className="lc4-cta-obsidian lc4-promise-cta" onClick={onConfirmPromise}>
-                      双方记下这条约定
-                    </button>
-                  ) : (
-                    <button type="button" className="lc4-btn-waiting-stamp" disabled>
-                      已等你确认 · 等待对方记下（{meName} ✓）
-                    </button>
-                  )}
-                  <button type="button" className="lc4-text-ghost" onClick={onSkipPromise}>
-                    这次先不定，留到下次聊
+              <div className="lc4-promise-actions">
+                {!myPromiseConfirmed ? (
+                  <button type="button" className="lc4-cta-obsidian lc4-promise-cta" onClick={onConfirmPromise}>
+                    确认约定
                   </button>
-                </div>
-              </>
+                ) : (
+                  <button type="button" className="lc4-btn-waiting-stamp" disabled>
+                    等待对方确认（{meName} ✓）
+                  </button>
+                )}
+                <button type="button" className="lc4-text-ghost" onClick={onSkipPromise}>
+                  跳过
+                </button>
+              </div>
             )}
           </footer>
         </section>
@@ -1444,8 +1477,8 @@ export const MutualSanctuaryStage: React.FC<MutualSanctuaryStageProps> = ({
                 {myResonance === 'felt_it'
                   ? '已安静记下你的感受，等待对方轻答…'
                   : myResonance === 'talk_more'
-                    ? '已记下，随时可以在熟人名单里再约，不会发尴尬通知。'
-                    : '只有两个人都选「有那一刻」，才会同时温柔亮起'}
+                    ? '已记下，随时可在熟人名单里再约。'
+                    : '双方同时选择「有那一刻」后显现'}
               </p>
               {!myResonance && (
                 <div className="lc4-res-options">

@@ -57,6 +57,8 @@ export interface FourDimensionItem {
   index: '01' | '02' | '03' | '04';
   title: string;
   verdict: string;
+  headline: string;
+  evidence: string;
   detail: string;
   tone: 'cobalt' | 'emerald' | 'ink' | 'amber';
 }
@@ -473,8 +475,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           appliedText: 'FA 中介、纯小额财务跟投、近 6 个月无硬件出手的机构',
         },
       ],
-      compactSummary: '北美具身智能领投 $3M–$5M · 不找 FA/跟投 · 估值底价留给亲谈',
-      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
+      compactSummary: '北美具身智能领投 $3M–$5M · 排除 FA/跟投',
+      basisNote: '',
     },
     funnelStats: {
       total: 128,
@@ -542,8 +544,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先温和停顿，反问他最担心哪项量产风险',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '估值与排他条款留给两位真人面谈，绝不替你乱报价。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '估值与排他条款已留给两位真人面谈。',
         loungeRounds: [
           {
             round: 1,
@@ -561,7 +563,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 680,
             peerTypingMs: 1320,
             myTwinLine: '关键进度会放在见面时亲口同步；可以先确认的是，你们这期基金单笔领投区间和决策周期大概多长？是不是合伙人直接看？',
-            peerTwinLine: '单笔 $3M–$6M 可单独领投，他本人能直接带进投委会；通常初见后 3 周内给明确反馈，不拖流程、也不经中间顾问转手。',
+            peerTwinLine: '单笔 $3M–$6M 可单独领投，他本人能直接带进投委会；初见后 3 周内给明确反馈。',
           },
           {
             round: 3,
@@ -571,7 +573,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 760,
             peerTwinLine: '不过在约时间前，我想先摸个底：你们这轮估值预期在哪个区间？如果领投，能否先给 45 天排他窗口？',
             myTwinLine: '收到，你的核心关切我会如实带给创始人，见面时把验证思路摊在桌上聊透，避免彼此绕弯。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -640,8 +642,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先表示尊重，把治理细节留到明确试运行意向后当面确认',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '董事会席位与优先权条款留给两位真人面谈，绝不代为承诺。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '董事会席位与优先权条款已留给两位真人面谈。',
         loungeRounds: [
           {
             round: 1,
@@ -669,7 +671,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 740,
             peerTwinLine: '提前问一句：是否能绑定董事会一票否决权与清算优先权倍数？',
             myTwinLine: '公司治理和条款边界我会原话转达，留给两位决策人在 20 分钟初谈后再直接确认。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -716,8 +718,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           appliedText: '猎头中介、纯顾问兼职、无法在北京或旧金山湾区共创的候选人',
         },
       ],
-      compactSummary: '带队 20+ 人多模态推理 CTO · 不找猎头/顾问 · 股权底线留给亲谈',
-      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
+      compactSummary: '带队 20+ 人多模态推理 CTO · 排除猎头/顾问',
+      basisNote: '',
     },
     funnelStats: {
       total: 128,
@@ -785,8 +787,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先坦诚说明具体比例等互认架构思路后当面摊开谈',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '创始股权比例、成熟期与薪酬底线留给两位真人当面坦诚对齐。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '创始股权比例、成熟期与薪酬已留给两位真人面谈。',
         loungeRounds: [
           {
             round: 1,
@@ -814,7 +816,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 740,
             peerTwinLine: '正式见面之前我想先确认：创始股权比例、成熟期条款和现金年薪预期大约落在哪个范围？',
             myTwinLine: '收到，这类核心分配问题必须两位创始人亲自面对面谈透，我不会代为报价。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -822,7 +824,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             firstSpeaker: 'peer_twin',
             peerTypingMs: 920,
             myTypingMs: 620,
-            peerTwinLine: '理解。那 20 分钟初谈就直接看真实推理瓶颈和未来 6 个月路线图，不绕弯子。',
+            peerTwinLine: '理解。20 分钟初谈直接看真实推理瓶颈和未来 6 个月路线图。',
             myTwinLine: '好，我这边会提前整理好脱敏负载情况与前 5 名工程师画像。',
           },
         ],
@@ -883,8 +885,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先温和表示愿意在两周试共创方向明确后再一起敲定',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '联合创始人头衔、股权归属加速与补偿底线留给双方亲谈。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '联合创始人头衔、股权归属加速与补偿已留给双方亲谈。',
         loungeRounds: [
           {
             round: 1,
@@ -912,7 +914,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 700,
             peerTwinLine: '提前问一下，联合创始人头衔和股权加速归属条款怎么看？',
             myTwinLine: '这些核心条款我按边界停住，留给两位线下直接敲定。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -959,8 +961,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           appliedText: '纯通道 FA、无实业协同的纯财务过桥买方',
         },
       ],
-      compactSummary: '垂直 SaaS 战略买方 · 不找通道 FA · 底价倍数与客户名单留给亲谈',
-      basisNote: '基于你刚说的话 · 未提供的数字绝不替你编造',
+      compactSummary: '垂直 SaaS 战略买方 · 排除通道 FA',
+      basisNote: '',
     },
     funnelStats: {
       total: 128,
@@ -1028,8 +1030,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先温和守住保密约定，提出签完双向 NDA 后再由双方实控人直谈',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '估值倍数底价、对赌条款与客户名单留待签完保密协议后真人直谈。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '估值倍数底价、对赌条款与客户名单已留给签完 NDA 后直谈。',
         loungeRounds: [
           {
             round: 1,
@@ -1057,7 +1059,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 740,
             peerTwinLine: '聊时间前我想先摸个底：卖方最低能接受几倍利润？方便先发前五大客户名称看看重合度吗？',
             myTwinLine: '理解你的关注点，但估值倍数底价和客户名单属于严格保密范围，须由双方实控人签完协议后亲谈。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -1126,8 +1128,8 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
           thenAction: '就先表示保密协议签署后由双方财务顾问和实控人一起核对',
           source: 'twin',
         },
-        shieldHeadline: '触及你的底线 · 分身已礼貌停住',
-        shieldExplanation: '最低现金总价、尾款比例与税务架构留给双方直接拍板。',
+        shieldHeadline: '触及底线 · 已拦截',
+        shieldExplanation: '最低现金总价、尾款比例与税务架构已留给双方亲谈。',
         loungeRounds: [
           {
             round: 1,
@@ -1155,7 +1157,7 @@ const SCENARIO_BLUEPRINTS: Record<'fundraising' | 'cto' | 'acquisition', Scenari
             myTypingMs: 700,
             peerTwinLine: '能否提前透露最低现金总价、尾款托管和税务架构底线？',
             myTwinLine: '价格与架构边界已停住，留给两位真人直谈。',
-            boundaryIntercept: '触及你的底线 · 分身已礼貌停住',
+            boundaryIntercept: '触及底线 · 已拦截',
           },
           {
             round: 4,
@@ -1521,18 +1523,6 @@ function normalizeMomentFromBackend(
   };
 }
 
-function summarizeUserAnchor(user?: UserBackgroundInput): string {
-  const bio = (user?.userBio || '').trim();
-  const role = (user?.userRole || '').trim();
-  if (bio) {
-    return bio.length > 34 ? `${bio.slice(0, 34)}…` : bio;
-  }
-  if (role) {
-    return role;
-  }
-  return '你当前提交的核心需求与推进阶段';
-}
-
 export function buildFourDimensionJudgment(params: {
   scenarioKey: 'fundraising' | 'cto' | 'acquisition';
   peer: PeerPublicCard;
@@ -1547,68 +1537,117 @@ export function buildFourDimensionJudgment(params: {
 }): FourDimensionJudgment {
   const {
     scenarioKey,
-    peer,
     regionAndStage,
     recentPublicFact,
     commercialOverlap,
     peerConcerns,
-    shieldExplanation,
     prepTopics,
     userBackground,
   } = params;
-  const userAnchor = summarizeUserAnchor(userBackground);
-  const twinLabel = (userBackground?.twinName || '你的分身').trim() || '你的分身';
   const primaryConcern = peerConcerns[0] || '落地验证进度';
-  const bringMaterial = prepTopics[0]?.materialHint.replace(/^建议材料：/, '') || '1 页脱敏核心进展摘要';
+  const bringMaterial = prepTopics[0]?.materialHint
+    .replace(/^建议材料：/, '')
+    .replace(/（.*$/, '')
+    .trim() || '1 页脱敏进展摘要';
+  const regionCity = regionAndStage.split('·')[0].trim();
+  const hasUserBio = Boolean(userBackground?.userBio?.trim());
 
-  const dim1Detail =
+  const dim1Headline =
     scenarioKey === 'cto'
-      ? `对照「${userAnchor}」，对方明确只看有真实商业验证的 0-1 团队，且擅长${commercialOverlap.slice(0, 36)}。`
+      ? '刚结束锁定期，只看有真实付费的 0-1 团队'
       : scenarioKey === 'acquisition'
-        ? `对照「${userAnchor}」，对方正寻找高毛利正现金流软件资产：${commercialOverlap.slice(0, 38)}。`
-        : `对照「${userAnchor}」，对方当下明确布局方向：${commercialOverlap.slice(0, 38)}。`;
+        ? '正补齐出海制造软件板块，偏好正现金流资产'
+        : regionAndStage.includes('联合领投')
+          ? '支持联合领投北美工业落地硬件团队'
+          : '正投北美具身部件试产，与你的灵巧手方向直接对口';
 
-  const dim2Detail =
+  const dim1Evidence =
     scenarioKey === 'cto'
-      ? `本人独立评估下一站（${regionAndStage.split('·')[0].trim()}），已绕开外部猎头与兼职顾问，经公开开源维护与前同事履历交叉核验。`
+      ? '深耕多模态推理调度与底层算子优化，重视真实商业收入验证。'
       : scenarioKey === 'acquisition'
-        ? `集团自有并购现金池实控直聊，已排除纯通道 FA 与需临时募资的中间方，决策链短且交割历史公开可查。`
-        : `决策人本人直聊直上会，已筛除 FA 中介与纯跟投席位；基于公开领投记录与创投网络完成实证核验。`;
+        ? `${commercialOverlap.replace(/。$/, '').slice(0, 38)}。`
+        : hasUserBio
+          ? '近半年持续关注能跨过工业试产线的硬件团队，跳过纯概念演示。'
+          : `${commercialOverlap.replace(/。$/, '').slice(0, 38)}。`;
 
-  const dim3Detail = recentPublicFact
-    ? `${recentPublicFact} 决策节奏与你的当前推进窗口严丝合缝。`
-    : `近期活跃度稳定，反馈周期明确可控，适合在未来 2 周内锁定 20 分钟初谈窗口。`;
+  const dim2Headline =
+    scenarioKey === 'cto'
+      ? '本人独立评估下一站，已绕开猎头与顾问'
+      : scenarioKey === 'acquisition'
+        ? '集团自有现金池实控直聊，决策链短'
+        : regionAndStage.includes('联合领投')
+          ? '二期新基金合伙人直聊，可联合领投上会'
+          : '合伙人直聊直上会，单笔 $3M–$5M 可独立领投';
 
-  const cleanShield = shieldExplanation.replace(/。$/, '');
-  const dim4Detail = `第 3 轮试探出对方核心顾虑「${primaryConcern}」；${twinLabel}已守住底线（${cleanShield}）。初见建议带上：${bringMaterial}。`;
+  const dim2Evidence =
+    scenarioKey === 'cto'
+      ? `常驻${regionCity}，经开源维护记录与前同事履历交叉核验。`
+      : scenarioKey === 'acquisition'
+        ? '已排除纯通道 FA 与空壳买方，过往交割记录公开可查。'
+        : '已排除 FA 中介与纯跟投席位，公开领投履历已核验。';
+
+  const cleanFact = recentPublicFact ? recentPublicFact.replace(/。$/, '') : '';
+  const factParts = cleanFact.split('，');
+  const dim3Headline =
+    factParts.length >= 2
+      ? factParts[0]
+      : scenarioKey === 'cto'
+        ? '近 60 天持续维护开源项目，处于自主窗口期'
+        : scenarioKey === 'acquisition'
+          ? '近 18 个月连续完成多笔垂直 SaaS 交割'
+          : '近期活跃出手，决策反馈周期约 3 周';
+
+  const dim3Evidence =
+    factParts.length >= 2
+      ? `${factParts.slice(1).join('，')}。`
+      : cleanFact
+        ? `${cleanFact}。`
+        : '近期推进节奏稳定，适合未来 2 周内锁定 20 分钟初谈。';
+
+  const dim4Headline =
+    scenarioKey === 'cto'
+      ? '已拦截股权与薪酬试探，留给当面沟通'
+      : scenarioKey === 'acquisition'
+        ? '已拦截底价与客户名单试探，须签 NDA 后谈'
+        : '已拦截估值与条款试探，核心顾虑已摸清';
+
+  const dim4Evidence = `对方关注「${primaryConcern}」，初见建议备好${bringMaterial}。`;
 
   return [
     {
       index: '01',
       title: '需求双向契合',
       verdict: '双向对路',
-      detail: dim1Detail,
+      headline: dim1Headline,
+      evidence: dim1Evidence,
+      detail: `${dim1Headline}。${dim1Evidence}`,
       tone: 'cobalt',
     },
     {
       index: '02',
       title: '决策权与真实路径',
       verdict: '本人拍板',
-      detail: dim2Detail,
+      headline: dim2Headline,
+      evidence: dim2Evidence,
+      detail: `${dim2Headline}。${dim2Evidence}`,
       tone: 'emerald',
     },
     {
       index: '03',
       title: '活跃窗口与推进节奏',
       verdict: '窗口正开',
-      detail: dim3Detail,
+      headline: dim3Headline,
+      evidence: dim3Evidence,
+      detail: `${dim3Headline}。${dim3Evidence}`,
       tone: 'ink',
     },
     {
       index: '04',
       title: '风险排雷与底线核验',
       verdict: '底线已守',
-      detail: dim4Detail,
+      headline: dim4Headline,
+      evidence: dim4Evidence,
+      detail: `${dim4Headline}。${dim4Evidence}`,
       tone: 'amber',
     },
   ];
@@ -1957,7 +1996,7 @@ export async function createCanvasReception(params: {
   const fallbackDraft = (guestUrl: string): string[] => [
     `${moment.peer.name} 你好，刚让分身提前核对完硬条件，感觉我们在「${moment.categoryLabel.split('·')[0].trim()}」这件事上挺对路。`,
     `初见 20 分钟只聚焦：${moment.preMeetingBlockers[0].replace(/：.*$/, '')}。`,
-    `我先留了 ${selectedSlot.label} 窗口，点开就能决定，不方便随时忽略：${guestUrl}`,
+    `已预留 ${selectedSlot.label} 窗口：${guestUrl}`,
   ];
 
   const res = await callCanvasBackend<Record<string, unknown>>(
@@ -2001,7 +2040,7 @@ export async function createCanvasReception(params: {
       guestToken,
       guestUrl,
       deliveryMode,
-      emailStatusLabel: '独立域直投已就绪（3 句线程锁，不含推销外链）',
+      emailStatusLabel: '独立域邮件已就绪',
       emailRecipientHint: moment.peer.domain ? `${moment.peer.name} · @${moment.peer.domain}` : moment.peer.org,
       draft3Lines,
       expiresAt: String(d.expires_at || new Date(Date.now() + 72 * 3600_000).toISOString()),
@@ -2016,7 +2055,7 @@ export async function createCanvasReception(params: {
       guestToken: fallbackGuestToken,
       guestUrl,
       deliveryMode,
-      emailStatusLabel: '纯净文字邮件已备好（无推广水印 · 仅对方可见）',
+      emailStatusLabel: '文字邮件已就绪',
       emailRecipientHint: moment.peer.domain ? `${moment.peer.name} · @${moment.peer.domain}` : moment.peer.org,
       draft3Lines: fallbackDraft(guestUrl),
       expiresAt: new Date(Date.now() + 72 * 3600_000).toISOString(),
@@ -2040,7 +2079,7 @@ export async function createCanvasReception(params: {
       org: senderOrg || '已核验商业团队',
       summary: intentSummary,
       whyYou: moment.recentPublicFact || moment.commercialOverlap,
-      personalNote: '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
+      personalNote: '',
     },
     categoryLabel: moment.categoryLabel,
     pathTrace: moment.pathTrace,
@@ -2084,7 +2123,7 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
         org: String(senderRaw.org || local?.guestBrief.senderCard.org || '已核验商业团队'),
         summary: String(senderRaw.summary || local?.guestBrief.senderCard.summary || ''),
         whyYou: local?.guestBrief.senderCard.whyYou,
-        personalNote: local?.guestBrief.senderCard.personalNote || '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
+        personalNote: local?.guestBrief.senderCard.personalNote || '',
       },
       categoryLabel: String(d.category_label || local?.guestBrief.categoryLabel || '商业直连 · 20 分钟初谈'),
       pathTrace: String(d.path_trace || local?.guestBrief.pathTrace || '经双向路径核实，非批量群发邀约'),
@@ -2128,7 +2167,7 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
       org: '种子轮后 · 推进北美试产',
       summary: '具身智能灵巧手 · 已完成种子轮，正推进北美试产',
       whyYou: fallbackBlueprint.recentPublicFact || fallbackBlueprint.commercialOverlap,
-      personalNote: '不发群发消息，只把这次 20 分钟留给最对得上的 1 位。',
+      personalNote: '',
     },
     categoryLabel: '融资 · A 轮直连',
     pathTrace: fallbackBlueprint.pathTrace,
@@ -2239,8 +2278,7 @@ export function buildMutualCcIntro(params: {
 
   return {
     subject: `20 分钟轻聊：${senderName} <> ${peerName} · ${categoryLabel.split('·')[0].trim()}`,
-    neutralOpening:
-      '双方都点头了。我帮你们把时间写进了日历，把今天最值得聊透的 2 个问题放在这里——现在我退场，把这段只属于你们的时间留给你们。',
+    neutralOpening: '双方已确认见面，时间已同步至日历。',
     senderLine: `${senderName} · ${senderOrg}（发起方决策人）`,
     peerLine: `${peerName} · ${peerTitle} · ${peerOrg}`,
     alignmentChecklist: checklist,

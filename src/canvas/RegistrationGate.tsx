@@ -165,18 +165,6 @@ const IconPhoneBell: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
-const IconLockTiny: React.FC<{ size?: number }> = ({ size = 12 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.8 7h8.4c.55 0 1 .45 1 1v4.8c0 .55-.45 1-1 1H3.8c-.55 0-1-.45-1-1V8c0-.55.45-1 1-1Z"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 export const RegistrationGate: React.FC<RegistrationGateProps> = ({
   initialProfile,
   editMode = false,
@@ -398,7 +386,7 @@ export const RegistrationGate: React.FC<RegistrationGateProps> = ({
               <h1>{editMode ? '更新邮箱与手机号' : '先绑定手机与邮箱，让好消息不错过'}</h1>
               <p className="lc4-reg-sub">
                 <IconPhoneBell size={13} />
-                <span>绑定手机号后，对方同意约见时分身将第一时间语音来电与消息通知你</span>
+                <span>用于约见确认后的语音来电与消息提醒</span>
               </p>
             </div>
 
@@ -502,20 +490,15 @@ export const RegistrationGate: React.FC<RegistrationGateProps> = ({
               className={`lc4-cta-obsidian lc4-reg-cta ${!codeSent || code.length !== 6 ? 'is-empty' : ''}`}
               disabled={verifyingCode || !codeSent || code.length !== 6}
             >
-              {verifyingCode ? '正在核验…' : '验证并继续 →'}
+              {verifyingCode ? '核验中…' : '验证并继续 →'}
             </button>
-
-            <div className="lc4-reg-privacy">
-              <IconLockTiny size={12} />
-              <span>仅用于对方点头后的约见通知，绝不对外公开或群发营销</span>
-            </div>
           </form>
         ) : (
           <form className="lc4-reg-body" onSubmit={handleActivateTwin}>
             <div className="lc4-reg-title-wrap">
               <h1>{editMode ? '更新分身名字与个人背景' : '创建你的分身 & 一句话背景'}</h1>
               <p className="lc4-reg-sub">
-                <span>分身会按你的真实身份与现状，为你做四维度深度判断，绝不编造数字</span>
+                <span>用于生成四维度匹配判断</span>
               </p>
             </div>
 
@@ -569,7 +552,7 @@ export const RegistrationGate: React.FC<RegistrationGateProps> = ({
             </div>
 
             <div className="lc4-reg-field">
-              <label htmlFor="lc4-reg-bio">一句话个人简介（用于四维度判断对照）</label>
+              <label htmlFor="lc4-reg-bio">一句话背景</label>
               <textarea
                 id="lc4-reg-bio"
                 rows={2}

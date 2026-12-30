@@ -30,12 +30,11 @@ import {
   type CanvasUserProfile,
 } from './RegistrationGate';
 import {
-  CollapsedFunnelBar,
-  CollapsedIntentBar,
   composePromptFromBlanks,
   HeroScene,
   IntentReviewCard,
   ParallelFunnelStage,
+  UnifiedContextCard,
   type EditableIntentFields,
   type HeroBlanks,
 } from './SceneHeroAndFunnel';
@@ -283,8 +282,8 @@ export const SingleCanvasApp: React.FC = () => {
       return [
         {
           id: 'notif_init_phone',
-          title: `已绑定手机号 ${initial.maskedPhone} 开启来电提醒`,
-          detail: '对方同意约见后，分身将第一时间语音来电与消息通知你。',
+          title: `已绑定 ${initial.maskedPhone}`,
+          detail: '约见确认后将发送来电与站内提醒。',
           timeLabel: '已就绪',
           read: true,
           action: 'profile',
@@ -294,8 +293,8 @@ export const SingleCanvasApp: React.FC = () => {
     return [
       {
         id: 'notif_welcome',
-        title: '分身提醒已就绪',
-        detail: '绑定手机号后，对方同意约见时将第一时间向你发起语音来电。',
+        title: '尚未绑定手机号',
+        detail: '绑定后可接收约见确认来电。',
         timeLabel: '刚刚',
         read: false,
         action: 'profile',
@@ -690,7 +689,7 @@ export const SingleCanvasApp: React.FC = () => {
 
     pushNotification({
       title: '已自动向对方发出直达邀约',
-      detail: `已通过独立域邮件 + 公开渠道发送「${slot.label}」20 分钟轻聊邀约，无需你手动转发。`,
+      detail: `已通过独立域邮件 + 公开渠道发送「${slot.label}」20 分钟邀约。`,
       read: true,
       action: 'waiting_peer',
     });
@@ -1442,7 +1441,6 @@ export const SingleCanvasApp: React.FC = () => {
             <div className="lc4-drawer-head">
               <div>
                 <h3>最新消息 {unreadCount > 0 && <em className="lc4-msg-head-count">{unreadCount} 未读</em>}</h3>
-                <p>约见确认、外联进展与来电通知都会实时汇聚这里</p>
               </div>
               <button type="button" className="lc4-drawer-close" onClick={closeAllPopovers} aria-label="关闭">×</button>
             </div>
@@ -1527,7 +1525,7 @@ export const SingleCanvasApp: React.FC = () => {
             <div className="lc4-drawer-head">
               <div>
                 <h3>分身边界</h3>
-                <p>三条锁管住分身能做什么、绝不碰什么</p>
+                <p>管理分身权限与底线规则</p>
               </div>
               <button type="button" className="lc4-drawer-close" onClick={closeAllPopovers} aria-label="关闭">×</button>
             </div>
@@ -1661,11 +1659,29 @@ export const SingleCanvasApp: React.FC = () => {
                   flashingRow={flashingRow}
                 />
               ) : (
-                <CollapsedIntentBar
-                  summary={compactIntentSummary}
-                  who={intentFields.who}
-                  exclude={intentFields.exclude}
-                  onEdit={() => setIntentOverlayOpen(true)}
+                <UnifiedContextCard
+                  intentText={intentFields.who || compactIntentSummary}
+                  onEditIntent={() => setIntentOverlayOpen(true)}
+                  stats={moment?.funnelStats}
+                  samples={moment?.eliminatedSamples}
+                  showPipelineRow={
+                    Boolean(moment) &&
+                    (stage === 'salon_playing' || stage === 'decision_ready' || stage === 'waiting_peer') &&
+                    !funnelReplayExpanded
+                  }
+                  loungeDone={loungeDone}
+                  loungeCollapsed={loungeCollapsed}
+                  onToggleLounge={() => setLoungeCollapsed((v) => !v)}
+                  onReplayFunnel={() => {
+                    setFunnelPlayKey((k) => k + 1);
+                    setFunnelReplayExpanded(true);
+                  }}
+                  onReplayLounge={() => {
+                    setSalonJumpRound(null);
+                    setLoungeDone(false);
+                    setLoungeCollapsed(false);
+                    setSalonPlayKey((k) => k + 1);
+                  }}
                 />
               )}
 
@@ -1684,9 +1700,10 @@ export const SingleCanvasApp: React.FC = () => {
                 />
               )}
 
-              {/* Collapsed 42px Funnel Cue Bar / Inline Replay */}
-              {(stage === 'salon_playing' || stage === 'decision_ready' || stage === 'waiting_peer') && moment && (
-                funnelReplayExpanded ? (
+              {/* Inline Replay when triggered from UnifiedContextCard */}
+              {(stage === 'salon_playing' || stage === 'decision_ready' || stage === 'waiting_peer') &&
+                moment &&
+                funnelReplayExpanded && (
                   <ParallelFunnelStage
                     stats={moment.funnelStats}
                     samples={moment.eliminatedSamples}
@@ -1695,17 +1712,7 @@ export const SingleCanvasApp: React.FC = () => {
                     replayMode
                     onComplete={() => setFunnelReplayExpanded(false)}
                   />
-                ) : (
-                  <CollapsedFunnelBar
-                    stats={moment.funnelStats}
-                    samples={moment.eliminatedSamples}
-                    onReplay={() => {
-                      setFunnelPlayKey((k) => k + 1);
-                      setFunnelReplayExpanded(true);
-                    }}
-                  />
-                )
-              )}
+                )}
 
               {/* SCENE 3: Dual-Twin 4-Round Virtual Salon Theater */}
               {(stage === 'salon_playing' || stage === 'decision_ready' || stage === 'waiting_peer') && moment && (
@@ -1715,6 +1722,7 @@ export const SingleCanvasApp: React.FC = () => {
                   playKey={salonPlayKey}
                   jumpToRound={salonJumpRound}
                   collapsed={loungeCollapsed}
+                  hideCollapsedBar
                   onToggleCollapse={() => setLoungeCollapsed((v) => !v)}
                   onFinished={handleSalonFinished}
                   onScrollToDecision={() =>
@@ -1946,9 +1954,9 @@ export const SingleCanvasApp: React.FC = () => {
         />
       )}
 
-      {/* Subtle Toast */}
+      {/* Subtle Toast (safe bottom anchor, never covers hero eyebrow!) */}
       {toast && (
-        <div className="lc4-toast" role="status">
+        <div className={`lc4-toast ${stage !== 'idle' ? 'is-above-dock' : ''}`} role="status">
           {toast}
         </div>
       )}

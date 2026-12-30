@@ -118,7 +118,7 @@ export const IncomingCallOverlay: React.FC<IncomingCallOverlayProps> = ({
         <div className="lc4-call-top-row">
           <span className="lc4-call-status-pill">
             <i className="lc4-call-emerald-dot" aria-hidden="true" />
-            <span>{answering ? '已接听' : '约见已确认'}</span>
+            <span>{answering ? '已接通' : `${twinName} 语音来电 · 约见已确认`}</span>
           </span>
           <button
             type="button"
@@ -141,17 +141,16 @@ export const IncomingCallOverlay: React.FC<IncomingCallOverlayProps> = ({
           </div>
         </div>
 
-        <h2 className="lc4-call-title">{twinName} 语音来电</h2>
-        <p className="lc4-call-message">
-          {answering ? (
-            <>已接通 · 正在为你展开约见时间与直连信息…</>
-          ) : (
-            <>
-              <strong>{peerName}</strong>（{peerTitle} · {peerOrg}）已确认{' '}
-              <strong>{slotLabel}</strong> 与你见面，时间和联系方式已为你整理好
-            </>
-          )}
-        </p>
+        <h2 className="lc4-call-title">{peerName}</h2>
+        <p className="lc4-call-subtitle">{peerTitle} · {peerOrg}</p>
+        {!answering ? (
+          <div className="lc4-call-slot-pill">
+            <i className="lc4-call-slot-dot" aria-hidden="true" />
+            <span>{slotLabel}</span>
+          </div>
+        ) : (
+          <p className="lc4-call-connecting">已接通 · 正在打开约见详情</p>
+        )}
 
         {/* Subtle autoplay unlock hint */}
         {!answering && audioState.autoplayBlocked && !audioState.muted && (
