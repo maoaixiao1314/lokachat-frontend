@@ -1,6 +1,6 @@
 import ExperienceIdentity from "./ExperienceIdentity";
 import TwinEntry from "./twin/TwinEntry";
-import TvClientApp from "./tv/TvClientApp";
+import SingleCanvasApp from "./canvas/SingleCanvasApp";
 import { PrivyStudioBridge } from "./tv/PrivyStudioBridge";
 import { installTwinDiagnostics, TwinErrorBoundary } from "./twin/TwinDiagnostics";
 import Workspace from "./board/Board";
@@ -461,7 +461,7 @@ createRoot(document.getElementById("root")!).render(
               location.pathname.startsWith("/studio/") ||
               location.pathname.endsWith("/studio") ||
               location.pathname.endsWith("/studio/")
-            ? <TwinErrorBoundary><PrivyStudioBridge><TvClientApp /></PrivyStudioBridge></TwinErrorBoundary>
+            ? <TwinErrorBoundary><PrivyStudioBridge><SingleCanvasApp /></PrivyStudioBridge></TwinErrorBoundary>
             : twinPage
               ? <TwinErrorBoundary><TwinEntry /></TwinErrorBoundary>
               : <Bootstrap />

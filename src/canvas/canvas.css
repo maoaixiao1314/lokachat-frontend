@@ -1,0 +1,1245 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;500;600&display=swap');
+
+.lc4-root {
+  --lc4-bg: #F7F5F0;
+  --lc4-surface: rgba(255, 255, 255, 0.82);
+  --lc4-surface-solid: #FFFFFF;
+  --lc4-surface-muted: rgba(20, 20, 19, 0.032);
+  --lc4-surface-elevated: rgba(255, 255, 255, 0.94);
+  --lc4-ink: #141413;
+  --lc4-ink-secondary: #5C5952;
+  --lc4-ink-muted: #8C887F;
+  --lc4-hairline: rgba(20, 20, 19, 0.065);
+
+  /* Sovereign Dual-Color System */
+  --lc4-ai: #6BA3BE;
+  --lc4-ai-soft: rgba(107, 163, 190, 0.11);
+  --lc4-ai-border: rgba(107, 163, 190, 0.32);
+
+  --lc4-human: #D99B52;
+  --lc4-human-hover: #C88A40;
+  --lc4-human-soft: rgba(217, 155, 82, 0.12);
+  --lc4-human-ink: #141413;
+
+  --lc4-peer-accent: #141413;
+  --lc4-peer-soft: rgba(20, 20, 19, 0.04);
+
+  --lc4-redline-bg: rgba(180, 92, 62, 0.08);
+  --lc4-redline-ink: #9A482B;
+
+  --lc4-font-serif: 'Newsreader', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --lc4-font-sans: 'Inter', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+
+  --lc4-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  min-height: 100dvh;
+  background: var(--lc4-bg);
+  color: var(--lc4-ink);
+  font-family: var(--lc4-font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 280ms var(--lc4-ease), color 280ms var(--lc4-ease);
+  position: relative;
+}
+
+.lc4-root[data-theme='dark'] {
+  --lc4-bg: #0E0E0D;
+  --lc4-surface: rgba(255, 255, 255, 0.045);
+  --lc4-surface-solid: #171715;
+  --lc4-surface-muted: rgba(255, 255, 255, 0.03);
+  --lc4-surface-elevated: #1D1D1A;
+  --lc4-ink: #F2EFE9;
+  --lc4-ink-secondary: #ABA59B;
+  --lc4-ink-muted: #767168;
+  --lc4-hairline: rgba(242, 239, 233, 0.08);
+
+  --lc4-ai: #6BA3BE;
+  --lc4-ai-soft: rgba(107, 163, 190, 0.14);
+  --lc4-ai-border: rgba(107, 163, 190, 0.35);
+
+  --lc4-human: #D99B52;
+  --lc4-human-hover: #E3AA66;
+  --lc4-human-soft: rgba(217, 155, 82, 0.16);
+  --lc4-human-ink: #141413;
+
+  --lc4-peer-accent: #E8E4DC;
+  --lc4-peer-soft: rgba(242, 239, 233, 0.055);
+
+  --lc4-redline-bg: rgba(217, 120, 82, 0.14);
+  --lc4-redline-ink: #E6A080;
+}
+
+.lc4-root *,
+.lc4-root *::before,
+.lc4-root *::after {
+  box-sizing: border-box;
+}
+
+/* Override any global main/button/input styles from legacy style.css cleanly
+   using :where() so specificity stays (0,1,0) — beats bare button/input in style.css
+   while allowing every subsequent .lc4-* component class to override cleanly! */
+.lc4-root :where(button) {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  width: auto;
+  min-height: 0;
+  box-shadow: none;
+}
+
+.lc4-root :where(input, textarea) {
+  font-family: inherit;
+  color: var(--lc4-ink);
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  margin: 0;
+}
+
+.lc4-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.lc4-serif {
+  font-family: var(--lc4-font-serif);
+  line-height: 1.6;
+}
+
+/* Single-Column Living Shell (max-width 600px, >=65% negative space) */
+.lc4-shell {
+  width: 100%;
+  max-width: 600px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* Minimal Top Bar */
+.lc4-topbar {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.lc4-status-cluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lc4-breath-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lc4-ai);
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.lc4-breath-dot.is-pulsing {
+  animation: lc4-breathe 3.6s ease-in-out infinite;
+}
+
+.lc4-breath-dot.is-hidden {
+  opacity: 0;
+  width: 0;
+  margin-right: -10px;
+  transition: opacity 280ms var(--lc4-ease), width 280ms var(--lc4-ease);
+}
+
+@keyframes lc4-breathe {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.90;
+    transform: scale(1.12);
+  }
+}
+
+.lc4-status-text {
+  font-size: 13px;
+  color: var(--lc4-ink-secondary);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lc4-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lc4-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lc4-ink-secondary);
+  font-size: 16px;
+  letter-spacing: 1px;
+  transition: background-color 200ms var(--lc4-ease), color 200ms var(--lc4-ease);
+}
+
+.lc4-icon-btn:hover {
+  background: var(--lc4-surface-muted);
+  color: var(--lc4-ink);
+}
+
+.lc4-text-link {
+  font-size: 12.5px;
+  color: var(--lc4-ink-secondary);
+  padding: 6px 10px;
+  border-radius: 999px;
+  transition: background-color 200ms var(--lc4-ease), color 200ms var(--lc4-ease);
+}
+
+.lc4-text-link:hover {
+  background: var(--lc4-surface-muted);
+  color: var(--lc4-ink);
+}
+
+/* Central Stage — Generous breathing space */
+.lc4-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px 0 112px;
+  gap: 14px;
+}
+
+.lc4-stage.is-top-aligned {
+  justify-content: flex-start;
+  padding-top: 12px;
+}
+
+/* Entry Animations — Smooth without overshoot */
+.lc4-enter {
+  animation: lc4-fade-up 320ms var(--lc4-ease) both;
+}
+
+@keyframes lc4-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Empty State — Calm Private Concierge Opening */
+.lc4-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 24px 0 16px;
+}
+
+.lc4-greeting-eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--lc4-ink-muted);
+  text-transform: uppercase;
+}
+
+.lc4-greeting-title {
+  font-family: var(--lc4-font-serif);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--lc4-ink);
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.lc4-greeting-sub {
+  font-size: 14.5px;
+  color: var(--lc4-ink-secondary);
+  margin: 0;
+  max-width: 460px;
+}
+
+.lc4-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.lc4-starter-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 18px;
+  border-radius: 14px;
+  background: var(--lc4-surface);
+  text-align: left;
+  transition: background-color 220ms var(--lc4-ease), transform 220ms var(--lc4-ease);
+}
+
+.lc4-starter-row:hover {
+  background: var(--lc4-surface-solid);
+  transform: translateY(-1px);
+}
+
+.lc4-starter-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lc4-starter-label {
+  font-family: var(--lc4-font-serif);
+  font-size: 16.5px;
+  font-weight: 500;
+  color: var(--lc4-ink);
+}
+
+.lc4-starter-desc {
+  font-size: 13px;
+  color: var(--lc4-ink-secondary);
+}
+
+.lc4-starter-arrow {
+  font-size: 14px;
+  color: var(--lc4-ink-muted);
+  flex-shrink: 0;
+}
+
+/* 1. Living Intent Card (Active & Collapsed 1-Line Bar) */
+.lc4-intent-card {
+  background: var(--lc4-surface);
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition: background-color 240ms var(--lc4-ease);
+}
+
+.lc4-intent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lc4-intent-eyebrow {
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-intent-row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.lc4-intent-key {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-intent-val {
+  color: var(--lc4-ink);
+}
+
+.lc4-intent-val.is-boundary {
+  color: var(--lc4-ink-secondary);
+}
+
+.lc4-intent-live {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.lc4-intent-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lc4-ink-secondary);
+  font-size: 13px;
+}
+
+.lc4-intent-refines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lc4-refine-phrase {
+  font-size: 12px;
+  color: var(--lc4-ink-secondary);
+  background: var(--lc4-surface-muted);
+  padding: 5px 11px;
+  border-radius: 999px;
+  transition: background-color 180ms var(--lc4-ease), color 180ms var(--lc4-ease);
+}
+
+.lc4-refine-phrase:hover {
+  background: var(--lc4-ai-soft);
+  color: var(--lc4-ink);
+}
+
+/* Collapsed 1-line Living Intent Strip above Moment Card */
+.lc4-intent-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--lc4-surface);
+  font-size: 12.5px;
+  color: var(--lc4-ink-secondary);
+  text-align: left;
+  transition: background-color 200ms var(--lc4-ease);
+}
+
+.lc4-intent-bar:hover {
+  background: var(--lc4-surface-solid);
+}
+
+.lc4-intent-bar-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.lc4-intent-bar-text strong {
+  font-weight: 500;
+  color: var(--lc4-ink);
+}
+
+.lc4-intent-bar-action {
+  color: var(--lc4-ink-muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+/* 2. Virtual Twin Lounge (4-Round Live Dialogue & Embedded Replayable Transcript) */
+.lc4-lounge {
+  background: var(--lc4-surface);
+  border-radius: 18px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lc4-lounge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lc4-lounge-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lc4-lounge-title {
+  font-family: var(--lc4-font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--lc4-ink);
+  margin: 0;
+}
+
+.lc4-lounge-progress {
+  font-size: 12px;
+  color: var(--lc4-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lc4-lounge-rounds {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lc4-round-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lc4-hairline);
+}
+
+.lc4-round-block:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.lc4-round-label {
+  font-size: 11.5px;
+  color: var(--lc4-ink-muted);
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.lc4-bubble {
+  padding: 10px 13px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  line-height: 1.58;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc4-bubble.is-my-twin {
+  background: var(--lc4-ai-soft);
+  border-left: 2px solid var(--lc4-ai);
+}
+
+.lc4-bubble.is-peer-twin {
+  background: var(--lc4-peer-soft);
+  border-left: 2px solid var(--lc4-peer-accent);
+}
+
+.lc4-bubble-speaker {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-bubble.is-my-twin .lc4-bubble-speaker {
+  color: var(--lc4-ai);
+}
+
+.lc4-redline-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--lc4-redline-bg);
+  color: var(--lc4-redline-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 3. The Moment Card — Sole High-Signal Decision Surface */
+.lc4-moment-card {
+  background: var(--lc4-surface-solid);
+  border-radius: 20px;
+  padding: 22px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.lc4-moment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lc4-category-tag {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-opening-brief {
+  font-size: 14px;
+  color: var(--lc4-ink-secondary);
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--lc4-surface-muted);
+  line-height: 1.6;
+}
+
+.lc4-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lc4-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--lc4-surface-muted);
+  color: var(--lc4-ink);
+  font-family: var(--lc4-font-serif);
+  font-size: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lc4-peer-name {
+  font-family: var(--lc4-font-serif);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--lc4-ink);
+  margin: 0;
+}
+
+.lc4-peer-role {
+  font-size: 13.5px;
+  color: var(--lc4-ink-secondary);
+  margin-top: 2px;
+}
+
+.lc4-fact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lc4-fact-item {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.lc4-fact-key {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-fact-val {
+  color: var(--lc4-ink);
+}
+
+.lc4-blockers {
+  padding-top: 16px;
+  border-top: 1px solid var(--lc4-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lc4-blockers-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--lc4-ink-secondary);
+  margin: 0;
+}
+
+.lc4-blockers-ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lc4-blockers-ul li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--lc4-ink);
+}
+
+.lc4-blockers-ul li::before {
+  content: '·';
+  position: absolute;
+  left: 2px;
+  top: 0;
+  color: var(--lc4-human);
+  font-weight: 700;
+}
+
+/* Embedded Collapsible Lounge inside Moment Card */
+.lc4-embedded-lounge {
+  border-radius: 14px;
+  background: var(--lc4-surface-muted);
+  overflow: hidden;
+}
+
+.lc4-embedded-lounge-trigger {
+  width: 100%;
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--lc4-ink-secondary);
+  text-align: left;
+  transition: color 180ms var(--lc4-ease);
+}
+
+.lc4-embedded-lounge-trigger:hover {
+  color: var(--lc4-ink);
+}
+
+.lc4-embedded-lounge-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lc4-embedded-lounge-body {
+  padding: 4px 15px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Slot Picker (Inline inside card when clicking 要 · 锁时段) */
+.lc4-slot-panel {
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: var(--lc4-human-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lc4-slot-title {
+  font-size: 12.5px;
+  color: var(--lc4-ink-secondary);
+  margin: 0;
+}
+
+.lc4-slot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lc4-slot-chip {
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--lc4-surface-solid);
+  color: var(--lc4-ink);
+  transition: background-color 180ms var(--lc4-ease), color 180ms var(--lc4-ease);
+}
+
+.lc4-slot-chip.is-selected {
+  background: var(--lc4-human);
+  color: var(--lc4-human-ink);
+  font-weight: 500;
+}
+
+/* Sovereign 3-Button Decision Row */
+.lc4-decision-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.lc4-btn-sovereign {
+  flex: 1.5;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--lc4-human);
+  color: var(--lc4-human-ink);
+  font-size: 14.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 200ms var(--lc4-ease), transform 180ms var(--lc4-ease);
+}
+
+.lc4-btn-sovereign:hover:not(:disabled) {
+  background: var(--lc4-human-hover);
+}
+
+.lc4-btn-sovereign:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lc4-btn-quiet {
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--lc4-surface-muted);
+  color: var(--lc4-ink-secondary);
+  font-size: 14px;
+  font-weight: 450;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 180ms var(--lc4-ease), color 180ms var(--lc4-ease);
+}
+
+.lc4-btn-quiet:hover:not(:disabled) {
+  background: var(--lc4-hairline);
+  color: var(--lc4-ink);
+}
+
+.lc4-btn-quiet.is-full {
+  width: 100%;
+}
+
+/* Waiting Peer / Draft / Mutual CC / Handshake Cards */
+.lc4-section-card {
+  background: var(--lc4-surface-solid);
+  border-radius: 20px;
+  padding: 26px 26px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lc4-card-title {
+  font-family: var(--lc4-font-serif);
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.45;
+  margin: 0;
+  color: var(--lc4-ink);
+}
+
+.lc4-card-sub {
+  font-size: 14px;
+  color: var(--lc4-ink-secondary);
+  margin: 0;
+  line-height: 1.6;
+}
+
+.lc4-draft-box {
+  background: var(--lc4-surface-muted);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--lc4-ink);
+}
+
+.lc4-draft-box p {
+  margin: 0;
+}
+
+.lc4-delivery-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--lc4-ai-soft);
+  font-size: 13px;
+  color: var(--lc4-ink-secondary);
+}
+
+.lc4-cc-envelope {
+  background: var(--lc4-surface-muted);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lc4-cc-meta {
+  font-size: 12.5px;
+  color: var(--lc4-ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc4-cc-subject {
+  font-family: var(--lc4-font-serif);
+  font-size: 16.5px;
+  font-weight: 500;
+  color: var(--lc4-ink);
+}
+
+.lc4-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--lc4-ink);
+}
+
+.lc4-checklist li {
+  display: flex;
+  gap: 8px;
+  line-height: 1.55;
+}
+
+.lc4-checklist-num {
+  color: var(--lc4-ink-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Handshake 3-Line Card */
+.lc4-handshake-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lc4-handshake-label {
+  font-size: 12px;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-handshake-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: var(--lc4-surface-muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--lc4-ink);
+  resize: none;
+}
+
+.lc4-handshake-promise {
+  font-family: var(--lc4-font-serif);
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--lc4-ink);
+  margin: 0;
+}
+
+/* Guest QA Box (<=3 Turns + Fail-Closed Redline) */
+.lc4-guest-qa {
+  border-top: 1px solid var(--lc4-hairline);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lc4-guest-qa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--lc4-ink-secondary);
+}
+
+.lc4-qa-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lc4-qa-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 12px;
+  background: var(--lc4-surface-muted);
+}
+
+.lc4-qa-input-row input {
+  flex: 1;
+  font-size: 13.5px;
+  min-width: 0;
+}
+
+.lc4-qa-send {
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: var(--lc4-surface-solid);
+  color: var(--lc4-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.lc4-optout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--lc4-ink-muted);
+  cursor: pointer;
+}
+
+/* Bottom Frameless Input Axis — Sole Conversation & Voice Entry */
+.lc4-input-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 24px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--lc4-bg) 72%, transparent);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.lc4-input-inner {
+  max-width: 552px;
+  margin: 0 auto;
+  pointer-events: auto;
+  border-top: 1px solid var(--lc4-hairline);
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lc4-voice-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lc4-ink-secondary);
+  background: var(--lc4-surface);
+  flex-shrink: 0;
+  transition: background-color 180ms var(--lc4-ease), color 180ms var(--lc4-ease);
+}
+
+.lc4-voice-btn:hover {
+  color: var(--lc4-ink);
+  background: var(--lc4-surface-solid);
+}
+
+.lc4-voice-btn.is-listening {
+  background: var(--lc4-ai-soft);
+  color: var(--lc4-ai);
+}
+
+.lc4-main-input {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 6px 2px;
+  color: var(--lc4-ink);
+  min-width: 0;
+}
+
+.lc4-main-input::placeholder {
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lc4-ink);
+  color: var(--lc4-bg);
+  font-size: 15px;
+  flex-shrink: 0;
+  transition: opacity 180ms var(--lc4-ease), transform 180ms var(--lc4-ease);
+}
+
+.lc4-send-btn:disabled {
+  opacity: 0.22;
+  cursor: default;
+}
+
+/* Minimal Right-Top Utility Drawer (···) */
+.lc4-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 14, 13, 0.28);
+  backdrop-filter: blur(4px);
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  animation: lc4-fade-in 200ms var(--lc4-ease) both;
+}
+
+@keyframes lc4-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.lc4-drawer {
+  width: 100%;
+  max-width: 380px;
+  height: 100%;
+  background: var(--lc4-bg);
+  padding: 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  animation: lc4-slide-in 260ms var(--lc4-ease) both;
+}
+
+@keyframes lc4-slide-in {
+  from { transform: translateX(18px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.lc4-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lc4-drawer-title {
+  font-family: var(--lc4-font-serif);
+  font-size: 19px;
+  font-weight: 500;
+  margin: 0;
+}
+
+.lc4-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lc4-hairline);
+}
+
+.lc4-drawer-section:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.lc4-drawer-label {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--lc4-ink-muted);
+}
+
+.lc4-boundary-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--lc4-ink-secondary);
+}
+
+.lc4-boundary-tag {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--lc4-ink);
+}
+
+.lc4-code-snippet {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--lc4-surface-muted);
+  color: var(--lc4-ink-secondary);
+  overflow-x: auto;
+  margin: 0;
+}
+
+/* Subtle Inline Toast */
+.lc4-toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--lc4-ink);
+  color: var(--lc4-bg);
+  font-size: 13px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  z-index: 50;
+  pointer-events: none;
+  animation: lc4-fade-up 220ms var(--lc4-ease) both;
+}
+
+/* Mobile Thumb-Zone Optimization */
+@media (max-width: 640px) {
+  .lc4-shell {
+    padding: 0 18px;
+  }
+
+  .lc4-greeting-title {
+    font-size: 24px;
+  }
+
+  .lc4-moment-card,
+  .lc4-section-card {
+    padding: 22px 20px 20px;
+  }
+
+  .lc4-stage {
+    padding: 16px 0 120px;
+    justify-content: flex-end;
+  }
+
+  .lc4-stage.is-top-aligned {
+    justify-content: flex-start;
+  }
+
+  .lc4-decision-row {
+    flex-wrap: wrap;
+  }
+
+  .lc4-btn-sovereign {
+    flex: 1 1 100%;
+    height: 48px;
+  }
+
+  .lc4-decision-row .lc4-btn-quiet {
+    flex: 1;
+    height: 44px;
+  }
+
+  .lc4-input-dock {
+    padding: 10px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+}
