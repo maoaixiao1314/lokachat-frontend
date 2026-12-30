@@ -9,6 +9,7 @@ import { createAgentApi } from "../twin/agentApi";
 import {
   createScoutApi,
   type OpenOAuthGrant,
+  type WorldReport,
   type ScoutBrowserSession,
   type ScoutEvidenceMatch,
   type ScoutPlaybook,
@@ -112,6 +113,7 @@ export default function TwinWorkbench({
   const [interventions, setInterventions] = useState<TwinV2Intervention[]>([]);
   const [bets, setBets] = useState<TwinV2Bet[]>([]);
   const [sources, setSources] = useState<ScoutSourcesResponse | null>(null);
+  const [reports, setReports] = useState<WorldReport[]>([]);
   const [oauthGrants, setOauthGrants] = useState<OpenOAuthGrant[]>([]);
   const [rooms, setRooms] = useState<ScoutRoom[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -195,11 +197,12 @@ export default function TwinWorkbench({
 
   const loadAll = useCallback(async () => {
     try {
-      const [v2, src, grants, rm] = await Promise.all([
+      const [v2, src, grants, rm, recent] = await Promise.all([
         api.getV2State(),
         api.getSources().catch(() => null),
         api.listOAuthGrants().catch(() => []),
         api.listRooms().catch(() => ({ rooms: [], unread: 0 })),
+        api.recentReports().catch(() => null),
       ]);
       setTwinId(v2.twin_id);
       setProfile(v2.profile);
@@ -216,6 +219,7 @@ export default function TwinWorkbench({
         setOnboardingOpen(true);
       }
       if (src) setSources(src);
+      setReports(recent && recent.twin_id === v2.twin_id ? recent.reports : []);
       setOauthGrants(grants);
       setRooms(rm.rooms);
       setUnreadCount(rm.unread);
@@ -848,7 +852,7 @@ export default function TwinWorkbench({
                     ← {tr("返回我的分身", "Back to My Twin")}
                   </button>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#142230" }}>LokaWorld</span>
-                  {oauthGrants.some((g) => g.client_id === "lokaworld") && (
+                  {oauthGrants.some((g) => g.client_id === "lokaworld" && g.twin_id === twinId) && (
                     <span className="wb-agent-tag">{tr("分身已授权 ✓", "Twin authorized ✓")}</span>
                   )}
                 </div>
@@ -1409,6 +1413,7 @@ export default function TwinWorkbench({
         profile={profile}
         similarity={similarity}
         sources={sources}
+        reports={reports}
         oauthGrants={oauthGrants}
         getToken={getToken}
         onSaveProfile={handleSaveProfile}

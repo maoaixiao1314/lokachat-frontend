@@ -4,3 +4,8 @@ export function grantEndpoint(useInfra: boolean, headers: Record<string, string>
   const base = useInfra ? "/api/infra" : "/api/twin";
   return base + "/v1/scout/oauth-apps/grants" + (id ? "/" + encodeURIComponent(id) : "");
 }
+
+export function reportEndpoint(headers: Record<string, string>) {
+  if (!headers.Authorization) throw new Error("A personal Twin session is required");
+  return "/api/infra/v1/scout/oauth-apps/reports";
+}

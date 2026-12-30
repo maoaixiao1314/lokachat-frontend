@@ -6,6 +6,7 @@ import MemoryWorkspace from "../twin/MemoryWorkspace";
 import "../twin/twin-v2.css";
 import type {
   OpenOAuthGrant,
+  WorldReport,
   ScoutSourcesResponse,
   TwinV2Profile,
   TwinV2Similarity,
@@ -54,6 +55,7 @@ export default function TwinGrowthModal({
   profile,
   similarity,
   sources,
+  reports,
   oauthGrants,
   getToken,
   onSaveProfile,
@@ -67,6 +69,7 @@ export default function TwinGrowthModal({
   profile: TwinV2Profile;
   similarity: TwinV2Similarity;
   sources: ScoutSourcesResponse | null;
+  reports: WorldReport[];
   oauthGrants: OpenOAuthGrant[];
   getToken?: () => Promise<string | null>;
   onSaveProfile: (patch: Partial<TwinV2Profile>) => Promise<void>;
@@ -436,6 +439,18 @@ export default function TwinGrowthModal({
                   ))}
                 </div>
               </div>
+
+              {reports.length > 0 && (
+                <section className="wb-card" style={{ marginTop: 18 }}>
+                  <h3 className="wb-card-title">Recent LokaWorld reports</h3>
+                  {reports.map(report => (
+                    <details key={report.record_id} style={{ marginTop: 10, overflowWrap: "anywhere" }}>
+                      <summary>{new Date(report.created_at).toLocaleString()}</summary>
+                      <p style={{ whiteSpace: "pre-wrap" }}>{report.text}</p>
+                    </details>
+                  ))}
+                </section>
+              )}
 
               {oauthGrants.length > 0 && (
                 <div className="wb-card" style={{ marginTop: 18 }}>

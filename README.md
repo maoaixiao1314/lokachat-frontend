@@ -61,3 +61,13 @@ The Docker proxy expects Infra at host.docker.internal:8787 on a trusted host.
 Sign in with a personal session to list and revoke a linked World grant.
 Approval still uses /api/twin. Rebuild with `VITE_INFRA_GRANTS=0` to restore
 direct grant management.
+
+### Recent World reports
+
+With VITE_INFRA_GRANTS=1, the Twin workbench also loads recent simulation
+reports through GET /api/infra/v1/scout/oauth-apps/reports. Deploy the
+updated proxy, Infra and Twin services first. Reload the workbench after a
+simulation and open the Twin growth panel to expand a report. Reports are
+rendered as plain text only when the returned Twin matches the active one.
+Revoking access blocks new reads and writes by World. Existing reports
+remain visible to their owner.

@@ -22,7 +22,7 @@ server {
     client_max_body_size 20m;
 
     # The trailing slash on proxy_pass is what strips /api/twin from the path.
-    location ~ ^/api/infra/v1/scout/oauth-apps/grants(/[a-zA-Z0-9_-]+)?$ {
+    location ~ ^/api/infra/v1/scout/oauth-apps/(?:reports|grants(/[a-zA-Z0-9_-]+)?)$ {
         rewrite ^/api/infra/(.*)$ /bridge/$1 break;
         proxy_pass http://host.docker.internal:8787;
         proxy_set_header Authorization $http_authorization;

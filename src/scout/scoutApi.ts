@@ -1,4 +1,4 @@
-import { grantEndpoint } from "./infraGrants";
+import { grantEndpoint, reportEndpoint } from "./infraGrants";
 export interface ScoutProfile {
   role: string;
   goal: string;
@@ -87,6 +87,12 @@ export interface OpenOAuthClientInfo {
     memory_count: number;
     is_blank: boolean;
   };
+}
+
+export interface WorldReport {
+  record_id: string;
+  created_at: string;
+  text: string;
 }
 
 export interface OpenOAuthGrant {
@@ -524,6 +530,14 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return (await r.json()) as { code: string; redirect_url: string };
+    },
+
+    async recentReports(): Promise<{ twin_id: string; reports: WorldReport[] } | null> {
+      if (import.meta.env.VITE_INFRA_GRANTS !== "1") return null;
+      const headers = await authHeaders(getToken);
+      const r = await fetch(reportEndpoint(headers), { headers, cache: "no-store", redirect: "error" });
+      if (!r.ok) throw new Error("Reports unavailable");
+      return r.json();
     },
 
     async listOAuthGrants(): Promise<OpenOAuthGrant[]> {

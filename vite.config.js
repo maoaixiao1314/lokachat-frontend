@@ -13,7 +13,7 @@ const TWIN_TOKEN = process.env.TWIN_TOKEN || '';
 export default defineConfig({
   server: {
     proxy: {
-      '^/api/infra/v1/scout/oauth-apps/grants(?:/[a-zA-Z0-9_-]+)?$': {
+      '^/api/infra/v1/scout/oauth-apps/(?:reports|grants(?:/[a-zA-Z0-9_-]+)?)$': {
         target: process.env.LOKA_INFRA_URL || 'http://127.0.0.1:8787',
         changeOrigin: true,
         rewrite: path => path.replace(/^\/api\/infra/, '/bridge'),
