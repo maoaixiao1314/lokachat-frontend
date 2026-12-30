@@ -6,26 +6,30 @@ import {
 } from '../api/platform';
 import { usePrivyBridge } from '../tv/PrivyStudioBridge';
 import {
+  BOARDY_CATEGORIES,
   buildMutualCcIntro,
   createCanvasReception,
   decideCanvasMoment,
   delegateCanvasMission,
-  downloadMeetingIcs,
-  formatReadableDateTime,
+  fetchCanvasMemory,
   getMcpConfigSnippet,
   maskPhoneDisplay,
+  readLocalCanvasMemory,
   refineCanvasMission,
   respondGuestReception,
-  STARTER_SCENARIOS,
+  updateCanvasMemory,
   type MomentCardData,
   type MutualCcIntro,
-  type ProposedSlot,
   type ReceptionData,
+  type ScenarioKey,
   type TwinLoungeRound,
+  type TwinMemorySnapshot,
+  type TwinToneStyle,
   type UserBackgroundInput,
 } from './canvasApi';
 import { GlobeHorizon } from './GlobeHorizon';
 import { GuestCanvas } from './GuestCanvas';
+import { MyTwinView } from './MyTwinView';
 import { TwinParticleOrb } from './TwinParticleOrb';
 import {
   persistCanvasUserProfile,
@@ -36,7 +40,7 @@ import {
 import './canvas.css';
 
 /* ── Types ── */
-type AppView = 'landing' | 'studio';
+type AppView = 'landing' | 'studio' | 'twin';
 type ModalStep = null | 'who' | 'contact';
 type ModalOrigin = 'flow' | 'edit_profile';
 type StudioPhase = 'chatting' | 'match_ready' | 'outreach' | 'confirmed';
@@ -68,69 +72,70 @@ interface KvRow {
   tone?: 'default' | 'emerald' | 'amber';
 }
 
-/* ── Editorial Copy Constants ── */
+/* ── Editorial Copy Constants (100% Boardy + Twin Pure Intro) ── */
 const HERO_PLACEHOLDERS = [
   '北美具身智能领投人',
-  'AI Agent 创始 CTO',
-  '出海 SaaS 战略买方',
+  '没挂简历的 AI 创始 CTO',
+  '有采购痛点的企业客户',
+  '技能互补的联合创始人',
+  '自有现金池的战略买方',
+  '懂北美量产的一线操盘手',
 ] as const;
 
-const HERO_SHORTCUTS = [
-  { label: '北美具身智能领投', query: '北美具身智能领投人', prompt: STARTER_SCENARIOS[0].prompt },
-  { label: 'AI 创始 CTO', query: 'AI Agent 创始 CTO', prompt: STARTER_SCENARIOS[1].prompt },
-  { label: '战略买方', query: '出海 SaaS 战略买方', prompt: STARTER_SCENARIOS[2].prompt },
-] as const;
-
-const CATEGORY_OPTIONS = [
+const HERO_SHORTCUTS: ReadonlyArray<{
+  id: ScenarioKey;
+  label: string;
+  query: string;
+  prompt: string;
+}> = [
   {
-    id: 'investor',
-    title: '投资人 / 领投合伙人',
-    prompt: STARTER_SCENARIOS[0].prompt,
-  },
-  {
-    id: 'cto',
-    title: '创始 CTO / 技术合伙人',
-    prompt: STARTER_SCENARIOS[1].prompt,
+    id: 'fundraising',
+    label: '北美领投人',
+    query: '北美具身智能领投人',
+    prompt: BOARDY_CATEGORIES[1].prompt,
   },
   {
     id: 'customer',
-    title: '客户与商业合作',
-    prompt: '我想找有北美落地需求的企业客户与核心渠道合伙人，能直接推进试点与合作拍板，排除中介代理',
+    label: '企业买方客户',
+    query: '有采购痛点的企业客户',
+    prompt: BOARDY_CATEGORIES[0].prompt,
   },
   {
-    id: 'buyer',
-    title: '战略买方 / 并购方',
-    prompt: STARTER_SCENARIOS[2].prompt,
+    id: 'talent',
+    label: '隐性 AI 创始 CTO',
+    query: '没挂简历的 AI 创始 CTO',
+    prompt: BOARDY_CATEGORIES[2].prompt,
   },
   {
-    id: 'expert',
-    title: '行业专家 / 一线操盘手',
-    prompt: '我想找刚跨过北美硬件量产或出海规模化门槛的一线操盘手，约 20 分钟深聊关键避坑点，排除空谈顾问',
+    id: 'acquisition',
+    label: '战略买方',
+    query: '自有现金池的战略买方',
+    prompt: BOARDY_CATEGORIES[4].prompt,
   },
-] as const;
+];
 
 const HOW_STEPS = [
   {
     num: '01',
-    title: '告诉分身你想见谁',
-    desc: '像给懂行的朋友发一句话一样简单。',
+    title: '告诉分身你在做什么、缺什么人',
+    desc: '不用知道对方名字，也不用去名单里海投。',
   },
   {
     num: '02',
-    title: '双分身先聊 4 轮排雷',
-    desc: '核对方向、决策权，并自动守住你的底线。',
+    title: '双分身私下先聊 4 轮核验',
+    desc: '跨出你的现有关系网筛人，核对方向并守住底线。',
   },
   {
     num: '03',
-    title: '双方都点头，直接约好时间',
-    desc: '自动发出正式引荐信与日程邀请，锁定 20 分钟初谈。',
+    title: '双方都点头，正式发信引荐',
+    desc: '只有两头都同意，才互换姓名邮箱并发出双人引荐信。',
   },
 ] as const;
 
 const AI_STEPS = [
-  { num: '01', title: '移交真实上下文' },
-  { num: '02', title: '你点头才发出' },
-  { num: '03', title: '双方确认自动拉通' },
+  { num: '01', title: 'AI 替你写第一版简介' },
+  { num: '02', title: '你批准才发给分身' },
+  { num: '03', title: '双分身私下帮你找到对的人' },
 ] as const;
 
 const CHANNEL_LIST = [
@@ -150,6 +155,41 @@ const COUNTRY_CODES = [
 ] as const;
 
 const DEFAULT_USER_INTRO = 'AI 硬件创始人 · A 轮融资中';
+const INTRO_STORAGE_KEY = 'lokachat_canvas4_intro_v1';
+const TWIN_NAME_STORAGE_KEY = 'lokachat_twin_name';
+const BOUNDARY_RULE_RE = /(绝不|不要|禁止|底价|估值|排他|不找|别提|红线)/;
+
+const TONE_LABELS: Record<TwinToneStyle, string> = {
+  direct: '直接干练',
+  warm: '温和开放',
+  rigorous: '严谨务实',
+};
+
+function readInitialTwinName(profile: CanvasUserProfile | null): string {
+  if (profile?.twinName?.trim()) return profile.twinName.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(TWIN_NAME_STORAGE_KEY);
+      if (saved && saved.trim()) return saved.trim();
+    } catch {
+      // ignore
+    }
+  }
+  return '我的分身';
+}
+
+function readInitialUserIntro(profile: CanvasUserProfile | null): string {
+  if (profile?.userBio?.trim()) return profile.userBio.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(INTRO_STORAGE_KEY);
+      if (saved && saved.trim()) return saved.trim();
+    } catch {
+      // ignore
+    }
+  }
+  return DEFAULT_USER_INTRO;
+}
 
 /* ── Helpers ── */
 function readGuestParamsFromLocation(): GuestUrlParams | null {
@@ -173,13 +213,21 @@ function nowTimeLabel(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function shortSlotLabel(slot: ProposedSlot): string {
-  return slot.label.replace(/^.*·\s*/, '');
-}
-
 function cleanAnonymousRole(raw?: string, fallback?: string): string {
   if (!raw) return fallback || '已核验决策人';
   return raw.replace(/\s*·\s*匿名\s*$/g, '').trim();
+}
+
+function guessCategoryFromText(text: string): ScenarioKey {
+  const lower = text.toLowerCase();
+  if (/(联合创始人|技能互补|co-founder|cofounder)/.test(lower)) return 'cofounder';
+  if (/(战略买方|并购|收购|投资机会|现金流|净利|m&a|acquisition)/.test(lower)) return 'acquisition';
+  if (/(领投|投资人|融资|天使|vc|基金|investor|fundrais)/.test(lower)) return 'fundraising';
+  if (/(人才|工程师|cto|招聘|架构师|技术合伙|wellfound|简历)/.test(lower)) return 'talent';
+  if (/(客户|企业买方|渠道|销售|采购|试点|poc|买方)/.test(lower)) return 'customer';
+  if (/(专家|操盘手|顾问|量产|供应链负责人|避坑)/.test(lower)) return 'expert';
+  if (/(合伙人)/.test(lower)) return 'cofounder';
+  return 'fundraising';
 }
 
 function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string): ChatFeedItem[] {
@@ -197,7 +245,7 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
         items.push({
           id: `r_${r.round}_shield`,
           kind: 'shield',
-          text: shieldText || '估值与排他条款已留给两位真人面谈',
+          text: shieldText || '敏感条款已留给两位真人直聊',
           roundNumber: r.round,
         });
       }
@@ -209,7 +257,7 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
         items.push({
           id: `r_${r.round}_shield`,
           kind: 'shield',
-          text: shieldText || '估值与排他条款已留给两位真人面谈',
+          text: shieldText || '敏感条款已留给两位真人直聊',
           roundNumber: r.round,
         });
       }
@@ -219,21 +267,25 @@ function buildChatFeedFromRounds(rounds: TwinLoungeRound[], shieldText?: string)
 }
 
 function buildKvRows(moment: MomentCardData): KvRow[] {
-  if (moment.hardConclusions && moment.hardConclusions.length >= 3) {
-    return [
-      { label: '方向契合', value: moment.hardConclusions[0].detail, tone: 'emerald' },
-      { label: '决策权限', value: moment.hardConclusions[1].detail, tone: 'default' },
-      { label: '底线核验', value: moment.hardConclusions[2].detail, tone: 'amber' },
-    ];
-  }
+  const discoveryValue = moment.discoveryPath || moment.pathTrace || '圈外隐性匹配 · 未公开挂牌';
+  const overlapValue =
+    moment.hardConclusions && moment.hardConclusions.length >= 1
+      ? moment.hardConclusions[0].detail
+      : moment.commercialOverlap;
+  const authorityValue =
+    moment.hardConclusions && moment.hardConclusions.length >= 2
+      ? moment.hardConclusions[1].detail
+      : moment.regionAndStage || '本人直接拍板，无中介';
+  const shieldValue =
+    moment.hardConclusions && moment.hardConclusions.length >= 3
+      ? moment.hardConclusions[2].detail
+      : moment.shieldExplanation || '已拦截敏感试探，留给两位真人直聊';
+
   return [
-    { label: '方向契合', value: moment.commercialOverlap, tone: 'emerald' },
-    { label: '决策权限', value: moment.regionAndStage || moment.pathTrace, tone: 'default' },
-    {
-      label: '底线核验',
-      value: moment.shieldExplanation || '已拦截敏感条款试探，留给真人当面确认',
-      tone: 'amber',
-    },
+    { label: '发现路径', value: discoveryValue, tone: 'default' },
+    { label: '方向契合', value: overlapValue, tone: 'emerald' },
+    { label: '决策权限', value: authorityValue, tone: 'default' },
+    { label: '底线核验', value: shieldValue, tone: 'amber' },
   ];
 }
 
@@ -298,13 +350,6 @@ const IconCopy: React.FC = () => (
   <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <rect x="5.4" y="5.4" width="7.8" height="7.8" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
     <path d="M10.4 5.4V3.8a1.4 1.4 0 0 0-1.4-1.4H3.8a1.4 1.4 0 0 0-1.4 1.4V9a1.4 1.4 0 0 0 1.4 1.4h1.6" stroke="currentColor" strokeWidth="1.3" />
-  </svg>
-);
-
-const IconCalendar: React.FC = () => (
-  <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="2.2" y="3.2" width="11.6" height="10.4" rx="1.8" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M2.2 6.6h11.6M5.2 1.8v2.6M10.8 1.8v2.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
   </svg>
 );
 
@@ -392,6 +437,7 @@ export const SingleCanvasApp: React.FC = () => {
 
   /* ── Mission / Studio State ── */
   const [selectedPrompt, setSelectedPrompt] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<ScenarioKey>('fundraising');
   const [missionId, setMissionId] = useState('');
   const [missionVersion, setMissionVersion] = useState(1);
   const [candidateIndex, setCandidateIndex] = useState(0);
@@ -400,7 +446,6 @@ export const SingleCanvasApp: React.FC = () => {
   const [studioPhase, setStudioPhase] = useState<StudioPhase>('chatting');
   const [visibleChatCount, setVisibleChatCount] = useState(0);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [selectedSlotId, setSelectedSlotId] = useState('');
   const [outreachStep, setOutreachStep] = useState<0 | 1 | 2 | 3>(0);
   const [reception, setReception] = useState<ReceptionData | null>(null);
   const [ccIntro, setCcIntro] = useState<MutualCcIntro | null>(null);
@@ -416,7 +461,9 @@ export const SingleCanvasApp: React.FC = () => {
   const [formCountdown, setFormCountdown] = useState(0);
   const [formSending, setFormSending] = useState(false);
   const [formVerifying, setFormVerifying] = useState(false);
-  const [formIntro, setFormIntro] = useState(() => readCanvasUserProfile()?.userBio || DEFAULT_USER_INTRO);
+  const [formIntro, setFormIntro] = useState(() => readInitialUserIntro(readCanvasUserProfile()));
+  const [twinName, setTwinName] = useState(() => readInitialTwinName(readCanvasUserProfile()));
+  const [memory, setMemory] = useState<TwinMemorySnapshot>(() => readLocalCanvasMemory());
   const [formError, setFormError] = useState('');
 
   /* ── Topbar Popovers (ZERO unread red dots on initial load!) ── */
@@ -427,13 +474,13 @@ export const SingleCanvasApp: React.FC = () => {
   const [toast, setToast] = useState('');
 
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const heroInputRef = useRef<HTMLInputElement | null>(null);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const accountAnchorRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<number[]>([]);
 
   /* ── Derived Data ── */
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
-  const twinName = useMemo(() => userProfile?.twinName || '我的分身', [userProfile?.twinName]);
 
   const senderDisplayName = useMemo(() => {
     if (userProfile?.email) return userProfile.email.split('@')[0];
@@ -451,26 +498,24 @@ export const SingleCanvasApp: React.FC = () => {
   const userBackground: UserBackgroundInput = useMemo(
     () => ({
       twinName,
-      userRole: userProfile?.userRole || formIntro.trim(),
-      userBio: userProfile?.userBio || formIntro.trim(),
+      userRole: formIntro.trim() || userProfile?.userRole || DEFAULT_USER_INTRO,
+      userBio: formIntro.trim() || userProfile?.userBio || DEFAULT_USER_INTRO,
+      toneStyle: memory.toneStyle || 'direct',
+      neverRules: memory.boundaries.never,
+      preferences: memory.preferences,
     }),
-    [twinName, userProfile?.userRole, userProfile?.userBio, formIntro],
+    [twinName, userProfile?.userRole, userProfile?.userBio, formIntro, memory.toneStyle, memory.boundaries.never, memory.preferences],
   );
 
   const chatFeed = useMemo(() => {
     if (!moment) return [];
     return buildChatFeedFromRounds(
       moment.loungeRounds,
-      moment.shieldExplanation || '估值与排他条款已留给两位真人面谈',
+      moment.shieldExplanation || '敏感条款已留给两位真人直聊',
     );
   }, [moment]);
 
   const kvRows = useMemo(() => (moment ? buildKvRows(moment) : []), [moment]);
-  const displaySlots = useMemo(() => (moment ? moment.proposedSlots.slice(0, 2) : []), [moment]);
-  const activeSlot = useMemo(
-    () => displaySlots.find((s) => s.id === selectedSlotId) || displaySlots[0] || null,
-    [displaySlots, selectedSlotId],
-  );
   const mcpSnippet = useMemo(() => getMcpConfigSnippet(), []);
 
   /* ── Timers & Utility ── */
@@ -486,6 +531,17 @@ export const SingleCanvasApp: React.FC = () => {
   }, []);
 
   useEffect(() => () => clearAllTimers(), [clearAllTimers]);
+
+  /* ── Background Memory Sync (Non-blocking on static deployments) ── */
+  useEffect(() => {
+    let active = true;
+    void fetchCanvasMemory().then((snap) => {
+      if (active) setMemory(snap);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -586,7 +642,7 @@ export const SingleCanvasApp: React.FC = () => {
         setStudioPhase('match_ready');
         pushNotification({
           title: '双分身 4 轮核验通过',
-          detail: `已从 ${moment.funnelStats?.total ?? 128} 位中锁定 1 位决策人，等待你的决定。`,
+          detail: `已跨出你现有关系网筛除 ${moment.funnelStats?.eliminated ?? 127} 位，锁定 1 位决策人，等待你的决定。`,
           read: false,
           action: 'match_ready',
         });
@@ -617,6 +673,147 @@ export const SingleCanvasApp: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [clearAllTimers]);
 
+  const openMyTwinView = useCallback(() => {
+    setModalStep(null);
+    setMessagesOpen(false);
+    setMcpDrawerOpen(false);
+    setAccountOpen(false);
+    setView('twin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleGoFindPeople = useCallback(() => {
+    setModalStep(null);
+    setMessagesOpen(false);
+    setMcpDrawerOpen(false);
+    setAccountOpen(false);
+    setView('landing');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => {
+      heroInputRef.current?.focus({ preventScroll: true });
+    }, 220);
+  }, []);
+
+  const handleSaveTwinName = useCallback(
+    (nextName: string) => {
+      const clean = nextName.trim() || '我的分身';
+      setTwinName(clean);
+      try {
+        window.localStorage.setItem(TWIN_NAME_STORAGE_KEY, clean);
+      } catch {
+        // ignore
+      }
+      if (userProfile) {
+        const nextProfile = { ...userProfile, twinName: clean };
+        persistCanvasUserProfile(nextProfile);
+        setUserProfile(nextProfile);
+        if (userProfile.sessionToken) {
+          void updateAuthTwin(clean, {
+            sessionToken: userProfile.sessionToken,
+            accountId: userProfile.accountId,
+            email: userProfile.email,
+          }).catch(() => {
+            // non-blocking
+          });
+        }
+      }
+      showToast('已更新分身名字');
+    },
+    [userProfile, showToast],
+  );
+
+  const handleSaveUserIntro = useCallback(
+    (nextIntro: string) => {
+      const clean = nextIntro.trim() || DEFAULT_USER_INTRO;
+      setFormIntro(clean);
+      try {
+        window.localStorage.setItem(INTRO_STORAGE_KEY, clean);
+      } catch {
+        // ignore
+      }
+      if (userProfile) {
+        const nextProfile = { ...userProfile, userRole: clean, userBio: clean };
+        persistCanvasUserProfile(nextProfile);
+        setUserProfile(nextProfile);
+      }
+      showToast('已更新个人简介');
+    },
+    [userProfile, showToast],
+  );
+
+  const handleChangeToneStyle = useCallback(
+    (style: TwinToneStyle) => {
+      void updateCanvasMemory({
+        toneStyle: style,
+        expectedVersion: memory.version,
+      }).then((next) => {
+        setMemory(next);
+        showToast(`已切换为「${TONE_LABELS[style]}」`);
+      });
+    },
+    [memory.version, showToast],
+  );
+
+  const handleTeachRule = useCallback(
+    (rawText: string) => {
+      const cleaned = rawText.trim();
+      if (!cleaned) return;
+      const isBoundary = BOUNDARY_RULE_RE.test(cleaned);
+      if (isBoundary) {
+        if (memory.boundaries.never.includes(cleaned)) {
+          showToast('这条底线已在列表中');
+          return;
+        }
+        void updateCanvasMemory({
+          addNeverRule: cleaned,
+          expectedVersion: memory.version,
+        }).then((next) => {
+          setMemory(next);
+          showToast('已加入代聊底线');
+        });
+      } else {
+        if (memory.preferences.includes(cleaned)) {
+          showToast('这条偏好已在列表中');
+          return;
+        }
+        void updateCanvasMemory({
+          addPreference: cleaned,
+          expectedVersion: memory.version,
+        }).then((next) => {
+          setMemory(next);
+          showToast('已记住为长期偏好');
+        });
+      }
+    },
+    [memory, showToast],
+  );
+
+  const handleRemovePreference = useCallback(
+    (pref: string) => {
+      void updateCanvasMemory({
+        removePreference: pref,
+        expectedVersion: memory.version,
+      }).then((next) => {
+        setMemory(next);
+        showToast('已删除该条偏好');
+      });
+    },
+    [memory.version, showToast],
+  );
+
+  const handleRemoveNeverRule = useCallback(
+    (rule: string) => {
+      void updateCanvasMemory({
+        removeNeverRule: rule,
+        expectedVersion: memory.version,
+      }).then((next) => {
+        setMemory(next);
+        showToast('已删除该条底线');
+      });
+    },
+    [memory.version, showToast],
+  );
+
   const scrollToSection = useCallback(
     (sectionId: string) => {
       setMessagesOpen(false);
@@ -636,10 +833,11 @@ export const SingleCanvasApp: React.FC = () => {
 
   const startMissionChat = useCallback(
     async (promptText: string, overrideBg?: UserBackgroundInput) => {
-      const cleanPrompt = promptText.trim() || STARTER_SCENARIOS[0].prompt;
+      const cleanPrompt = promptText.trim() || BOARDY_CATEGORIES[1].prompt;
       clearAllTimers();
       setModalStep(null);
       setSelectedPrompt(cleanPrompt);
+      setSelectedCategoryId(guessCategoryFromText(cleanPrompt));
       setLoadingMission(true);
       setView('studio');
       setStudioPhase('chatting');
@@ -657,7 +855,6 @@ export const SingleCanvasApp: React.FC = () => {
       setMissionId(res.missionId);
       setMissionVersion(res.version);
       setMoment(res.moment);
-      setSelectedSlotId(res.moment.proposedSlots[0]?.id || '');
       setLoadingMission(false);
     },
     [clearAllTimers, userBackground],
@@ -675,15 +872,19 @@ export const SingleCanvasApp: React.FC = () => {
   const handleHeroSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = heroQuery.trim();
-    if (trimmed && userProfile?.phoneVerified) {
-      void startMissionChat(`我想认识${trimmed}`);
-      return;
+    if (trimmed) {
+      setSelectedCategoryId(guessCategoryFromText(trimmed));
+      if (userProfile?.phoneVerified) {
+        void startMissionChat(`我想认识${trimmed}`);
+        return;
+      }
     }
     openOnboardingModal();
   };
 
-  const handleShortcutClick = (query: string, prompt: string) => {
+  const handleShortcutClick = (categoryId: ScenarioKey, query: string, prompt: string) => {
     setHeroQuery(query);
+    setSelectedCategoryId(categoryId);
     setSelectedPrompt(prompt);
     if (userProfile?.phoneVerified) {
       void startMissionChat(prompt);
@@ -694,8 +895,9 @@ export const SingleCanvasApp: React.FC = () => {
     setModalStep('who');
   };
 
-  const handlePickWho = (promptText: string) => {
+  const handlePickWho = (promptText: string, categoryId?: ScenarioKey) => {
     setSelectedPrompt(promptText);
+    setSelectedCategoryId(categoryId || guessCategoryFromText(promptText));
     if (userProfile?.phoneVerified) {
       void startMissionChat(promptText);
       return;
@@ -772,7 +974,7 @@ export const SingleCanvasApp: React.FC = () => {
     let verifiedAccountId = userProfile?.accountId;
     let verifiedToken = userProfile?.sessionToken;
     let verifiedAt = userProfile?.phoneVerifiedAt;
-    let resolvedTwinName = userProfile?.twinName || '我的分身';
+    let resolvedTwinName = twinName || userProfile?.twinName || '我的分身';
 
     if (!phoneUnchangedAndVerified) {
       if (!formCodeSent) {
@@ -829,14 +1031,23 @@ export const SingleCanvasApp: React.FC = () => {
 
     persistCanvasUserProfile(nextProfile);
     setUserProfile(nextProfile);
+    setTwinName(resolvedTwinName);
+    try {
+      window.localStorage.setItem(INTRO_STORAGE_KEY, finalIntro);
+    } catch {
+      // ignore
+    }
 
     if (modalOrigin === 'flow') {
       void startMissionChat(
-        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : STARTER_SCENARIOS[0].prompt),
+        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : BOARDY_CATEGORIES[1].prompt),
         {
           twinName: resolvedTwinName,
           userRole: finalIntro,
           userBio: finalIntro,
+          toneStyle: memory.toneStyle || 'direct',
+          neverRules: memory.boundaries.never,
+          preferences: memory.preferences,
         },
       );
     } else {
@@ -848,6 +1059,7 @@ export const SingleCanvasApp: React.FC = () => {
   const handleLogoutReset = () => {
     try {
       window.localStorage.removeItem(USER_PROFILE_STORAGE_KEY);
+      window.localStorage.removeItem(INTRO_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -886,33 +1098,31 @@ export const SingleCanvasApp: React.FC = () => {
       '请换下一位候选人',
       missionVersion,
       nextIdx,
-      selectedPrompt || STARTER_SCENARIOS[0].prompt,
+      selectedPrompt || BOARDY_CATEGORIES[1].prompt,
       userBackground,
     );
     setMissionId(refined.missionId);
     setMissionVersion(refined.version);
     setMoment(refined.moment);
-    setSelectedSlotId(refined.moment.proposedSlots[0]?.id || '');
     setBusyAction(false);
     showToast('已切换下一位候选人');
   };
 
-  const handleConfirmMeet = async () => {
-    if (!moment || !activeSlot || busyAction) return;
+  const handleRequestIntro = async () => {
+    if (!moment || busyAction) return;
     clearAllTimers();
     setBusyAction(true);
     setOutreachStep(1);
     setStudioPhase('outreach');
 
+    const internalSlot = moment.proposedSlots[0];
     const decideRes = await decideCanvasMoment({
       moment,
       decision: 'want',
-      selectedSlot: activeSlot,
     });
     const updatedMoment = {
       ...moment,
       version: decideRes.version,
-      selectedSlot: activeSlot,
       state: 'waiting_peer' as const,
     };
     setMoment(updatedMoment);
@@ -920,10 +1130,10 @@ export const SingleCanvasApp: React.FC = () => {
     const senderOrg = userProfile?.userRole || formIntro.trim() || '发起方决策人';
     const rcp = await createCanvasReception({
       moment: updatedMoment,
-      selectedSlot: activeSlot,
+      selectedSlot: internalSlot,
       senderName: senderDisplayName,
       senderOrg,
-      intentSummary: selectedPrompt || STARTER_SCENARIOS[0].prompt,
+      intentSummary: selectedPrompt || BOARDY_CATEGORIES[1].prompt,
       deliveryMode: 'email',
     });
     setReception(rcp);
@@ -940,10 +1150,10 @@ export const SingleCanvasApp: React.FC = () => {
             name: senderDisplayName,
             title: '发起人 · 决策者本人',
             org: senderOrg,
-            summary: selectedPrompt || STARTER_SCENARIOS[0].prompt,
+            summary: selectedPrompt || BOARDY_CATEGORIES[1].prompt,
           },
           categoryLabel: updatedMoment.categoryLabel,
-          pathTrace: updatedMoment.pathTrace,
+          pathTrace: updatedMoment.discoveryPath || updatedMoment.pathTrace,
           commercialOverlap: updatedMoment.commercialOverlap,
           preMeetingBlockers: updatedMoment.preMeetingBlockers,
           prepTopics: updatedMoment.prepTopics,
@@ -952,14 +1162,14 @@ export const SingleCanvasApp: React.FC = () => {
           circuitBroken: false,
           state: 'viewed' as const,
           version: rcp.version,
-          suggestedQuestions: ['方便先对齐下核心卡点吗？', '近期最关键的里程碑是什么？'] as [string, string],
+          suggestedQuestions: ['方便先对齐下核心交集吗？', '双方最看重接下来哪一步？'] as [string, string],
           source: rcp.source,
         };
         const resp = await respondGuestReception({
           receptionId: rcp.receptionId,
           guestToken: rcp.guestToken,
           decision: 'want',
-          selectedSlot: activeSlot,
+          selectedSlot: internalSlot,
           expectedVersion: rcp.version,
           guestBrief: guestBriefStub,
         });
@@ -971,7 +1181,8 @@ export const SingleCanvasApp: React.FC = () => {
             peerName: updatedMoment.peer.name,
             peerTitle: updatedMoment.peer.title,
             peerOrg: updatedMoment.peer.org,
-            slot: activeSlot,
+            peerEmail: updatedMoment.peer.email,
+            slot: internalSlot,
             blockers: updatedMoment.preMeetingBlockers,
             categoryLabel: updatedMoment.categoryLabel,
             commitmentId: updatedMoment.commitmentId,
@@ -982,8 +1193,8 @@ export const SingleCanvasApp: React.FC = () => {
         setOutreachStep(3);
 
         pushNotification({
-          title: `引荐已确认 · ${shortSlotLabel(activeSlot)}`,
-          detail: `${updatedMoment.peer.name}（${updatedMoment.peer.title} · ${updatedMoment.peer.org}）已确认与你见面。`,
+          title: '正式引荐信已发出',
+          detail: `${updatedMoment.peer.name}（${updatedMoment.peer.title} · ${updatedMoment.peer.org}）已独立点头，双人引荐信已发出。`,
           read: false,
           action: 'confirmed',
         });
@@ -1057,10 +1268,10 @@ export const SingleCanvasApp: React.FC = () => {
   }
 
   /* ── Derived Display Helpers ── */
-  const previewEmail = cleanEmail || 'name@company.com';
-  const previewPhone = cleanPhoneDigits
-    ? maskPhoneDisplay(formCc, cleanPhoneDigits)
-    : `${formCc} 138****8000`;
+  const previewCategory =
+    BOARDY_CATEGORIES.find((c) => c.id === selectedCategoryId) || BOARDY_CATEGORIES[1];
+  const previewSenderName = cleanEmail ? cleanEmail.split('@')[0] : '你';
+  const previewIntroText = formIntro.trim() || DEFAULT_USER_INTRO;
 
   const suggestedTwoQuestions: [string, string] = moment?.neutralConsensus
     ? moment.neutralConsensus
@@ -1090,14 +1301,28 @@ export const SingleCanvasApp: React.FC = () => {
 
   const roleHeadline = cleanAnonymousRole(moment?.anonymousRoleLabel, '北美硬科技基金合伙人');
   const peerEmailResolved =
+    moment?.peer.email ||
     ccIntro?.peerEmail ||
     (moment?.peer.name
-      ? `${moment.peer.name.replace(/\s+/g, '.').toLowerCase()}@granitefrontier.com`
-      : 'david.chen@granitefrontier.com');
+      ? `${moment.peer.name.replace(/\s+/g, '.').toLowerCase()}@granitefrontier.vc`
+      : 'david.chen@granitefrontier.vc');
+
+  const introSubject = moment
+    ? `引荐：${senderDisplayName} ↔ ${moment.peer.name}（${moment.peer.org}）`
+    : '正式双人引荐';
+  const introParaOne = moment
+    ? `${senderDisplayName}，认识一下 ${moment.peer.name}（${moment.peer.title} · ${moment.peer.org}）——${moment.commercialOverlap}`
+    : '';
+  const introParaTwo = moment
+    ? `${moment.peer.name}，认识一下 ${senderDisplayName}——${previewIntroText}。双方分身已提前核对方向并对齐关键前提，剩下的交给你们两位直接开聊。`
+    : '';
+  const mailtoHref = `mailto:${encodeURIComponent(peerEmailResolved)}?subject=${encodeURIComponent(introSubject)}&body=${encodeURIComponent(
+    `${introParaOne}\n\n${introParaTwo}\n\n建议开场话题：\n1. ${suggestedTwoQuestions[0]}\n2. ${suggestedTwoQuestions[1]}`,
+  )}`;
 
   return (
-    <div className={`lc4-root ${view === 'studio' ? 'is-studio' : 'is-landing'}`}>
-      {/* ── Ultra-Minimal 64px Header ── */}
+    <div className={`lc4-root ${view === 'studio' ? 'is-studio' : view === 'twin' ? 'is-twin' : 'is-landing'}`}>
+      {/* ── Ultra-Minimal 64px Header (2 Clear Paths: 找人引荐 · 我的分身) ── */}
       <header className="lc4-topbar">
         <div className="lc4-topbar-inner">
           <button type="button" className="lc4-brand" onClick={resetToLanding} aria-label="LokaChat 首页">
@@ -1107,23 +1332,37 @@ export const SingleCanvasApp: React.FC = () => {
             <span className="lc4-brand-name">LokaChat</span>
           </button>
 
-          <nav className="lc4-topbar-right" aria-label="主导航">
+          <nav className="lc4-top-switch" aria-label="主路径切换">
             <button
               type="button"
-              className="lc4-nav-link"
-              onClick={() => (view === 'landing' ? scrollToSection('how-it-works') : resetToLanding())}
+              className={`lc4-top-switch-btn ${view === 'landing' || view === 'studio' ? 'is-active' : ''}`}
+              aria-current={view === 'landing' || view === 'studio' ? 'page' : undefined}
+              onClick={() => {
+                setMessagesOpen(false);
+                setAccountOpen(false);
+                setMcpDrawerOpen(false);
+                if (view === 'twin') {
+                  setView(moment ? 'studio' : 'landing');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  resetToLanding();
+                }
+              }}
             >
-              工作方式
+              找人引荐
             </button>
-
             <button
               type="button"
-              className="lc4-nav-link"
-              onClick={() => (view === 'landing' ? scrollToSection('your-ai') : setMcpDrawerOpen(true))}
+              className={`lc4-top-switch-btn is-twin ${view === 'twin' ? 'is-active' : ''}`}
+              aria-current={view === 'twin' ? 'page' : undefined}
+              onClick={openMyTwinView}
             >
-              接入 AI
+              <TwinParticleOrb variant="cobalt" size={14} animated={false} className="lc4-switch-orb" />
+              <span>我的分身</span>
             </button>
+          </nav>
 
+          <div className="lc4-topbar-right">
             {notifications.length > 0 && (
               <button
                 type="button"
@@ -1186,7 +1425,7 @@ export const SingleCanvasApp: React.FC = () => {
                 开始引荐
               </button>
             )}
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -1199,23 +1438,31 @@ export const SingleCanvasApp: React.FC = () => {
           <section className="lc4-hero" aria-label="首屏">
             <div className="lc4-hero-upper">
               <h1 className="lc4-hero-title">
-                <span>认识对的人，</span>
-                <span>让分身先替你聊。</span>
+                <span>不知道名字也没关系，</span>
+                <span>让分身替你引荐对的人。</span>
               </h1>
               <p className="lc4-hero-sub">
-                AI 私人分身替你筛人、先聊排雷，双方点头再约见。
+                告诉分身你在做什么、缺什么人；双分身先聊透排雷，双方点头再引荐。
               </p>
 
               <form className="lc4-hero-capsule" onSubmit={handleHeroSubmit}>
-                <TwinParticleOrb
-                  variant="cobalt"
-                  size={32}
-                  active={heroFocused || heroQuery.trim().length > 0}
-                  className="lc4-capsule-orb"
-                  ariaLabel="你的 AI 私人分身"
-                />
+                <button
+                  type="button"
+                  className="lc4-capsule-orb-btn"
+                  onClick={openMyTwinView}
+                  title="查看我的分身"
+                  aria-label={`查看${twinName}`}
+                >
+                  <TwinParticleOrb
+                    variant="cobalt"
+                    size={32}
+                    active={heroFocused || heroQuery.trim().length > 0}
+                    className="lc4-capsule-orb"
+                  />
+                </button>
                 <span className="lc4-capsule-prefix">帮我认识</span>
                 <input
+                  ref={heroInputRef}
                   type="text"
                   className="lc4-capsule-input"
                   value={heroQuery}
@@ -1247,7 +1494,7 @@ export const SingleCanvasApp: React.FC = () => {
                       <button
                         type="button"
                         className="lc4-shortcut-link"
-                        onClick={() => handleShortcutClick(s.query, s.prompt)}
+                        onClick={() => handleShortcutClick(s.id, s.query, s.prompt)}
                       >
                         {s.label}
                       </button>
@@ -1339,17 +1586,17 @@ export const SingleCanvasApp: React.FC = () => {
                       {howActiveIdx === 0 && (
                         <>
                           <div className="lc4-mock-bubble is-mine">
-                            帮我找北美投过具身智能试产、单笔 $3M–$5M 能直接上会的领投合伙人，排除 FA 中介。
+                            我在做具身灵巧手，正推进北美试产；帮我找单笔 $3M–$5M 能直接上会的领投合伙人，不用我先知道名字。
                           </div>
                           <div className="lc4-mock-row is-peer">
                             <TwinParticleOrb variant="cobalt" size={18} animated={false} />
                             <div className="lc4-mock-bubble is-peer">
-                              收到。我先在网络中核验公开出手记录，筛除中介与非决策人，找到 1 位最匹配的先替你聊。
+                              收到。我先跨出你现有关系网核验公开出手记录，找到 1 位最匹配的先替你私下聊透。
                             </div>
                           </div>
                           <div className="lc4-mock-status-pill">
                             <i className="lc4-pulse-dot" aria-hidden="true" />
-                            <span>静默筛查 128 位候选中…</span>
+                            <span>跨圈层静默筛查 128 位候选中…</span>
                           </div>
                         </>
                       )}
@@ -1365,16 +1612,16 @@ export const SingleCanvasApp: React.FC = () => {
                           <div className="lc4-mock-row is-peer">
                             <TwinParticleOrb variant="emerald" size={18} animated={false} phaseOffset={1.6} />
                             <div className="lc4-mock-bubble is-peer">
-                              约时间前想先摸个底：这轮估值预期和排他窗口怎么定？
+                              引荐前想先摸个底：这轮估值预期和排他窗口怎么定？
                             </div>
                           </div>
                           <div className="lc4-mock-shield">
                             <IconShield size={12} />
-                            <span>底线护盾 · 估值与排他条款已留给真人面谈</span>
+                            <span>底线护盾 · 估值与排他条款已留给两位真人直聊</span>
                           </div>
                           <div className="lc4-mock-row is-mine">
                             <div className="lc4-mock-bubble is-mine">
-                              核心条款等两位见面时直聊，初谈聚焦北美试产卡点与未来 6 个月里程碑。
+                              核心条款等两位正式引荐后直聊，先对齐北美试产卡点与未来 6 个月里程碑。
                             </div>
                             <TwinParticleOrb variant="cobalt" size={18} animated={false} phaseOffset={0.4} />
                           </div>
@@ -1386,20 +1633,20 @@ export const SingleCanvasApp: React.FC = () => {
                           <div className="lc4-mock-row is-peer">
                             <TwinParticleOrb variant="emerald" size={18} animated={false} phaseOffset={1.1} />
                             <div className="lc4-mock-bubble is-peer">
-                              已向对方确认 20 分钟轻聊，对方刚刚点头接受周四 15:00。
+                              对方刚刚独立点头，同意正式认识你并互换姓名与邮箱。
                             </div>
                           </div>
                           <div className="lc4-mock-confirm-box">
                             <div className="lc4-mock-confirm-head">
-                              <span className="lc4-emerald-badge">✓ 双方已确认</span>
-                              <span>周四 15:00</span>
+                              <span className="lc4-emerald-badge">✓ 双方已点头</span>
+                              <span>双人引荐信</span>
                             </div>
                             <strong>你 ↔ David Chen</strong>
-                            <p>正式引荐信与 .ics 日历已同步发出</p>
+                            <p>正式引荐信已发出，姓名与邮箱已解锁</p>
                           </div>
                           <div className="lc4-mock-row is-mine">
                             <div className="lc4-mock-bubble is-mine">
-                              太省心了，我会准时参加。
+                              太省心了，我这就直接回信开聊。
                             </div>
                             <TwinParticleOrb variant="cobalt" size={18} animated={false} />
                           </div>
@@ -1413,12 +1660,12 @@ export const SingleCanvasApp: React.FC = () => {
                     <div className="lc4-fkv-title">北美硬科技合伙人</div>
                     <dl className="lc4-fkv-list">
                       <div className="lc4-fkv-row">
-                        <dt>投资方向</dt>
-                        <dd>具身智能北美试产</dd>
+                        <dt>发现路径</dt>
+                        <dd>圈外直投 · 未公开收 BP</dd>
                       </div>
                       <div className="lc4-fkv-row">
-                        <dt>单笔额度</dt>
-                        <dd>$3M–$5M 直上投委会</dd>
+                        <dt>方向契合</dt>
+                        <dd>具身智能北美试产</dd>
                       </div>
                     </dl>
                     <div className="lc4-fkv-foot">
@@ -1508,19 +1755,19 @@ export const SingleCanvasApp: React.FC = () => {
                     <p className="lc4-mcp-card-body">
                       {mcpClient === 'claude' ? (
                         <>
-                          基于本周你与团队讨论的{' '}
-                          <mark className="lc4-hl">北美试产排期</mark>
-                          ，帮我通过 LokaChat 筛选{' '}
-                          <mark className="lc4-hl">单笔 $3M–$5M 直上会</mark>
-                          {' '}的具身智能领投合伙人，先完成 4 轮对齐，避开估值与排他条款。
+                          根据你近期在做的{' '}
+                          <mark className="lc4-hl">具身灵巧手北美试产</mark>
+                          ，已为你拟好简介，准备委托 LokaChat 跨圈层找{' '}
+                          <mark className="lc4-hl">未公开收 BP 的领投合伙人</mark>
+                          {' '}，由双分身先私下聊透 4 轮排雷，双方点头再引荐。
                         </>
                       ) : (
                         <>
-                          同步当前项目进展与目标画像，委托 LokaChat 联系{' '}
-                          <mark className="lc4-hl">AI Agent 创始 CTO</mark>
-                          {' '}候选人，确认{' '}
-                          <mark className="lc4-hl">0-1 全职共创</mark>
-                          {' '}意愿后向我汇报。
+                          已整理好你的项目阶段与需求，准备委托 LokaChat 寻找{' '}
+                          <mark className="lc4-hl">未挂简历的 AI 创始 CTO</mark>
+                          {' '}或{' '}
+                          <mark className="lc4-hl">技能互补联合创始人</mark>
+                          {' '}，你批准后再启动双分身私下核验。
                         </>
                       )}
                     </p>
@@ -1569,11 +1816,35 @@ export const SingleCanvasApp: React.FC = () => {
               <div className="lc4-footer-links">
                 <button type="button" onClick={() => scrollToSection('how-it-works')}>工作方式</button>
                 <button type="button" onClick={() => scrollToSection('your-ai')}>接入 AI</button>
-                <button type="button" onClick={() => openOnboardingModal()}>开始引荐</button>
+                <button type="button" onClick={openMyTwinView}>我的分身</button>
               </div>
             </div>
           </footer>
         </main>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════
+          VIEW 2 · MINIMAL MUSE-STYLE MY TWIN (4 Core Capabilities)
+         ════════════════════════════════════════════════════════════════ */}
+      {view === 'twin' && (
+        <MyTwinView
+          twinName={twinName}
+          userIntro={formIntro}
+          defaultUserIntro={DEFAULT_USER_INTRO}
+          memory={memory}
+          connectedChannels={connectedChannels}
+          mcpClient={mcpClient}
+          onChangeMcpClient={setMcpClient}
+          onSaveTwinName={handleSaveTwinName}
+          onSaveUserIntro={handleSaveUserIntro}
+          onChangeToneStyle={handleChangeToneStyle}
+          onTeachRule={handleTeachRule}
+          onRemovePreference={handleRemovePreference}
+          onRemoveNeverRule={handleRemoveNeverRule}
+          onToggleChannel={toggleChannel}
+          onCopyText={handleCopyText}
+          onGoFindPeople={handleGoFindPeople}
+        />
       )}
 
       {/* ════════════════════════════════════════════════════════════════
@@ -1609,7 +1880,8 @@ export const SingleCanvasApp: React.FC = () => {
                       />
                     </div>
                     <span>
-                      已从 {moment?.funnelStats?.total ?? 128} 位中锁定 1 位 · 双分身先聊中
+                      已跨出你现有关系网筛除 {moment?.funnelStats?.eliminated ?? 127} 位 ·{' '}
+                      {twinName === '我的分身' ? '双分身正在替你先聊核验' : `${twinName}正在替你先聊核验`}
                     </span>
                   </div>
                   <button
@@ -1730,7 +2002,7 @@ export const SingleCanvasApp: React.FC = () => {
                   </div>
                   <div className="lc4-person-meta">
                     <h2>{roleHeadline}</h2>
-                    <p>匿名 · 双方点头后揭晓姓名</p>
+                    <p>匿名 · 双方都点头才互换姓名与邮箱</p>
                   </div>
                 </div>
 
@@ -1760,7 +2032,7 @@ export const SingleCanvasApp: React.FC = () => {
                       <div className="lc4-transcript-legend">
                         <span className="lc4-tl-item">
                           <TwinParticleOrb variant="cobalt" size={16} animated={false} />
-                          <span>你的分身</span>
+                          <span>{twinName}</span>
                         </span>
                         <span className="lc4-tl-item">
                           <TwinParticleOrb variant="emerald" size={16} animated={false} phaseOffset={1.2} />
@@ -1813,36 +2085,15 @@ export const SingleCanvasApp: React.FC = () => {
                   )}
                 </div>
 
-                {/* Light Time Slot Selection */}
-                <div className="lc4-slot-group" role="radiogroup" aria-label="选择初谈时段">
-                  {displaySlots.map((slot) => {
-                    const selected = slot.id === (activeSlot?.id || '');
-                    return (
-                      <button
-                        key={slot.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`lc4-slot-pill ${selected ? 'is-selected' : ''}`}
-                        onClick={() => setSelectedSlotId(slot.id)}
-                      >
-                        {slot.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Single Primary CTA */}
+                {/* Single Primary CTA (Pure Double Opt-In Intro — Zero Slot Picker!) */}
                 <button
                   type="button"
                   className="lc4-cobalt-pill is-full"
-                  disabled={busyAction || !activeSlot}
-                  onClick={handleConfirmMeet}
+                  disabled={busyAction}
+                  onClick={handleRequestIntro}
                 >
                   <span>
-                    {busyAction
-                      ? '正在安排…'
-                      : `想见他，帮我约（${activeSlot ? shortSlotLabel(activeSlot) : '选时段'}）`}
+                    {busyAction ? '正在发起双向引荐…' : '点头，请求双向引荐'}
                   </span>
                   <IconArrowRight size={15} />
                 </button>
@@ -1859,16 +2110,16 @@ export const SingleCanvasApp: React.FC = () => {
               </section>
             )}
 
-            {/* State C1: Automated Outreach Progress */}
+            {/* State C1: Double Opt-In Confirmation Progress */}
             {studioPhase === 'outreach' && moment && (
-              <section className="lc4-craft-card lc4-outreach-card" aria-label="自动外联确认中">
+              <section className="lc4-craft-card lc4-outreach-card" aria-label="双向点头确认中">
                 <div className="lc4-slim-track">
                   <div className="lc4-slim-fill" style={{ width: `${outreachProgressPct}%` }} />
                 </div>
 
                 <div className="lc4-outreach-head">
-                  <h2>正在为你发出引荐</h2>
-                  <p>预留时段：{activeSlot?.label || '周四 15:00'}（20 分钟初谈）</p>
+                  <h2>正在推进双向引荐</h2>
+                  <p>只有双方都点头，才会解锁姓名与邮箱</p>
                 </div>
 
                 <ul className="lc4-outreach-steps">
@@ -1876,82 +2127,66 @@ export const SingleCanvasApp: React.FC = () => {
                     <span className="lc4-os-icon">
                       {outreachStep >= 1 ? <IconCheck size={12} /> : <i />}
                     </span>
-                    <span>已生成 20 分钟轻聊引荐函与预留时段</span>
+                    <span>已向对方分身发送你的脱敏项目背景</span>
                   </li>
                   <li className={outreachStep >= 2 ? 'is-done' : outreachStep === 1 ? 'is-active' : ''}>
                     <span className="lc4-os-icon">
                       {outreachStep >= 2 ? <IconCheck size={12} /> : <i />}
                     </span>
-                    <span>正在通过双方分身确认对方意愿</span>
+                    <span>等待对方独立点头同意本次引荐</span>
                   </li>
                   <li className={outreachStep >= 3 ? 'is-done' : outreachStep === 2 ? 'is-active' : ''}>
                     <span className="lc4-os-icon">
                       {outreachStep >= 3 ? <IconCheck size={12} /> : <i />}
                     </span>
-                    <span>双方点头后自动发出正式引荐信与日程邀请</span>
+                    <span>双方都点头后发出正式双人引荐信</span>
                   </li>
                 </ul>
               </section>
             )}
 
-            {/* State C2: Formal Intro Letter Craft Card */}
+            {/* State C2: Classic Boardy Double Opt-In CC Intro Email */}
             {studioPhase === 'confirmed' && moment && ccIntro && (
-              <section className="lc4-craft-card lc4-letter-card" aria-label="正式引荐信">
+              <section className="lc4-craft-card lc4-letter-card" aria-label="正式双人引荐信">
                 <div className="lc4-letter-top">
                   <span className="lc4-emerald-badge">
                     <IconCheck size={12} />
-                    <span>双方已确认</span>
+                    <span>双方已点头 · 正式引荐信已发出</span>
                   </span>
                 </div>
 
-                <div className="lc4-letter-pairing">
-                  <h2>
-                    <span>{senderDisplayName}</span>
-                    <span className="lc4-pair-arrow" aria-hidden="true">↔</span>
-                    <span>{moment.peer.name}</span>
-                  </h2>
-                  <p>{moment.peer.title} · {moment.peer.org}</p>
-                </div>
-
-                <dl className="lc4-letter-kv-sheet">
-                  <div className="lc4-lkv-row">
-                    <dt>会面时间</dt>
-                    <dd>{formatReadableDateTime(ccIntro.slot.iso)}（20 分钟）</dd>
-                  </div>
-                  <div className="lc4-lkv-row">
-                    <dt>直连邮箱</dt>
+                <dl className="lc4-email-meta-sheet">
+                  <div className="lc4-em-row">
+                    <dt>收件人</dt>
                     <dd className="lc4-lkv-inline">
-                      <span className="lc4-mono-val">{peerEmailResolved}</span>
+                      <span className="lc4-em-recipients">
+                        <strong>{senderDisplayName}</strong>
+                        <span className="lc4-em-sep">与</span>
+                        <span className="lc4-mono-val">{peerEmailResolved}</span>
+                      </span>
                       <button
                         type="button"
                         className="lc4-mini-pill-btn"
                         onClick={() => handleCopyText(peerEmailResolved, '已复制邮箱')}
                       >
                         <IconCopy />
-                        <span>复制</span>
+                        <span>复制邮箱</span>
                       </button>
                     </dd>
                   </div>
-                  <div className="lc4-lkv-row">
-                    <dt>日程同步</dt>
-                    <dd>
-                      <button
-                        type="button"
-                        className="lc4-mini-pill-btn is-accent"
-                        onClick={() => {
-                          downloadMeetingIcs(ccIntro, suggestedTwoQuestions);
-                          showToast('已下载日历文件 (.ics)');
-                        }}
-                      >
-                        <IconCalendar />
-                        <span>加入日历 (.ics)</span>
-                      </button>
-                    </dd>
+                  <div className="lc4-em-row">
+                    <dt>主题</dt>
+                    <dd className="lc4-em-subject">{introSubject}</dd>
                   </div>
                 </dl>
 
+                <div className="lc4-email-body">
+                  <p>{introParaOne}</p>
+                  <p>{introParaTwo}</p>
+                </div>
+
                 <div className="lc4-letter-questions">
-                  <div className="lc4-lq-label">建议先聊的 2 个问题</div>
+                  <div className="lc4-lq-label">建议开场 2 个话题</div>
                   <div className="lc4-lq-list">
                     {suggestedTwoQuestions.map((q, idx) => (
                       <div key={idx} className="lc4-lq-row">
@@ -1962,13 +2197,20 @@ export const SingleCanvasApp: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="lc4-quiet-full-btn"
-                  onClick={resetToLanding}
-                >
-                  开启下一次引荐
-                </button>
+                <div className="lc4-letter-actions">
+                  <a className="lc4-cobalt-pill is-full lc4-mailto-link" href={mailtoHref}>
+                    <span>直接发邮件开聊</span>
+                    <IconArrowRight size={15} />
+                  </a>
+                  <button
+                    type="button"
+                    className="lc4-quiet-full-btn"
+                    disabled={busyAction}
+                    onClick={handleNextCandidate}
+                  >
+                    继续找下一位对的人
+                  </button>
+                </div>
               </section>
             )}
           </div>
@@ -2044,12 +2286,12 @@ export const SingleCanvasApp: React.FC = () => {
                     </button>
                   )}
 
-                  {CATEGORY_OPTIONS.map((opt) => (
+                  {BOARDY_CATEGORIES.map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       className="lc4-who-row"
-                      onClick={() => handlePickWho(opt.prompt)}
+                      onClick={() => handlePickWho(opt.prompt, opt.id)}
                     >
                       <span>{opt.title}</span>
                       <IconArrowRight size={14} />
@@ -2162,7 +2404,7 @@ export const SingleCanvasApp: React.FC = () => {
                 )}
 
                 <div className="lc4-field">
-                  <label htmlFor="lc4-m-intro">一句话背景</label>
+                  <label htmlFor="lc4-m-intro">你在做什么</label>
                   <input
                     id="lc4-m-intro"
                     type="text"
@@ -2173,17 +2415,23 @@ export const SingleCanvasApp: React.FC = () => {
                   />
                 </div>
 
-                {/* Embedded Boardy-style Mini Confirmation Preview Card */}
+                {/* Embedded Boardy-style Live Double Opt-In CC Email Preview Card */}
                 <div className="lc4-mini-preview-card">
-                  <div className="lc4-mpc-head">
-                    <span className="lc4-mpc-icons" aria-hidden="true">
-                      <IconMailMini />
+                  <div className="lc4-mpc-head is-split">
+                    <span className="lc4-mpc-title">
+                      <span className="lc4-mpc-icons" aria-hidden="true">
+                        <IconMailMini />
+                      </span>
+                      <span>引荐信预览</span>
                     </span>
-                    <span>引荐确认预览 · 双向同意后发送</span>
+                    <span className="lc4-mpc-badge">双向点头后发送</span>
                   </div>
                   <p>
-                    将正式引荐信发至 <strong>{previewEmail}</strong>，并同步短信提醒{' '}
-                    <strong>{previewPhone}</strong> 锁定 20 分钟初谈。
+                    「<strong>{previewSenderName}</strong>，认识一下{' '}
+                    <strong>{previewCategory.previewPeerShort}</strong>——
+                    {previewCategory.previewPeerDesc}。
+                    <strong>{previewCategory.previewPeerShort}</strong>，认识一下{' '}
+                    <strong>{previewSenderName}</strong>——{previewIntroText}。」
                   </p>
                 </div>
 
@@ -2210,7 +2458,7 @@ export const SingleCanvasApp: React.FC = () => {
                     className="lc4-modal-skip"
                     onClick={() =>
                       void startMissionChat(
-                        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : STARTER_SCENARIOS[0].prompt),
+                        selectedPrompt || (heroQuery.trim() ? `我想认识${heroQuery.trim()}` : BOARDY_CATEGORIES[1].prompt),
                       )
                     }
                   >

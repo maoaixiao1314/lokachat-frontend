@@ -27,15 +27,15 @@ const ARCS: ReadonlyArray<[number, number, number]> = [
 const LIVE_FEED_ITEMS = [
   {
     time: '刚刚',
-    text: '旧金山与上海的两位分身聊完，已约好周四 15:00',
+    text: '旧金山与上海的两位分身聊完，已发出双人引荐信',
   },
   {
     time: '2 分钟前',
-    text: '替 AI 硬件创始人筛除 127 位非决策人，锁定 1 位领投合伙人',
+    text: '跨出二度关系网筛除 127 位，锁定 1 位隐性匹配决策人',
   },
   {
     time: '4 分钟前',
-    text: '第 3 轮自动守住估值底线，双方已点头解锁直连',
+    text: '第 3 轮自动守住底线，双方独立点头解锁姓名邮箱',
   },
 ] as const;
 
