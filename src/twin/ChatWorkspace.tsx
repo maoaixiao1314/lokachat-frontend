@@ -670,7 +670,7 @@ export default function ChatWorkspace({
                             <button
                               key={actKey}
                               type="button"
-                              className={`tv2-btn${act.type === "oauth" ? " primary" : ""}`}
+                              className={`tv2-btn${act.type === "oauth" || act.type === "link" ? " primary" : ""}`}
                               style={{ padding: "6px 13px", fontSize: 12.5 }}
                               disabled={actionBusyKey === actKey}
                               onClick={async () => {

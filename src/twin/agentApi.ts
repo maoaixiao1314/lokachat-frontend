@@ -27,7 +27,7 @@ export interface AgentTraceStep {
 }
 
 export interface AgentInlineAction {
-  type: "oauth" | "browser";
+  type: "oauth" | "browser" | "link";
   scope?: string;
   url?: string;
   labelZh?: string;
