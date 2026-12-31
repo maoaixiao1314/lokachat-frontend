@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LangSwitch, tr } from "../i18n";
 import { twinClient, type ChatSessionSummary, type InlinePersonItem } from "../api/twin";
-import { createAgentApi, type AgentInlineAction } from "../twin/agentApi";
+import { RunEnded, RunError, createAgentApi, type AgentInlineAction, type AgentRunHandlers } from "../twin/agentApi";
 import {
   createScoutApi,
   isTakenOver,
@@ -18,6 +18,7 @@ import {
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
 import TwinCard, { appName } from "./TwinCard";
 import TwinChat, { type ChatItem } from "./TwinChat";
+import TwinGoals from "./TwinGoals";
 import TwinToday from "./TwinToday";
 import TwinMemoryPage, { useTwinMemory } from "./TwinMemory";
 import "./scout.css";
@@ -71,7 +72,10 @@ const DEFAULT_PROFILE: TwinV2Profile = {
   updated_at: "",
 };
 
-type WorkspaceMode = "chat" | "today" | "memory" | "people" | "lokaworld" | "messages";
+/** What it is doing right now. `id` is empty until the service has taken the message. */
+type Working = { id: string; sessionId: string; prompt: string; hint: string; steps: string[]; stopping: boolean };
+
+type WorkspaceMode = "chat" | "today" | "goals" | "memory" | "people" | "lokaworld" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -100,12 +104,16 @@ export default function TwinWorkbench({
   /** null until the history of the open conversation has arrived. */
   const [messages, setMessages] = useState<ChatItem[] | null>(null);
   const [historyFailed, setHistoryFailed] = useState(false);
-  const [busySession, setBusySession] = useState("");
-  const [stepHint, setStepHint] = useState("");
+  const [working, setWorking] = useState<Working | null>(null);
+  /** Set at once, unlike state, so work is never picked up twice. */
+  const following = useRef(false);
+  const followRef = useRef<(tid: string, run: Working) => Promise<void>>(async () => undefined);
   /** The conversation on screen, for answers that arrive after the person moved to another. */
   const openSession = useRef("main");
 
   const [mode, setMode] = useState<WorkspaceMode>("chat");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const [cardOpen, setCardOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -146,15 +154,28 @@ export default function TwinWorkbench({
 
   const searchAbort = useRef<AbortController | null>(null);
 
+  /** `quietly` keeps what is on screen until the new copy has arrived. */
   const loadHistory = useCallback(
-    async (tid: string, sid: string) => {
+    async (tid: string, sid: string, quietly = false) => {
       openSession.current = sid;
       setSessionId(sid);
-      setMessages(null);
+      if (!quietly) setMessages(null);
       setHistoryFailed(false);
       try {
-        const thread = await tClient.messages(tid, undefined, sid);
-        if (openSession.current === sid) setMessages(thread.messages || []);
+        const items: ChatItem[] = (await tClient.messages(tid, undefined, sid)).messages || [];
+        const last = items[items.length - 1];
+        if (last?.kind === "said_by_user" && last.interrupted) {
+          // It may already have acted, so the person decides whether to ask again.
+          last.failed = tr(
+            "中断了，可能已经做了一部分。先看看结果，再决定要不要重发。",
+            "This was cut off, and part of it may be done. Check before sending again.",
+          );
+        }
+        if (openSession.current === sid) setMessages(items);
+        const open = items.find((m) => m.kind === "said_by_user" && m.run_id);
+        if (open?.kind === "said_by_user" && open.run_id && !following.current) {
+          void followRef.current(tid, { id: open.run_id, sessionId: sid, prompt: open.text, hint: "", steps: [], stopping: false });
+        }
       } catch {
         // An empty thread here would greet someone with years of history as a stranger.
         if (openSession.current === sid) setHistoryFailed(true);
@@ -181,12 +202,18 @@ export default function TwinWorkbench({
       setOauthGrants(grants);
       setRooms(rm.rooms);
       setBoot("ready");
-      void loadHistory(v2.twin_id, "main");
+      await loadHistory(v2.twin_id, "main");
+      // Work left going in another chat.
+      const elsewhere = (await createAgentApi(v2.twin_id, getToken).liveRuns().catch(() => []))[0];
+      if (elsewhere && !following.current) {
+        const { id, session_id, prompt, stopping } = elsewhere;
+        void followRef.current(v2.twin_id, { id, sessionId: session_id, prompt, hint: "", steps: [], stopping });
+      }
       tClient.sessions(v2.twin_id).then((r) => setSessions(r.sessions || []), () => undefined);
     } catch {
       setBoot("failed");
     }
-  }, [api, tClient, loadHistory]);
+  }, [api, tClient, loadHistory, getToken]);
 
   useEffect(() => {
     void loadAll();
@@ -229,55 +256,74 @@ export default function TwinWorkbench({
     showToast(tr("已保存", "Saved"));
   };
 
-  const sendTwinChat = async (text: string) => {
-    if (!text || !twinId || busySession || messages === null) return;
-    const sid = sessionId;
-    const at = new Date().toISOString();
-    const add = (item: ChatItem) => {
-      if (openSession.current === sid) setMessages((prev) => [...(prev || []), item]);
-    };
-    setMode("chat");
-    add({ kind: "said_by_user", at, text });
-    setBusySession(sid);
-    setStepHint("");
-    const steps = new Map<string, string>();
+  /**
+   * Show one piece of work until it ends. It runs on the service, so a dropped connection only
+   * means looking away: watch again under the same id. `begin` sends a new message; without it
+   * this picks up work that was already going.
+   */
+  const follow = async (tid: string, run: Working, begin?: (on: AgentRunHandlers) => Promise<void>, at?: string) => {
+    const agent = createAgentApi(tid, getToken);
+    const sid = run.sessionId;
+    const here = () => openSession.current === sid;
+    following.current = true;
+    setWorking(run);
+    let id = run.id;
+    let steps = new Map<string, string>();
     let people: InlinePersonItem[] | undefined;
     let peopleQuery: string | undefined;
     let answer: { text: string; actions?: AgentInlineAction[]; memories?: string[] } | null = null;
-    try {
-      await createAgentApi(twinId, getToken).runAgentStream(
-        text,
-        {
-          onStep: (step) => {
-            if (!step?.title) return;
-            setStepHint(step.title);
-            if (!QUIET_TOOLS.has(step.tool)) steps.set(step.id, step.title);
-          },
-          onWorkspace: (payload) => {
-            if (payload?.mode === "results") {
-              const search = payload.search as { query?: string; matches?: InlinePersonItem[] } | undefined;
-              // The same eight the service keeps with the answer.
-              people = search?.matches?.slice(0, 8);
-              peopleQuery = search?.query;
-            } else if (payload?.mode === "browser" && payload.session) {
-              setBrowserErr("");
-              setBrowserSession(payload.session);
-              setBrowserOpen(true);
-            }
-          },
-          onAnswer: (reply, actions, memories) => {
-            answer = { text: reply, actions, memories };
-          },
-        },
-        sid,
-      );
-    } catch {
-      // Once an answer is in, a late error changes nothing.
+    const handlers: AgentRunHandlers = {
+      onRun: (runId) => {
+        id = runId;
+        setWorking((w) => w && { ...w, id: runId });
+      },
+      onStep: (step) => {
+        if (!step?.title) return;
+        if (!QUIET_TOOLS.has(step.tool)) steps.set(step.id, step.title);
+        setWorking((w) => w && { ...w, hint: step.title, steps: [...steps.values()] });
+      },
+      onWorkspace: (payload) => {
+        if (payload?.mode === "results") {
+          const search = payload.search as { query?: string; matches?: InlinePersonItem[] } | undefined;
+          // The same eight the service keeps with the answer.
+          people = search?.matches?.slice(0, 8);
+          peopleQuery = search?.query;
+        } else if (payload?.mode === "browser" && payload.session) {
+          setBrowserErr("");
+          setBrowserSession(payload.session);
+          // Not when catching up: the person did not just ask for it.
+          if (begin) setBrowserOpen(true);
+        }
+      },
+      onAnswer: (reply, actions, memories) => {
+        answer = { text: reply, actions, memories };
+      },
+    };
+    let failure: unknown = null;
+    for (let tries = 0; tries < 6; tries += 1) {
+      try {
+        if (tries === 0 && begin) await begin(handlers);
+        else {
+          steps = new Map();
+          await agent.watchRun(id, handlers);
+        }
+        failure = null;
+      } catch (e) {
+        failure = e;
+      }
+      // No id: it never started. A status: the service answered, asking again changes nothing.
+      if (answer || !failure || !id || (failure instanceof RunError && failure.status < 500)) break;
+      // A proxy can close a stream early, so the first quiet end is checked once.
+      if (failure instanceof RunEnded && tries > 0) break;
+      await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** tries, 8000)));
     }
-    try {
-      const got = answer as { text: string; actions?: AgentInlineAction[]; memories?: string[] } | null;
-      if (got) {
-        add({
+    following.current = false;
+    setWorking(null);
+
+    const got = answer as { text: string; actions?: AgentInlineAction[]; memories?: string[] } | null;
+    if (got && begin) {
+      if (here()) {
+        const item: ChatItem = {
           kind: "replied_by_twin",
           at: new Date().toISOString(),
           text: got.text,
@@ -287,19 +333,53 @@ export default function TwinWorkbench({
           actions: got.actions,
           steps: [...steps.values()],
           memories: got.memories,
-        });
-        tClient.sessions(twinId).then((r) => setSessions(r.sessions || []), () => undefined);
-        void reloadMemory();
-      } else if (openSession.current === sid) {
-        // It may already have acted, so the person decides whether to ask again.
-        const failed = steps.size
-          ? tr("连接断了，它可能已经做了一部分。先看看结果，再决定要不要重发。", "The connection dropped and part of it may be done. Check before sending again.")
-          : tr("没有发出去。", "This wasn't sent.");
-        setMessages((prev) => (prev || []).map((m) => (m.kind === "said_by_user" && m.at === at ? { ...m, failed } : m)));
+        };
+        setMessages((prev) => [...(prev || []), item]);
       }
-    } finally {
-      setBusySession("");
-      setStepHint("");
+    } else if (begin && !id) {
+      const failed =
+        failure instanceof RunError && failure.status === 409
+          ? tr("它还在做这个对话里的上一件事，做完再发。", "It is still working on the last thing in this chat. Send it once that is done.")
+          : tr("没有发出去。", "This wasn't sent.");
+      if (here()) setMessages((prev) => (prev || []).map((m) => (m.kind === "said_by_user" && m.at === at ? { ...m, failed } : m)));
+      return;
+    } else if (here()) {
+      // What the service kept is the truth: the answer, or that the work was cut off.
+      await loadHistory(tid, sid, true);
+    }
+    if (got) {
+      tClient.sessions(tid).then((r) => setSessions(r.sessions || []), () => undefined);
+      void reloadMemory();
+      if (!here() || modeRef.current !== "chat") {
+        const what = run.prompt.length > 24 ? `${run.prompt.slice(0, 24)}…` : run.prompt;
+        showToast(tr(`有回复了：${what}`, `Answered: ${what}`));
+      }
+    }
+  };
+  followRef.current = follow;
+
+  const sendTwinChat = async (text: string) => {
+    if (!text || !twinId || following.current || messages === null) return;
+    const sid = sessionId;
+    const at = new Date().toISOString();
+    setMessages((prev) => [...(prev || []), { kind: "said_by_user", at, text }]);
+    setMode("chat");
+    await follow(
+      twinId,
+      { id: "", sessionId: sid, prompt: text, hint: "", steps: [], stopping: false },
+      (on) => createAgentApi(twinId, getToken).runAgentStream(text, on, sid),
+      at,
+    );
+  };
+
+  const stopWork = async () => {
+    if (!working?.id) return;
+    setWorking((w) => w && { ...w, stopping: true });
+    try {
+      await createAgentApi(twinId, getToken).stopRun(working.id);
+    } catch {
+      setWorking((w) => w && { ...w, stopping: false });
+      showToast(tr("没有停下来，请再试一次", "It didn't stop. Please try again"));
     }
   };
 
@@ -539,10 +619,10 @@ export default function TwinWorkbench({
   // "My Twin" is the service's stand-in for a Twin nobody has named yet.
   const givenName = profile.twin_name === "My Twin" ? "" : profile.twin_name;
   const twinName = givenName || tr("我的分身", "My Twin");
-  const busyHere = busySession === sessionId;
+  const busyHere = working?.sessionId === sessionId;
   const known = memory.items?.length ?? 0;
-  const status = busySession
-    ? stepHint || tr("正在想…", "Thinking…")
+  const status = working
+    ? working.hint || tr("正在想…", "Thinking…")
     : known
       ? tr(`记得你 ${known} 件事`, `Remembers ${known} things about you`)
       : tr("还在认识你", "Getting to know you");
@@ -553,6 +633,7 @@ export default function TwinWorkbench({
   const nav: { id: WorkspaceMode; label: string; icon: string; dot?: string }[] = [
     { id: "chat", label: tr("对话", "Chat"), icon: "M4 5h16v11H9l-5 4z" },
     { id: "today", label: tr("今天", "Today"), icon: "M5 4h14v16H5zM9 9h6M9 13h6" },
+    { id: "goals", label: tr("目标", "Goals"), icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
     {
       id: "memory",
       label: tr("记忆", "Memory"),
@@ -667,8 +748,10 @@ export default function TwinWorkbench({
             loadFailed={historyFailed}
             onReload={() => void loadHistory(twinId, sessionId)}
             busy={busyHere}
-            busyElsewhere={Boolean(busySession) && !busyHere}
-            stepHint={stepHint}
+            busyElsewhere={Boolean(working) && !busyHere}
+            stepHint={working?.hint || ""}
+            stopping={Boolean(working?.stopping)}
+            onStop={working?.id ? () => void stopWork() : undefined}
             connectable={canConnect}
             exchangeUrl={EXCHANGE_URL}
             onName={(name) => handleSaveProfile({ twin_name: name })}
@@ -692,11 +775,26 @@ export default function TwinWorkbench({
             browserWaiting={Boolean(browserSession && isTakenOver(browserSession))}
             calendarAvailable={Boolean(sources?.providers?.calendar)}
             calendarConnected={Boolean(sources?.connected?.some((c) => c.scope === "calendar"))}
-            canSend={!busySession && messages !== null}
+            working={working}
+            onStop={() => void stopWork()}
+            onShowWork={() => {
+              setMode("chat");
+              if (working && working.sessionId !== sessionId) void loadHistory(twinId, working.sessionId);
+            }}
+            canSend={!working && messages !== null}
             onConnectCalendar={() => void handleConnectOAuth("calendar")}
             onSend={(text) => void sendTwinChat(text)}
             onOpenMemory={() => setMode("memory")}
             onShowBrowser={() => setBrowserOpen(true)}
+          />
+        ) : mode === "goals" ? (
+          <TwinGoals
+            twinId={twinId}
+            client={tClient}
+            cardGoal={profile.goal?.trim() || ""}
+            working={Boolean(working)}
+            canSend={!working && messages !== null}
+            onSend={(text) => void sendTwinChat(text)}
           />
         ) : mode === "memory" ? (
           <TwinMemoryPage twinName={twinName} twinId={twinId} client={tClient} memory={memory} getToken={getToken} />

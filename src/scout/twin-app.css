@@ -738,6 +738,71 @@
 .tw-act .tw-row {
   margin: 10px 0 6px;
 }
+.tw-goal {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0 20px;
+  border-top: 1px solid var(--tw-line);
+}
+.tw-goal h2,
+.tw-goal p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tw-goal form.tw-row {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.tw-field.tw-grow {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.tw-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--tw-soft);
+}
+.tw-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--tw-accent);
+}
+.tw-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.tw-step > span,
+.tw-step label {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.tw-step label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tw-step input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--tw-accent);
+}
+.tw-step.is-done span {
+  color: var(--tw-mute);
+  text-decoration: line-through;
+}
 .tw-event {
   display: flex;
   gap: 16px;

@@ -317,6 +317,8 @@ export default function TwinChat({
   busy,
   busyElsewhere,
   stepHint,
+  stopping,
+  onStop,
   connectable,
   onName,
   onFiles,
@@ -337,6 +339,9 @@ export default function TwinChat({
   /** Another conversation is still being answered; one runs at a time. */
   busyElsewhere: boolean;
   stepHint: string;
+  stopping: boolean;
+  /** Missing until there is something that can be stopped. */
+  onStop?: () => void;
   connectable: string[];
   onName: (name: string) => Promise<void>;
   onFiles: (files: File[]) => Promise<void>;
@@ -447,9 +452,16 @@ export default function TwinChat({
               );
             })}
             {busy && (
-              <p className="tw-thinking" role="status">
-                {stepHint || tr("正在想…", "Thinking…")}
-              </p>
+              <div className="tw-row">
+                <p className="tw-thinking" role="status">
+                  {stopping ? tr("正在停下，等手上这一步结束…", "Stopping once this step ends…") : stepHint || tr("正在想…", "Thinking…")}
+                </p>
+                {onStop && !stopping && (
+                  <button type="button" className="tw-link" onClick={onStop}>
+                    {tr("停下", "Stop")}
+                  </button>
+                )}
+              </div>
             )}
             {busyElsewhere && (
               <p className="tw-mute" role="status">

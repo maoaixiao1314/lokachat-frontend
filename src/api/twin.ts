@@ -142,6 +142,24 @@ export type TwinActivity = {
   /** Who has a message written for them that the person has not looked at. */
   drafts?: string[];
 };
+export type TwinGoal = {
+  id: string;
+  title: string;
+  /** A day, YYYY-MM-DD. */
+  due: string | null;
+  steps: { id: string; title: string; done: boolean }[];
+  status: "active" | "done" | "dropped";
+};
+export type GoalChange = {
+  title?: string;
+  /** "" takes the date away. */
+  due?: string;
+  status?: TwinGoal["status"];
+  add_steps?: string[];
+  done_steps?: string[];
+  reopen_steps?: string[];
+  remove_steps?: string[];
+};
 /** `start` is null for something that lasts the whole day. */
 export type CalendarEvent = { id: string; title: string; start: string | null; end: string | null; place: string };
 export type ChatSessionSummary = {
@@ -153,7 +171,8 @@ export type ChatSessionSummary = {
   main?: boolean;
 };
 export type ThreadMessage =
-  | { kind: "said_by_user"; at: string; text: string }
+  /** `run_id` while it is being worked on; `interrupted` when the work was cut off for good. */
+  | { kind: "said_by_user"; at: string; text: string; run_id?: string; interrupted?: boolean }
   /** A reply with nothing sealed behind it: there was no claim to make, or it was handed
    *  something it cannot open. Not a judgment, so it carries no stake, date or seal. */
   | {
@@ -741,6 +760,16 @@ export function twinClient({
       request<{ events: CalendarEvent[] | null }>(
         `/v1/twins/${encodeURIComponent(id)}/calendar/today?tz=${encodeURIComponent(localZone())}`,
         "GET",
+      ),
+    /** `fresh` until the first goal is ever saved. */
+    goals: (id: string) => request<{ goals: TwinGoal[]; fresh: boolean }>(`/v1/twins/${encodeURIComponent(id)}/goals`, "GET"),
+    createGoal: (id: string, title: string, due: string | null) =>
+      request<{ goal: TwinGoal }>(`/v1/twins/${encodeURIComponent(id)}/goals`, "POST", { title, due }),
+    changeGoal: (id: string, goalId: string, change: GoalChange) =>
+      request<{ goal: TwinGoal }>(
+        `/v1/twins/${encodeURIComponent(id)}/goals/${encodeURIComponent(goalId)}`,
+        "PATCH",
+        change,
       ),
     setFollowup: (id: string, followupId: string, change: { status: "done" | "dismissed" } | { snooze_minutes: number }) =>
       request<unknown>(

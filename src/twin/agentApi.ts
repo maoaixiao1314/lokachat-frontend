@@ -117,58 +117,96 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
       return (await res.json()) as { suggestions: string[]; source: string };
     },
 
-    async runAgentStream(
-      prompt: string,
-      handlers: {
-        onStep: (step: AgentTraceStep) => void;
-        onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
-        onAnswer: (text: string, actions?: AgentInlineAction[], memories?: string[]) => void;
-      },
-      sessionId?: string,
-    ): Promise<void> {
+    async runAgentStream(prompt: string, handlers: AgentRunHandlers, sessionId?: string): Promise<void> {
       const res = await fetch(`${base}/agent/run`, {
         method: "POST",
         headers: await authHeaders(getToken),
         body: JSON.stringify({ prompt, session_id: sessionId || "main", timezone: localZone() || undefined }),
       });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      let currentEvent = "message";
-      let answered = false;
+      await readRun(res, handlers);
+    },
 
-      while (true) {
-        const { done, value } = await reader.read();
-        buf += done ? dec.decode() + "\n" : dec.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() ?? "";
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          if (line.startsWith("event:")) {
-            currentEvent = line.slice(6).trim();
-          } else if (line.startsWith("data:")) {
-            const payload = JSON.parse(line.slice(5).trim());
-            if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
-            else if (currentEvent === "workspace") handlers.onWorkspace(payload);
-            else if (currentEvent === "answer" && !answered) {
-              if (typeof payload?.text !== "string" || !payload.text.trim()) {
-                throw new Error("Empty agent answer");
-              }
-              answered = true;
-              handlers.onAnswer(
-                payload.text,
-                Array.isArray(payload.actions) ? payload.actions : undefined,
-                Array.isArray(payload.memories) ? payload.memories : undefined,
-              );
-            }
-          }
-        }
-        if (done || answered) break;
-      }
-      if (!answered) throw new Error("Agent stream closed before answer");
-      await reader.cancel().catch(() => undefined);
+    /** Watch work already under way. It replays everything so far, then carries on. */
+    async watchRun(runId: string, handlers: AgentRunHandlers): Promise<void> {
+      await readRun(
+        await fetch(`${base}/agent/runs/${encodeURIComponent(runId)}/stream`, { headers: await authHeaders(getToken) }),
+        handlers,
+      );
+    },
+
+    async liveRuns(): Promise<LiveRun[]> {
+      const res = await fetch(`${base}/agent/runs`, { headers: await authHeaders(getToken) });
+      if (!res.ok) throw new RunError(res.status);
+      return ((await res.json()) as { runs: LiveRun[] }).runs;
+    },
+
+    async stopRun(runId: string): Promise<void> {
+      const res = await fetch(`${base}/agent/runs/${encodeURIComponent(runId)}/stop`, {
+        method: "POST",
+        headers: await authHeaders(getToken),
+      });
+      if (!res.ok) throw new RunError(res.status);
     },
   };
+}
+
+export type LiveRun = { id: string; session_id: string; prompt: string; stopping: boolean };
+
+export type AgentRunHandlers = {
+  /** The work now has a life of its own and can be watched again under this id. */
+  onRun?: (runId: string) => void;
+  onStep: (step: AgentTraceStep) => void;
+  onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
+  onAnswer: (text: string, actions?: AgentInlineAction[], memories?: string[]) => void;
+};
+
+export class RunError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** The stream closed in good order without an answer. */
+export class RunEnded extends Error {}
+
+async function readRun(res: Response, handlers: AgentRunHandlers): Promise<void> {
+  if (!res.ok || !res.body) throw new RunError(res.status);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let currentEvent = "message";
+  let answered = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    buf += done ? dec.decode() + "\n" : dec.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("event:")) {
+        currentEvent = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        const payload = JSON.parse(line.slice(5).trim());
+        if (currentEvent === "run") handlers.onRun?.(payload.id);
+        else if (currentEvent === "step") handlers.onStep(payload as AgentTraceStep);
+        else if (currentEvent === "workspace") handlers.onWorkspace(payload);
+        else if (currentEvent === "answer" && !answered) {
+          if (typeof payload?.text !== "string" || !payload.text.trim()) {
+            throw new Error("Empty agent answer");
+          }
+          answered = true;
+          handlers.onAnswer(
+            payload.text,
+            Array.isArray(payload.actions) ? payload.actions : undefined,
+            Array.isArray(payload.memories) ? payload.memories : undefined,
+          );
+        }
+      }
+    }
+    if (done || answered) break;
+  }
+  if (!answered) throw new RunEnded("Agent stream closed before answer");
+  await reader.cancel().catch(() => undefined);
 }

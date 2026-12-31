@@ -92,7 +92,10 @@ export default function TwinToday({
   browserWaiting,
   calendarAvailable,
   calendarConnected,
+  working,
   canSend,
+  onStop,
+  onShowWork,
   onConnectCalendar,
   onSend,
   onOpenMemory,
@@ -104,6 +107,10 @@ export default function TwinToday({
   browserWaiting: boolean;
   calendarAvailable: boolean;
   calendarConnected: boolean;
+  /** What it was asked in a chat and is doing right now. */
+  working: { id: string; prompt: string; hint: string; steps: string[]; stopping: boolean } | null;
+  onStop: () => void;
+  onShowWork: () => void;
   /** False while another answer is on its way; a message sent then would be lost. */
   canSend: boolean;
   onConnectCalendar: () => void;
@@ -129,7 +136,7 @@ export default function TwinToday({
     const back = () => document.visibilityState === "visible" && void load();
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
-  }, [load]);
+  }, [load, Boolean(working)]);
 
   const change = async (id: string, to: { status: "done" | "dismissed" } | { snooze_minutes: number }) => {
     setActFailed("");
@@ -243,6 +250,38 @@ export default function TwinToday({
           )
         )}
 
+        {(working || Boolean(data?.running.length)) && (
+          <section>
+            <h2>{tr("正在做", "Working on")}</h2>
+            <ul className="tw-list">
+              {working && (
+                <Decide
+                  title={working.prompt}
+                  detail={
+                    working.stopping
+                      ? tr("正在停下，等手上这一步结束…", "Stopping once this step ends…")
+                      : working.steps.length
+                        ? tr(`第 ${working.steps.length} 步：${working.steps.at(-1)}`, `Step ${working.steps.length}: ${working.steps.at(-1)}`)
+                        : working.hint || tr("正在想…", "Thinking…")
+                  }
+                >
+                  <button type="button" className="tw-b" onClick={onShowWork}>
+                    {tr("去对话里看", "Open the chat")}
+                  </button>
+                  <button type="button" className="tw-b" disabled={!working.id || working.stopping} onClick={onStop}>
+                    {tr("停下", "Stop")}
+                  </button>
+                </Decide>
+              )}
+              {data?.running.map((job) => (
+                <li key={job.id} className="tw-act">
+                  <strong>{tr(`正在读 ${job.name}`, `Reading ${job.name}`)}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <Schedule
           client={client}
           twinId={twinId}
@@ -253,18 +292,6 @@ export default function TwinToday({
 
         {!failed && data && (
           <>
-            {data.running.length > 0 && (
-              <section>
-                <h2>{tr("正在做", "Working on")}</h2>
-                <ul className="tw-list">
-                  {data.running.map((job) => (
-                    <li key={job.id} className="tw-act">
-                      <strong>{tr(`正在读 ${job.name}`, `Reading ${job.name}`)}</strong>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             {later.length > 0 && (
               <section>
                 <h2>{tr("会再提醒你", "Will remind you")}</h2>
