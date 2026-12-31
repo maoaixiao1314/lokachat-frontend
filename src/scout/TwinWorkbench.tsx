@@ -5,7 +5,7 @@ import {
   type ChatSessionSummary,
   type ThreadMessage,
 } from "../api/twin";
-import { createAgentApi } from "../twin/agentApi";
+import { createAgentApi, type AgentInlineAction } from "../twin/agentApi";
 import {
   createScoutApi,
   type OpenOAuthGrant,
@@ -88,6 +88,8 @@ const DEFAULT_SIM: TwinV2Similarity = {
   breakdown: {},
 };
 
+type WorkbenchChatMessage = ThreadMessage & { inlineActions?: AgentInlineAction[] };
+
 type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "messages";
 
 export default function TwinWorkbench({
@@ -118,7 +120,7 @@ export default function TwinWorkbench({
   // Real Twin Chat state (preserves all existing sessions & messages!)
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>("main");
-  const [chatMessages, setChatMessages] = useState<ThreadMessage[]>([]);
+  const [chatMessages, setChatMessages] = useState<WorkbenchChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [chatStepHint, setChatStepHint] = useState("");
@@ -301,6 +303,7 @@ export default function TwinWorkbench({
     try {
       const agentApi = createAgentApi(twinId, getToken);
       let finalAnswer = "";
+      let finalActions: AgentInlineAction[] | undefined;
       await agentApi.runAgentStream(
         text,
         {
@@ -322,17 +325,19 @@ export default function TwinWorkbench({
               setBrowserOpen(true);
             }
           },
-          onAnswer: (ans) => {
+          onAnswer: (ans, actions) => {
             finalAnswer = ans;
+            finalActions = actions;
           },
         },
         activeSessionId,
       );
-      const replyMsg: ThreadMessage = {
+      const replyMsg: WorkbenchChatMessage = {
         kind: "replied_by_twin",
         at: new Date().toISOString(),
         text: finalAnswer,
         why_not: null,
+        inlineActions: finalActions,
       };
       setChatMessages((prev) => [...prev, replyMsg]);
       tClient.sessions(twinId).then((r) => setSessions(r.sessions || [])).catch(() => {});
@@ -938,9 +943,43 @@ export default function TwinWorkbench({
                   {chatMessages.map((m, idx) => {
                     const isUser = m.kind === "said_by_user";
                     const body = m.text || "";
+                    const actions = !isUser && Array.isArray(m.inlineActions) ? m.inlineActions : [];
                     return (
                       <div key={`${m.at}-${idx}`} className={`wb-msg-row ${isUser ? "is-user" : "is-twin"}`}>
                         <div className="wb-msg-bubble muse-bubble">{body}</div>
+                        {actions.length > 0 && (
+                          <div className="muse-name-chips" style={{ marginTop: 8 }}>
+                            {actions.map((act, aIdx) => {
+                              const label = tr(
+                                act.labelZh || act.label || (act.type === "link" ? "前往打开 ↗" : "立即授权"),
+                                act.labelEn || act.label || (act.type === "link" ? "Open link ↗" : "Continue"),
+                              );
+                              return (
+                                <button
+                                  key={`${act.type}-${aIdx}`}
+                                  type="button"
+                                  className="muse-name-chip"
+                                  style={
+                                    act.type === "link" || act.type === "oauth"
+                                      ? { background: "#111318", borderColor: "#111318", color: "#ffffff" }
+                                      : undefined
+                                  }
+                                  onClick={() => {
+                                    if (act.type === "link" && act.url?.startsWith("https://")) {
+                                      window.open(act.url, "_blank", "noopener");
+                                    } else if (act.type === "oauth" && act.scope) {
+                                      void handleConnectOAuth(act.scope);
+                                    } else if (act.type === "browser") {
+                                      void openCloudBrowser(act.url || "https://x.com/home");
+                                    }
+                                  }}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         <span className="wb-msg-meta">
                           {isUser ? tr("我", "You") : twinName} · {m.at ? new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
                         </span>
