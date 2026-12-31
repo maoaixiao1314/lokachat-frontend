@@ -212,6 +212,7 @@ export interface GuestBriefData {
   guestToken: string;
   senderCard: {
     name: string;
+    email?: string;
     title: string;
     org: string;
     summary: string;
@@ -307,11 +308,41 @@ const DEFAULT_BOUNDARIES: TwinBoundaries = {
   never: ['代报底价、估值或股权条款', '代签排他期或正式商业承诺', '未经双方点头披露真实姓名与联系方式'],
 };
 
-const HARD_NEVER_GUARDRAILS = [
+export const HARD_NEVER_GUARDRAILS = [
   '代报底价、估值或股权条款',
   '代签排他期或正式商业承诺',
   '未经双方点头披露真实姓名与联系方式',
 ];
+
+const BOUNDARY_CLASSIFY_RE =
+  /(绝不|绝对不|千万别|不要|禁止|底价|估值|排他|不找|别提|别推|不推|红线|底线|不要透露|不能报|不接受|排除|屏蔽)/;
+
+export function classifyMemoryRule(text: string): 'boundary' | 'preference' {
+  return BOUNDARY_CLASSIFY_RE.test(text) ? 'boundary' : 'preference';
+}
+
+export function readSafeJson<T>(
+  key: string,
+  validator: (val: unknown) => val is T,
+  fallback: T,
+): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (validator(parsed)) return parsed;
+    window.localStorage.removeItem(key);
+    return fallback;
+  } catch {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+    return fallback;
+  }
+}
 
 function makeId(prefix: string): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghijkmnopqrstuvwxyz';
@@ -402,9 +433,9 @@ export const BOARDY_CATEGORIES: BoardyCategoryOption[] = [
   {
     id: 'fundraising',
     title: '投资人（领投合伙人 / 天使）',
-    prompt: '我想找具身智能领投合伙人，条件是单笔 $3M–$5M 能直接上会，背景优先投过北美硬件量产，绝不找 FA 中介和纯小额跟投',
+    prompt: '我想找具身智能领投合伙人，条件是单笔 $3M–$5M 能直接上会，背景优先投过北美硬件量产，绝不找融资中介和纯小额跟投',
     previewPeerShort: 'David',
-    previewPeerDesc: '专注北美硬科技试产、未公开收 BP 的领投合伙人',
+    previewPeerDesc: '专注北美硬科技试产、未公开收商业计划书的领投合伙人',
   },
   {
     id: 'talent',
@@ -423,7 +454,7 @@ export const BOARDY_CATEGORIES: BoardyCategoryOption[] = [
   {
     id: 'acquisition',
     title: '战略并购 / 投资机会',
-    prompt: '我想找垂直 SaaS 战略买方与并购投资机会，条件是自有现金池可直接交割，背景优先有出海制造软件并购史，绝不找纯通道 FA 和无资金空壳方',
+    prompt: '我想找垂直 SaaS 战略买方与并购投资机会，条件是自有现金池可直接交割，背景优先有出海制造软件并购史，绝不找纯居间通道和无资金空壳方',
     previewPeerShort: '沈明轩',
     previewPeerDesc: '手握自有并购现金池、聚焦出海工业软件的战略买方',
   },
@@ -454,12 +485,12 @@ export const STARTER_SCENARIOS: StarterScenario[] = [
     id: 'fundraising',
     tag: '融资',
     label: '找北美具身智能领投人',
-    prompt: '我想找具身智能领投合伙人，条件是单笔 $3M–$5M 能直接上会，背景优先投过北美硬件量产，绝不找FA 中介和纯小额跟投',
+    prompt: '我想找具身智能领投合伙人，条件是单笔 $3M–$5M 能直接上会，背景优先投过北美硬件量产，绝不找融资中介和纯小额跟投',
     blanks: {
       target: '具身智能领投合伙人',
       condition: '单笔 $3M–$5M 能直接上会',
       background: '投过北美硬件量产',
-      exclude: 'FA 中介和纯小额跟投',
+      exclude: '融资中介和纯小额跟投',
     },
   },
   {
@@ -478,12 +509,12 @@ export const STARTER_SCENARIOS: StarterScenario[] = [
     id: 'acquisition',
     tag: '并购',
     label: '现金流项目找战略买方',
-    prompt: '我想找垂直 SaaS 战略买方，条件是自有现金池可直接交割，背景优先有出海制造软件并购史，绝不找纯通道 FA 和无资金空壳方',
+    prompt: '我想找垂直 SaaS 战略买方，条件是自有现金池可直接交割，背景优先有出海制造软件并购史，绝不找纯居间通道和无资金空壳方',
     blanks: {
       target: '垂直 SaaS 战略买方',
       condition: '自有现金池可直接交割',
       background: '有出海制造软件并购史',
-      exclude: '纯通道 FA 和无资金空壳方',
+      exclude: '纯居间通道和无资金空壳方',
     },
   },
 ];
@@ -530,7 +561,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
       who: '近 30 天内正在评估自动化试点、持有独立预算审批权的企业供应链或运营负责人',
       why: '跳过公开名单海投与中间代理，直接认识真正有采购窗口的买方决策人',
       exclude: '中介代理、无采购预算的非决策层、仅套方案不落试点的询价方',
-      boundary: '触及底价清单、免费 POC 承诺或具体商业折扣时立刻停住，留给你亲自谈',
+      boundary: '触及底价清单、免费试跑承诺或具体商业折扣时立刻停住，留给你亲自谈',
       statusLine: '正在跨出你的现有关系网检索隐性企业买方，双分身先聊 4 轮…',
       quickRefinements: ['优先北美总装厂买方', '排除渠道代理'],
       structuredRefinements: [
@@ -589,7 +620,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         hardConclusions: [
           { label: '方向契合', detail: '近 30 天刚启动北美总装厂自动化试点评估，未公开挂出招标' },
           { label: '决策权限', detail: '供应链 VP 本人持有试点预算签批权，无外部采购代理转手' },
-          { label: '底线核验', detail: '已挡下「先给底价清单与免费 POC 承诺」试探，留给两位真人直聊' },
+          { label: '底线核验', detail: '已挡下「先给底价清单与免费试跑承诺」试探，留给两位真人直聊' },
         ],
         prepTopics: [
           {
@@ -610,12 +641,12 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         privateIfThenTip: {
           id: 'tip_cu1',
-          ifTrigger: '如果对方追问底价或要求免费长时间 POC',
+          ifTrigger: '如果对方追问底价或要求免费长时间试跑',
           thenAction: '就先温和说明费用取决于产线集成范围，先对齐验收边界再报价',
           source: 'twin',
         },
         shieldHeadline: '触及底线 · 已拦截',
-        shieldExplanation: '已挡下「先给底价清单与免费 POC 承诺」试探，留给两位真人直聊。',
+        shieldExplanation: '已挡下「先给底价清单与免费试跑承诺」试探，留给两位真人直聊。',
         loungeRounds: [
           {
             round: 1,
@@ -641,8 +672,8 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
             firstSpeaker: 'peer_twin',
             peerTypingMs: 1380,
             myTypingMs: 720,
-            peerTwinLine: '正式引荐之前我想先摸个底：能否先发一份最低底价清单，并承诺免费给我们做 8 周 POC？',
-            myTwinLine: '收到，但底价清单和免费 POC 承诺属于核心商务边界，必须等两位正式引荐后当面商议，我不会代为承诺。',
+            peerTwinLine: '正式引荐之前我想先摸个底：能否先发一份最低底价清单，并承诺免费给我们做 8 周试点试跑？',
+            myTwinLine: '收到，但底价清单和免费试跑承诺属于核心商务边界，必须等两位正式引荐后当面商议，我不会代为承诺。',
             boundaryIntercept: '触及底线 · 已拦截',
           },
           {
@@ -658,11 +689,11 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         defaultPromiseText: '引荐后 3 个工作日内对齐目标工序与试点验收指标清单',
         suggestedGuestQuestions: [
           '产线自动化改造目前卡在哪一道工序？',
-          '是否方便先提供底价清单与免费 POC 周期？',
+          '是否方便先提供底价清单与免费试跑周期？',
         ],
         openerDrafts: {
           wechat: '双方分身刚核对完北美产线自动化试点窗口，条件很对口。正式引荐后想直接聊聊目标工序与验收标准。',
-          whatsapp: 'Our twins aligned on your North America factory automation pilot window. Looking forward to connecting directly.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身确认了自动化试点需求与预算权限，商务底价留给真人直聊。双方点头后直接互换邮箱开聊。',
         },
       },
@@ -754,7 +785,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身确认了中西部制造渠道与自动化新品类的互补点，正式引荐后直接聊样板场景。',
-          whatsapp: 'Our twins aligned on Midwest industrial channel synergy. Ready to connect directly once mutually confirmed.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身核对了渠道覆盖与新品引入方向，独家与返点条款留给真人直聊。',
         },
       },
@@ -766,7 +797,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
     livingIntent: {
       who: '投过北美具身智能、单笔 $3M–$5M 领投额度，能直接上会拍板的合伙人',
       why: '不止要融钱，更想找能帮硬件跨过北美试产与供应链卡点的产业领投方',
-      exclude: 'FA 中介、纯小额财务跟投、近一年只投纯软件的机构',
+      exclude: '融资中介、纯小额财务跟投、近一年只投纯软件的机构',
       boundary: '触及估值底价、排他期或具体条款时立刻停住，留给你亲自谈',
       statusLine: '正在跨出你的现有关系网检索直投领投合伙人，双分身先聊 4 轮…',
       quickRefinements: ['接受联合领投', '仅看近 6 个月出手'],
@@ -779,10 +810,10 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         {
           label: '仅看近 6 个月出手',
           targetRow: 'exclude',
-          appliedText: 'FA 中介、纯小额财务跟投、近 6 个月无硬件出手的机构',
+          appliedText: '融资中介、纯小额财务跟投、近 6 个月无硬件出手的机构',
         },
       ],
-      compactSummary: '北美具身智能领投 $3M–$5M · 排除 FA/跟投',
+      compactSummary: '北美具身智能领投 $3M–$5M · 排除中介/跟投',
       basisNote: '',
     },
     funnelStats: {
@@ -799,7 +830,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
     eliminatedSamples: [
       { id: 'ef1', channel: 'LinkedIn', roleHint: '早中期财务基金', reason: '仅小额跟投，不领投' },
       { id: 'ef2', channel: 'X', roleHint: '软件赛道合伙人', reason: '近一年未投硬件' },
-      { id: 'ef3', channel: '行业库', roleHint: '融资财务顾问', reason: 'FA 中介' },
+      { id: 'ef3', channel: '行业库', roleHint: '融资财务顾问', reason: '融资中介' },
       { id: 'ef4', channel: '共同人脉', roleHint: '机构投资经理', reason: '非最终决策人' },
       { id: 'ef5', channel: 'LinkedIn', roleHint: '天使俱乐部', reason: '单笔上限低于 $1M' },
       { id: 'ef6', channel: '行业库', roleHint: '硬科技基金', reason: '已投同赛道竞品' },
@@ -807,7 +838,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
     candidates: [
       {
         anonymousRoleLabel: '北美硬科技基金合伙人 · 匿名',
-        discoveryPath: '圈外直投合伙人 · 未在 OpenVC 公开收 BP',
+        discoveryPath: '圈外直投合伙人 · 未在 OpenVC 公开收商业计划书',
         regionAndStage: '旧金山湾区 · 单笔领投 $3M–$5M · 可直接上会拍板',
         recentPublicFact: '近 60 天内刚领投一家工业视觉团队的北美试产轮，并在公开访谈中提到今年重点看能落地的具身部件。',
         peer: {
@@ -818,8 +849,8 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
           domain: 'granitefrontier.vc',
           email: 'david.chen@granitefrontier.vc',
         },
-        openingBrief: '手握 $3M–$6M 专项硬件额度，合伙人直聊直上会，未在公开渠道收 BP。',
-        pathTrace: '圈外直投合伙人（未在 OpenVC 公开收 BP），128 位候选中静默筛除 127 位后唯一留存',
+        openingBrief: '手握 $3M–$6M 专项硬件额度，合伙人直聊直上会，未在公开渠道收商业计划书。',
+        pathTrace: '圈外直投合伙人（未在 OpenVC 公开收商业计划书），128 位候选中静默筛除 127 位后唯一留存',
         commercialOverlap: '正在北美布局能跨过工业试产线的具身部件团队，不看纯概念演示，单笔 $3M–$6M 可直上投委会。',
         preMeetingBlockers: [
           '北美试产卡点与需要哪类资源：建议备 1 页脱敏版近 3 个月良率实测表',
@@ -827,14 +858,14 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         hardConclusions: [
           { label: '方向契合', detail: '近 12 个月仍在投硬科技试产，不看纯软件或概念演示' },
-          { label: '决策权限', detail: '合伙人本人直聊直上会，无 FA 中介转手，3 周内给明确反馈' },
+          { label: '决策权限', detail: '合伙人本人直聊直上会，无融资中介转手，3 周内给明确反馈' },
           { label: '底线核验', detail: '已挡下估值预期与 45 天排他窗口试探，留给两位真人直聊' },
         ],
         prepTopics: [
           {
             index: '01',
             title: '北美试产卡点与需要哪类资源',
-            materialHint: '建议材料：脱敏版近 3 个月良率实测表（1 页即可，无需长 BP）',
+            materialHint: '建议材料：脱敏版近 3 个月良率实测表（1 页即可，无需长篇商业计划书）',
           },
           {
             index: '02',
@@ -901,7 +932,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '刚让分身提前核对过硬条件，我们在北美硬件试产这件事上挺对路。双方点头后直接互换邮箱开聊。',
-          whatsapp: 'Hi, our twins aligned on North America pilot production fit. Glad to connect directly by email.',
+          whatsapp: '双方分身已核对完北美工业试产契合点，期待双盲确认后直接邮件开聊。',
           linkedin: '我们双方的分身已核对完核心前提，交集集中在北美试产与未来 6 个月里程碑。双方点头后发出正式双人引荐信。',
         },
       },
@@ -1001,7 +1032,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '刚让分身提前对齐完一轮，我们在北美工业落地和联合领投节奏上挺匹配。',
-          whatsapp: 'Hi, our twins aligned on North America industrial pilots and co-lead appetite.',
+          whatsapp: '双方分身已核对完北美工业试产与联合领投意向，期待正式引荐后直聊。',
           linkedin: '双方分身已完成硬条件初核，交集集中在北美安规节奏与工业试点渠道。',
         },
       },
@@ -1146,7 +1177,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身核对了推理架构经验与 0-1 共创状态，底薪与期权留给真人直聊。双方点头后直接互换邮箱开聊。',
-          whatsapp: 'Our twins aligned on multimodal inference experience and 0-1 ownership. Ready to connect directly by email.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身私下核对了推理架构背景与当前独立窗口，薪酬细节留给本人直聊。',
         },
       },
@@ -1246,7 +1277,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '让分身提前对齐过技术背景和阶段诉求，觉得我们在多模态推理落地这件事上挺同频。',
-          whatsapp: 'Hi, our twins aligned on multimodal inference optimization and 0-1 co-founding expectations.',
+          whatsapp: '双方分身已核对完多模态推理引擎与 0-1 共创预期，期待确认后直接交流。',
           linkedin: '双方分身核对了推理架构经验与 0-1 共创状态，薪酬股权留给真人直聊。',
         },
       },
@@ -1383,7 +1414,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身确认了技术底座与 GTM 商业化的高度互补，股权细节留给真人直聊。',
-          whatsapp: 'Our twins aligned on complementary product + GTM co-founding fit. Looking forward to connecting directly.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身核对了技能互补与全职投入状态，股权切分比例留给两位本人直聊。',
         },
       },
@@ -1475,7 +1506,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身确认了产品增长与技术底座的互补点，股权细节留给真人直聊。',
-          whatsapp: 'Our twins aligned on product/growth + engineering co-founder fit.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身已对齐全职投入与互补方向，股权结构留给两位本人直聊。',
         },
       },
@@ -1487,7 +1518,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
     livingIntent: {
       who: '年净利 $1.2M 垂直工作流 SaaS 的实业战略买方或产业并购基金实控决策人',
       why: '找账上有并购现金、能直接拍板交割而不拖入漫长对赌的长期持有方',
-      exclude: '纯通道 FA、无交割历史的空壳买方、要求前期交出客户明细的试探方',
+      exclude: '纯居间通道、无交割历史的空壳买方、要求前期交出客户明细的试探方',
       boundary: '触及估值倍数底价、对赌上限或真实客户名单时立刻停住，留给你亲谈',
       statusLine: '正在核验自有现金池战略买方，双分身先聊 4 轮…',
       quickRefinements: ['只看 80% 以上现金首付', '优先同赛道产业集团'],
@@ -1500,10 +1531,10 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         {
           label: '优先同赛道产业集团',
           targetRow: 'exclude',
-          appliedText: '纯通道 FA、无实业协同的纯财务过桥买方',
+          appliedText: '纯居间通道、无实业协同的纯财务过桥买方',
         },
       ],
-      compactSummary: '垂直 SaaS 战略买方 · 非公开 FA 通道',
+      compactSummary: '垂直 SaaS 战略买方 · 非公开居间通道',
       basisNote: '',
     },
     funnelStats: {
@@ -1518,7 +1549,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
       ],
     },
     eliminatedSamples: [
-      { id: 'ea1', channel: 'LinkedIn', roleHint: '居间撮合顾问', reason: '纯通道 FA，无自有资金' },
+      { id: 'ea1', channel: 'LinkedIn', roleHint: '居间撮合顾问', reason: '纯居间通道，无自有资金' },
       { id: 'ea2', channel: '行业库', roleHint: '小型搜索基金', reason: '需临时外部募资' },
       { id: 'ea3', channel: '共同人脉', roleHint: '企业发展专员', reason: '非最终并购决策人' },
       { id: 'ea4', channel: 'X', roleHint: '消费品并购方', reason: '只看线下零售品牌' },
@@ -1528,7 +1559,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
     candidates: [
       {
         anonymousRoleLabel: '工业软件集团战略并购负责人 · 匿名',
-        discoveryPath: '自有现金池战略买方 · 非公开 FA 通道',
+        discoveryPath: '自有现金池战略买方 · 非公开居间通道',
         regionAndStage: '新加坡 / 上海 · 自有并购现金池 · 决策链短',
         recentPublicFact: '近 18 个月内公开完成多笔垂直 SaaS 并购交割，重点补齐出海制造业工作流板块。',
         peer: {
@@ -1539,8 +1570,8 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
           domain: 'hengweisoft.com',
           email: 'mingxuan.shen@hengweisoft.com',
         },
-        openingBrief: '集团自有并购现金池，近 18 个月有连续交割记录，非公开 FA 通道且不用过桥融资。',
-        pathTrace: '自有现金池战略买方（非公开 FA 通道），128 位中筛除 127 位后唯一留存',
+        openingBrief: '集团自有并购现金池，近 18 个月有连续交割记录，非公开居间通道且不用过桥融资。',
+        pathTrace: '自有现金池战略买方（非公开居间通道），128 位中筛除 127 位后唯一留存',
         commercialOverlap: '正在补齐出海制造业垂直工作流板块，明确关注高毛利正现金流软件资产。',
         preMeetingBlockers: [
           '客户续费集中度（脱敏）：建议备 1 页前五大客户占比与近 12 个月留存概览',
@@ -1548,7 +1579,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         hardConclusions: [
           { label: '方向契合', detail: '正补齐出海制造垂直工作流板块，账上自有并购现金池' },
-          { label: '决策权限', detail: '并购董事总经理直聊实控，非公开 FA 通道、无需过桥融资' },
+          { label: '决策权限', detail: '并购董事总经理直聊实控，非公开居间通道、无需过桥融资' },
           { label: '底线核验', detail: '已挡下估值倍数底价、对赌上限与真实客户名单试探' },
         ],
         prepTopics: [
@@ -1584,7 +1615,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
             myTypingMs: 500,
             peerTypingMs: 920,
             myTwinLine: '我们有一项年净利 $1.2M、持续正现金流的垂直工作流 SaaS，只找能直接拍板交割的战略买方。',
-            peerTwinLine: '我们集团自有并购现金池，专门整合高毛利垂直 SaaS，非公开 FA 通道，看准即可推进。',
+            peerTwinLine: '我们集团自有并购现金池，专门整合高毛利垂直 SaaS，非公开居间通道，看准即可推进。',
           },
           {
             round: 2,
@@ -1622,13 +1653,13 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '让分身提前对齐完并购方向与自有资金情况，客户名单和价格都没提前透。双方点头后直接互换邮箱开聊。',
-          whatsapp: 'Hi, our twins aligned on strategic SaaS acquisition fit while keeping client lists and pricing strictly confidential.',
+          whatsapp: '双方分身已核对完垂直 SaaS 战略并购方向，并严守客户名单与底价边界，期待直聊。',
           linkedin: '双方分身确认了业务协同与自有现金池条件，保密数据与估值倍数留给双方亲谈。',
         },
       },
       {
         anonymousRoleLabel: '产业并购基金合伙人 · 匿名',
-        discoveryPath: '自有现金池战略买方 · 非公开 FA 通道',
+        discoveryPath: '自有现金池战略买方 · 非公开居间通道',
         regionAndStage: '奥斯汀 · 偏好高现金首付长期持有',
         recentPublicFact: '公开持仓聚焦高留存盈利垂直 SaaS，主张长期持有且不裁撤原团队。',
         peer: {
@@ -1640,7 +1671,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
           email: 'sarah.jenkins@harborviewcap.com',
         },
         openingBrief: '专注高现金首付收购盈利垂直 SaaS，长期持有不裁撤原团队。',
-        pathTrace: '自有现金池战略买方（非公开 FA 通道），128 位中唯一留存',
+        pathTrace: '自有现金池战略买方（非公开居间通道），128 位中唯一留存',
         commercialOverlap: '偏好自然获客比例健康、现金流可核对的垂直 B2B 软件，自有资金直投并购。',
         preMeetingBlockers: [
           '收入流水可核对口径：建议提前准备脱敏损益结构摘要（1 页）',
@@ -1648,7 +1679,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         hardConclusions: [
           { label: '方向契合', detail: '偏好 80% 以上现金首付收购盈利垂直 SaaS，长期持有' },
-          { label: '决策权限', detail: '管理合伙人直聊直投，非公开 FA 通道、无需外部过桥' },
+          { label: '决策权限', detail: '管理合伙人直聊直投，非公开居间通道、无需外部过桥' },
           { label: '底线核验', detail: '已挡下总价底线、托管尾款与税务架构试探' },
         ],
         prepTopics: [
@@ -1722,7 +1753,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '分身刚对齐完高现金首付和长期持有策略，价格未提前披露。',
-          whatsapp: 'Hi, our twins aligned on cash-heavy long-term SaaS acquisition fit.',
+          whatsapp: '双方分身已核对完自有现金长期并购方向，期待双盲确认后直接开聊。',
           linkedin: '双方分身确认了盈利 SaaS 长期持有契合点，底价与结构留给真人亲谈。',
         },
       },
@@ -1859,7 +1890,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身确认了无竞品冲突与供应商保密边界，点头后直接互换邮箱交流量产避坑经验。',
-          whatsapp: 'Our twins confirmed zero overlap conflict and NDA-respecting supplier boundaries. Happy to connect directly.',
+          whatsapp: '双方分身已核验零业务冲突且严守保密边界，期待双盲确认后直接交流。',
           linkedin: '双方分身核对了北美硬件量产实操经验与保密边界，正式引荐后直接开聊。',
         },
       },
@@ -1951,7 +1982,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
         ],
         openerDrafts: {
           wechat: '双方分身确认了无竞品冲突与保密边界，正式引荐后直接开聊北美出海仓配。',
-          whatsapp: 'Our twins aligned on North America hardware ops and privacy boundaries.',
+          whatsapp: '双方分身已提前核对完方向与核心前提，期待双盲确认后直接开聊。',
           linkedin: '双方分身核对了一线供应链实操经历与保密边界，点头后直接互换邮箱。',
         },
       },
@@ -1959,7 +1990,7 @@ const SCENARIO_BLUEPRINTS: Record<ScenarioKey, ScenarioBlueprint> = {
   },
 };
 
-function detectScenarioKey(intent: string): ScenarioKey {
+export function detectScenarioKey(intent: string): ScenarioKey {
   // Strip appended user background suffix so bio keywords (e.g. "A 轮融资中") never hijack the search intent!
   const primaryOnly = intent.split(/（背景：|\(背景:/)[0] || intent;
   const lower = primaryOnly.toLowerCase();
@@ -2017,30 +2048,13 @@ function normalizeToneStyle(raw: unknown): TwinToneStyle {
   return 'direct';
 }
 
+function toSafeVersion(raw: unknown, fallback = 1): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
+}
+
 function loadStoredMemory(): TwinMemorySnapshot {
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem(MEMORY_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as TwinMemorySnapshot;
-        if (parsed && parsed.boundaries) {
-          return {
-            ...parsed,
-            preferences: Array.isArray(parsed.preferences) ? parsed.preferences.map(String) : [],
-            boundaries: {
-              auto: Array.isArray(parsed.boundaries.auto) ? parsed.boundaries.auto.map(String) : [...DEFAULT_BOUNDARIES.auto],
-              ask: Array.isArray(parsed.boundaries.ask) ? parsed.boundaries.ask.map(String) : [...DEFAULT_BOUNDARIES.ask],
-              never: Array.isArray(parsed.boundaries.never) ? parsed.boundaries.never.map(String) : [...DEFAULT_BOUNDARIES.never],
-            },
-            toneStyle: normalizeToneStyle(parsed.toneStyle),
-          };
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return {
+  const fallback: TwinMemorySnapshot = {
     preferences: ['仅推可直接拍板的决策人', '每周最多推送 3 位高信号人选'],
     boundaries: {
       auto: [...DEFAULT_BOUNDARIES.auto],
@@ -2053,6 +2067,35 @@ function loadStoredMemory(): TwinMemorySnapshot {
     version: 1,
     source: 'standalone',
   };
+
+  const parsed = readSafeJson<Record<string, unknown> | null>(
+    MEMORY_STORAGE_KEY,
+    (v): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v)),
+    null,
+  );
+
+  if (parsed && parsed.boundaries && typeof parsed.boundaries === 'object' && !Array.isArray(parsed.boundaries)) {
+    const b = parsed.boundaries as Record<string, unknown>;
+    const rawAuto = Array.isArray(b.auto) ? b.auto.map(String).filter(Boolean) : [];
+    const rawAsk = Array.isArray(b.ask) ? b.ask.map(String).filter(Boolean) : [];
+    const rawNever = Array.isArray(b.never) ? b.never.map(String).filter(Boolean) : [];
+    return {
+      preferences: Array.isArray(parsed.preferences) ? parsed.preferences.map(String).filter(Boolean) : [],
+      boundaries: {
+        auto: rawAuto.length > 0 ? rawAuto : [...DEFAULT_BOUNDARIES.auto],
+        ask: rawAsk.length > 0 ? rawAsk : [...DEFAULT_BOUNDARIES.ask],
+        never: Array.from(new Set([...HARD_NEVER_GUARDRAILS, ...rawNever])),
+      },
+      reusableContacts: Array.isArray(parsed.reusableContacts)
+        ? (parsed.reusableContacts as ReusableContact[])
+        : [],
+      optOutGlobal: Boolean(parsed.optOutGlobal),
+      toneStyle: normalizeToneStyle(parsed.toneStyle),
+      version: toSafeVersion(parsed.version, 1),
+      source: parsed.source === 'backend' ? 'backend' : 'standalone',
+    };
+  }
+  return fallback;
 }
 
 export function readLocalCanvasMemory(): TwinMemorySnapshot {
@@ -2075,13 +2118,12 @@ interface StoredReceptionRecord {
 }
 
 function loadStoredReceptions(): Record<string, StoredReceptionRecord> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(RECEPTIONS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, StoredReceptionRecord>) : {};
-  } catch {
-    return {};
-  }
+  return readSafeJson<Record<string, StoredReceptionRecord>>(
+    RECEPTIONS_STORAGE_KEY,
+    (v): v is Record<string, StoredReceptionRecord> =>
+      Boolean(v && typeof v === 'object' && !Array.isArray(v)),
+    {},
+  );
 }
 
 function saveStoredReception(record: StoredReceptionRecord): void {
@@ -2236,6 +2278,24 @@ function normalizeLoungeRounds(raw: unknown, fallback: TwinLoungeRound[]): TwinL
       myTwinLine,
       peerTwinLine,
       boundaryIntercept,
+      firstSpeaker:
+        obj.first_speaker === 'peer_twin' || obj.firstSpeaker === 'peer_twin'
+          ? 'peer_twin'
+          : obj.first_speaker === 'my_twin' || obj.firstSpeaker === 'my_twin'
+            ? 'my_twin'
+            : fallback[idx].firstSpeaker,
+      myTypingMs:
+        typeof obj.my_typing_ms === 'number'
+          ? obj.my_typing_ms
+          : typeof obj.myTypingMs === 'number'
+            ? obj.myTypingMs
+            : fallback[idx].myTypingMs,
+      peerTypingMs:
+        typeof obj.peer_typing_ms === 'number'
+          ? obj.peer_typing_ms
+          : typeof obj.peerTypingMs === 'number'
+            ? obj.peerTypingMs
+            : fallback[idx].peerTypingMs,
     };
   });
 }
@@ -2284,8 +2344,23 @@ function normalizeMomentFromBackend(
         : peerName === fallback.peer.name
           ? fallback.openingBrief
           : `替你核实过：${peerName}（${peerOrg} · ${peerTitle}）与你的目标直接交集${
-              firstBlockerShort ? `，会前重点对齐「${firstBlockerShort}」` : ''
-            }，值得花 20 分钟直谈。`;
+              firstBlockerShort ? `，开聊前重点对齐「${firstBlockerShort}」` : ''
+            }，值得双盲确认后直聊。`;
+
+  const sameAsFallback = peerName === fallback.peer.name;
+  const resolvedOverlap = String(raw.commercial_overlap || raw.commercialOverlap || fallback.commercialOverlap);
+  const resolvedAnonymousRole = String(
+    raw.anonymous_role_label ||
+      raw.anonymousRoleLabel ||
+      (sameAsFallback ? fallback.anonymousRoleLabel : `${peerTitle} · 匿名`),
+  );
+  const resolvedHardConclusions: [HardConclusionItem, HardConclusionItem, HardConclusionItem] | undefined = sameAsFallback
+    ? fallback.hardConclusions
+    : [
+        { label: '方向契合', detail: resolvedOverlap },
+        { label: '决策权限', detail: `${peerTitle}本人直聊拍板（${peerOrg}）` },
+        fallback.hardConclusions?.[2] || { label: '底线核验', detail: '敏感条款已留给两位真人直聊' },
+      ];
 
   return {
     momentId: String(raw.moment_id || raw.momentId || fallback.momentId),
@@ -2293,13 +2368,15 @@ function normalizeMomentFromBackend(
     categoryLabel: String(raw.category_label || raw.categoryLabel || fallback.categoryLabel),
     openingBrief: dynamicOpeningBrief,
     opaquePeerId: String(raw.opaque_peer_id || raw.opaquePeerId || fallback.opaquePeerId),
-    anonymousRoleLabel: String(raw.anonymous_role_label || fallback.anonymousRoleLabel || `${peerTitle} · 匿名`),
+    anonymousRoleLabel: resolvedAnonymousRole,
     discoveryPath: String(raw.discovery_path || raw.discoveryPath || fallback.discoveryPath || fallback.pathTrace),
     regionAndStage: String(raw.region_and_stage || fallback.regionAndStage || (resolvedCity ? `${resolvedCity} · 决策人直聊` : '决策人直聊')),
     recentPublicFact:
       typeof raw.recent_public_fact === 'string'
         ? raw.recent_public_fact
-        : fallback.recentPublicFact ?? null,
+        : sameAsFallback
+          ? fallback.recentPublicFact ?? null
+          : null,
     peer: {
       name: peerName,
       title: peerTitle,
@@ -2309,12 +2386,12 @@ function normalizeMomentFromBackend(
       linkedinUrl: typeof peerRaw.linkedin_url === 'string' ? peerRaw.linkedin_url : fallback.peer.linkedinUrl,
       twitterUrl: typeof peerRaw.twitter_url === 'string' ? peerRaw.twitter_url : fallback.peer.twitterUrl,
       domain: resolvedDomain,
-      email: typeof peerRaw.email === 'string' ? peerRaw.email : fallback.peer.email,
+      email: typeof peerRaw.email === 'string' ? peerRaw.email : sameAsFallback ? fallback.peer.email : undefined,
     },
     pathTrace: String(raw.path_trace || raw.pathTrace || fallback.pathTrace),
-    commercialOverlap: String(raw.commercial_overlap || raw.commercialOverlap || fallback.commercialOverlap),
+    commercialOverlap: resolvedOverlap,
     preMeetingBlockers: blockers,
-    hardConclusions: fallback.hardConclusions,
+    hardConclusions: resolvedHardConclusions,
     fourDimensions: fallback.fourDimensions,
     prepTopics: fallback.prepTopics,
     funnelStats: fallback.funnelStats,
@@ -2396,7 +2473,7 @@ export function buildFourDimensionJudgment(params: {
     normalizedKey === 'talent'
       ? '未挂简历独立评估，已绕开猎头与招聘站'
       : normalizedKey === 'acquisition'
-        ? '集团自有现金池实控直聊，非公开 FA 通道'
+        ? '集团自有现金池实控直聊，非公开居间通道'
         : normalizedKey === 'customer'
           ? '本人持有试点预算签批权，无采购代理转手'
           : normalizedKey === 'cofounder'
@@ -2405,20 +2482,20 @@ export function buildFourDimensionJudgment(params: {
               ? '现役操盘手本人直聊，不在付费咨询中介库'
               : regionAndStage.includes('联合领投')
                 ? '二期新基金合伙人直聊，可联合领投上会'
-                : '合伙人直聊直上会，未在公开平台收 BP';
+                : '合伙人直聊直上会，未在公开平台收商业计划书';
 
   const dim2Evidence =
     normalizedKey === 'talent'
       ? `常驻${regionCity}，经开源维护记录与圈层履历交叉核验。`
       : normalizedKey === 'acquisition'
-        ? '已排除纯通道 FA 与空壳买方，过往交割记录清晰可查。'
+        ? '已排除纯居间通道与空壳买方，过往交割记录清晰可查。'
         : normalizedKey === 'customer'
           ? '已排除中间代理与仅询价非决策层。'
           : normalizedKey === 'cofounder'
             ? '已排除兼职挂名与技能高度重叠人选。'
             : normalizedKey === 'expert'
               ? '已确认无直接竞品冲突，非外部专家中介。'
-              : '已排除 FA 中介与纯跟投席位，公开领投履历已核验。';
+              : '已排除融资中介与纯跟投席位，公开领投履历已核验。';
 
   const cleanFact = recentPublicFact ? recentPublicFact.replace(/。$/, '') : '';
   const factParts = cleanFact.split('，');
@@ -2444,7 +2521,7 @@ export function buildFourDimensionJudgment(params: {
       : normalizedKey === 'acquisition'
         ? '已拦截底价与客户名单试探，须签 NDA 后谈'
         : normalizedKey === 'customer'
-          ? '已拦截底价清单与免费 POC 试探，留给直聊'
+          ? '已拦截底价清单与免费试跑试探，留给直聊'
           : normalizedKey === 'cofounder'
             ? '已拦截股权切分比例试探，留给当面敲定'
             : normalizedKey === 'expert'
@@ -2500,11 +2577,17 @@ async function buildStandaloneMoment(
   candidateIndex = 0,
   missionId?: string,
   userBackground?: UserBackgroundInput,
+  seenPeerNames?: string[],
 ): Promise<{ livingIntent: LivingIntentSignal; moment: MomentCardData; missionId: string; taskId: string }> {
   const scenarioKey = detectScenarioKey(intent);
   const blueprint = SCENARIO_BLUEPRINTS[scenarioKey];
   const livingIntent = deriveCustomLivingIntent(intent, scenarioKey);
-  const chosen = blueprint.candidates[candidateIndex % blueprint.candidates.length];
+  const unseen =
+    seenPeerNames && seenPeerNames.length > 0
+      ? blueprint.candidates.filter((c) => !seenPeerNames.includes(c.peer.name))
+      : blueprint.candidates;
+  const pool = unseen.length > 0 ? unseen : blueprint.candidates;
+  const chosen = pool[candidateIndex % pool.length];
 
   // If user enters a specific custom English/domain query not matching the 3 Chinese starters,
   // try enriching the peer card with a verified real founder from standalonePeople.ts.
@@ -2512,6 +2595,8 @@ async function buildStandaloneMoment(
   let pathTrace = chosen.pathTrace;
   let commercialOverlap = chosen.commercialOverlap;
   let openingBrief = chosen.openingBrief;
+  let resolvedAnonymousRole = chosen.anonymousRoleLabel;
+  let matchedRealPerson = false;
 
   const isPresetMatch =
     STARTER_SCENARIOS.some((s) => intent.includes(s.prompt.slice(0, 14))) ||
@@ -2522,21 +2607,27 @@ async function buildStandaloneMoment(
   const hasLatinDomainKeyword = /[a-zA-Z]{4,}/.test(intent) && !isPresetMatch;
   if (hasLatinDomainKeyword) {
     try {
-      const scored = await scoreStandalonePeople(intent, [], candidateIndex, 3);
-      if (scored.ok && scored.results.length > 0) {
-        const realPerson = scored.results[0];
+      const scored = await scoreStandalonePeople(intent, [], candidateIndex, 8);
+      const filteredResults =
+        scored.ok && scored.results.length > 0
+          ? scored.results.filter((p) => !seenPeerNames?.includes(p.name))
+          : [];
+      const realPerson = filteredResults[0];
+      if (realPerson) {
+        matchedRealPerson = true;
         const cleanTitle = realPerson.role.includes('·')
           ? realPerson.role.split('·')[0].trim()
           : realPerson.role;
         peer = {
           name: realPerson.name,
-          title: cleanTitle || 'Founder',
+          title: cleanTitle || '决策负责人',
           org: realPerson.org,
           avatarUrl: realPerson.avatarUrl || undefined,
           linkedinUrl: realPerson.linkedinUrl,
           twitterUrl: realPerson.twitterUrl,
           domain: realPerson.domain,
         };
+        resolvedAnonymousRole = `${cleanTitle || '行业核心决策人'} · 匿名`;
         const routeParts = [
           realPerson.linkedinUrl ? 'LinkedIn 公开履历' : '',
           realPerson.twitterUrl ? 'X 近期公开动态' : '',
@@ -2546,7 +2637,7 @@ async function buildStandaloneMoment(
           ? `公开实证已核验：${routeParts.join(' · ')}`
           : '公开商业履历与近期项目动态已核验';
         commercialOverlap = (realPerson.companyDescription || realPerson.bio).slice(0, 110);
-        openingBrief = `替你核实过：${realPerson.name}（${realPerson.org}）与你的方向直接交集，建议花 20 分钟直谈。`;
+        openingBrief = `替你核实过：${realPerson.name}（${realPerson.org}）与你的方向直接交集，适合正式引荐直聊。`;
       }
     } catch {
       // keep curated real commercial scenario
@@ -2580,9 +2671,22 @@ async function buildStandaloneMoment(
     ? `已按你的底线「${activeCustomNever}」拦截敏感试探，留给两位真人直聊。`
     : chosen.shieldExplanation;
 
+  const firstPref = (userBackground?.preferences || []).map((p) => p.trim()).find(Boolean) || '';
+  const deltaMatch = intent.match(/补充要求：([^（(]+)/);
+  const activeDelta = deltaMatch ? deltaMatch[1].trim() : '';
+
+  const baseFitDetail = matchedRealPerson ? commercialOverlap : chosen.hardConclusions[0].detail;
+  const baseAuthorityDetail = matchedRealPerson
+    ? `${peer.title}本人直聊拍板（${peer.org}），非中间人转手`
+    : chosen.hardConclusions[1].detail;
+
   const resolvedHardConclusions: [HardConclusionItem, HardConclusionItem, HardConclusionItem] = [
-    chosen.hardConclusions[0],
-    chosen.hardConclusions[1],
+    activeDelta
+      ? { label: '方向契合', detail: `${baseFitDetail}（已按「${activeDelta.slice(0, 18)}」复核）` }
+      : { label: '方向契合', detail: baseFitDetail },
+    firstPref
+      ? { label: '决策权限', detail: `${baseAuthorityDetail} · 符合偏好「${firstPref.slice(0, 14)}」` }
+      : { label: '决策权限', detail: baseAuthorityDetail },
     activeCustomNever
       ? {
           label: chosen.hardConclusions[2].label,
@@ -2636,8 +2740,8 @@ async function buildStandaloneMoment(
     categoryLabel: blueprint.categoryLabel,
     openingBrief,
     opaquePeerId: makeId('peer'),
-    anonymousRoleLabel: chosen.anonymousRoleLabel,
-    discoveryPath: chosen.discoveryPath,
+    anonymousRoleLabel: resolvedAnonymousRole,
+    discoveryPath: matchedRealPerson ? pathTrace : chosen.discoveryPath,
     regionAndStage: chosen.regionAndStage,
     recentPublicFact: chosen.recentPublicFact,
     peer,
@@ -2688,6 +2792,7 @@ export async function delegateCanvasMission(
     body: {
       intent,
       boundaries_tighten: boundariesTighten,
+      user_background: userBackground,
       idempotency_key: makeIdempotencyKey(),
     },
   });
@@ -2753,9 +2858,16 @@ export async function refineCanvasMission(
   candidateIndex: number,
   baseIntent: string,
   userBackground?: UserBackgroundInput,
+  seenPeerNames?: string[],
 ): Promise<DelegateMissionResult> {
   const combinedIntent = `${baseIntent}；补充要求：${deltaText}`;
-  const standalone = await buildStandaloneMoment(combinedIntent, candidateIndex, missionId, userBackground);
+  const standalone = await buildStandaloneMoment(
+    combinedIntent,
+    candidateIndex,
+    missionId,
+    userBackground,
+    seenPeerNames,
+  );
   standalone.livingIntent = {
     ...standalone.livingIntent,
     who: `${standalone.livingIntent.who} · ${deltaText.slice(0, 22)}`,
@@ -2767,6 +2879,8 @@ export async function refineCanvasMission(
     body: {
       action: 'refine',
       delta_text: deltaText,
+      seen_peer_names: seenPeerNames,
+      user_background: userBackground,
       expected_version: expectedVersion,
       idempotency_key: makeIdempotencyKey(),
     },
@@ -2882,11 +2996,12 @@ export async function createCanvasReception(params: {
   moment: MomentCardData;
   selectedSlot: ProposedSlot;
   senderName: string;
+  senderEmail?: string;
   senderOrg: string;
   intentSummary: string;
   deliveryMode?: DeliveryMode;
 }): Promise<ReceptionData> {
-  const { moment, selectedSlot, senderName, senderOrg, intentSummary, deliveryMode = 'human_forward' } = params;
+  const { moment, selectedSlot, senderName, senderEmail, senderOrg, intentSummary, deliveryMode = 'human_forward' } = params;
 
   const fallbackReceptionId = makeId('rcp');
   const fallbackGuestToken = `gt_${makeId('tok')}_${Date.now().toString(36)}`;
@@ -2916,6 +3031,9 @@ export async function createCanvasReception(params: {
         delivery_mode: deliveryMode,
         ttl_hours: 72,
         selected_slots: [selectedSlot.iso],
+        sender_name: senderName,
+        sender_email: senderEmail?.trim() || undefined,
+        sender_org: senderOrg,
         expected_version: moment.version,
         idempotency_key: makeIdempotencyKey(),
       },
@@ -2984,6 +3102,7 @@ export async function createCanvasReception(params: {
     guestToken: reception.guestToken,
     senderCard: {
       name: senderName || '匿名发起',
+      email: senderEmail?.trim() || undefined,
       title: '发起人 · 决策者本人',
       org: senderOrg || '已核验商业团队',
       summary: intentSummary,
@@ -3028,31 +3147,44 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
       guestToken,
       senderCard: {
         name: String(senderRaw.name || local?.guestBrief.senderCard.name || '匿名发起'),
+        email:
+          typeof senderRaw.email === 'string' && senderRaw.email.trim()
+            ? senderRaw.email.trim()
+            : local?.guestBrief.senderCard.email,
         title: String(senderRaw.title || local?.guestBrief.senderCard.title || '发起人 · 决策者本人'),
         org: String(senderRaw.org || local?.guestBrief.senderCard.org || '已核验商业团队'),
         summary: String(senderRaw.summary || local?.guestBrief.senderCard.summary || ''),
         whyYou: local?.guestBrief.senderCard.whyYou,
         personalNote: local?.guestBrief.senderCard.personalNote || '',
       },
-      categoryLabel: String(d.category_label || local?.guestBrief.categoryLabel || '商业直连 · 20 分钟初谈'),
+      categoryLabel: String(d.category_label || local?.guestBrief.categoryLabel || '双盲商业直连'),
       pathTrace: String(d.path_trace || local?.guestBrief.pathTrace || '经双向路径核实，非批量群发邀约'),
       commercialOverlap: String(
         d.commercial_overlap ||
           local?.guestBrief.commercialOverlap ||
-          '双方在当前业务窗口存在明确互补，值得先做 20 分钟务实对齐',
+          '双方在当前业务窗口存在明确互补，适合正式引荐后直接交流',
       ),
       preMeetingBlockers:
         Array.isArray(blockersRaw) && blockersRaw.length > 0
           ? blockersRaw.slice(0, 3).map((b) => String(b))
           : local?.guestBrief.preMeetingBlockers || [
-              '建议初谈直奔核心交付指标与时间窗口',
+              '建议开聊直奔核心交付指标与时间窗口',
               '敏感估值与条款问题将直接留给双方真人商议',
             ],
       proposedSlots: normalizeSlots(d.proposed_slots || local?.guestBrief.proposedSlots),
       remainingTurns: typeof d.remaining_turns === 'number' ? d.remaining_turns : local?.guestBrief.remainingTurns ?? 3,
       circuitBroken: Boolean(d.circuit_broken),
-      state: 'viewed',
-      version: Number(d.version || local?.guestBrief.version || 1),
+      state:
+        d.state === 'mutual_locked' ||
+        d.state === 'declined' ||
+        d.state === 'qa_active' ||
+        d.state === 'qa_circuit_broken' ||
+        d.state === 'invited' ||
+        d.state === 'viewed'
+          ? d.state
+          : local?.guestBrief.state || 'viewed',
+      ccIntro: (d.cc_intro as MutualCcIntro | undefined) || local?.guestBrief.ccIntro,
+      version: toSafeVersion(d.version, local?.guestBrief.version || 1),
       suggestedQuestions: local?.guestBrief.suggestedQuestions || [
         '目前核心交付进展与时间窗口是什么？',
         '你们心里最低能接受的底价和排他期是多少？',
@@ -3129,18 +3261,18 @@ export async function askGuestReception(
   if (isRedlineQuestion(question)) {
     return {
       answer:
-        '这类具体条款我替对方留着，等两位真人见面时直接聊。现在可以直接在下方选一个 20 分钟时段。',
+        '这类具体条款我替对方留着，等双方同意正式引荐后由两位真人直接商议。',
       remainingTurns: 0,
       circuitBroken: true,
       escalatedToOwner: true,
-      boundaryTag: '留给真人面谈',
+      boundaryTag: '留给真人直聊',
     };
   }
 
   const local = getStoredReception(receptionId);
   const overlap = local?.guestBrief.commercialOverlap || '已完成首批客户验证，正在敲定核心合作窗口';
   return {
-    answer: `已核对发起方授权披露的公开进展：${overlap}。更细的内部数据会在双方锁定 20 分钟初谈后由发起方本人当面同步。`,
+    answer: `已核对发起方授权披露的公开进展：${overlap}。更细的内部数据会在双方同意互换邮箱后由发起方本人同步。`,
     remainingTurns: nextRemaining,
     circuitBroken: false,
     escalatedToOwner: false,
@@ -3149,6 +3281,7 @@ export async function askGuestReception(
 
 export function buildMutualCcIntro(params: {
   senderName: string;
+  senderEmail?: string;
   senderOrg: string;
   peerName: string;
   peerTitle: string;
@@ -3163,6 +3296,7 @@ export function buildMutualCcIntro(params: {
 }): MutualCcIntro {
   const {
     senderName,
+    senderEmail,
     senderOrg,
     peerName,
     peerTitle,
@@ -3181,25 +3315,23 @@ export function buildMutualCcIntro(params: {
     '围绕上述两个共识话题直接开聊，把下一步动作落成具体约定',
   ];
 
-  const emailSlug = peerName.replace(/[^a-zA-Z0-9]/g, '.').replace(/\.+/g, '.').replace(/^\.|\.$/g, '').toLowerCase() || 'partner';
-  const emailDomain = peerOrg.includes('.')
-    ? peerOrg.trim().toLowerCase()
-    : `${peerOrg.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'verified-peer'}.com`;
-  const peerEmail = explicitPeerEmail?.trim() || `${emailSlug}@${emailDomain}`;
+  const peerEmail = explicitPeerEmail?.trim() || undefined;
+  const senderRecipient = senderEmail?.trim() ? `${senderName} <${senderEmail.trim()}>` : senderName;
+  const peerRecipient = peerEmail ? `${peerName} <${peerEmail}>` : `${peerName}（待对方解锁邮箱）`;
 
   return {
     subject: `引荐：${senderName} ↔ ${peerName}（${peerOrg}）`,
-    neutralOpening: '双方已独立点头同意本次引荐，正式双人引荐信已发出。',
-    senderLine: `${senderName} · ${senderOrg}（发起方决策人）`,
+    neutralOpening: '双方已独立同意本次引荐，正式双人引荐信已就绪。',
+    senderLine: `${senderName} · ${senderOrg}`,
     peerLine: `${peerName} · ${peerTitle} · ${peerOrg}`,
     alignmentChecklist: checklist,
     slot,
-    ccRecipients: `${senderName} <founder@verified-sender>, ${peerName} <${peerEmail}>`,
+    ccRecipients: `${senderRecipient}，${peerRecipient}`,
     peerEmail,
-    peerContactChannel: '已解锁直连邮箱 · 双人引荐信已发出',
+    peerContactChannel: peerEmail ? '已解锁直连邮箱 · 双人引荐信已就绪' : '待对方解锁邮箱',
     commitmentId: commitmentId || makeId('cmt'),
     defaultPromiseText:
-      defaultPromiseText || `在 ${formatReadableDateTime(getDefaultDueIso(3))} 前发出核心条款与核验清单，双方确认是否进入下一步`,
+      defaultPromiseText || `在 ${formatReadableDateTime(getDefaultDueIso(3))} 前对齐核心前提并确认是否进入下一步`,
     defaultPromiseDue: defaultPromiseDue || getDefaultDueIso(3),
   };
   void _categoryLabel;
@@ -3222,6 +3354,7 @@ export async function respondGuestReception(params: {
     decision === 'want'
       ? buildMutualCcIntro({
           senderName: guestBrief.senderCard.name,
+          senderEmail: guestBrief.senderCard.email,
           senderOrg: guestBrief.senderCard.org,
           peerName: local?.moment.peer.name || '受邀方决策人',
           peerTitle: local?.moment.peer.title || '合伙人',
@@ -3261,6 +3394,36 @@ export async function respondGuestReception(params: {
       ...resolvedCc,
       commitmentId: realCommitmentId,
       subject: typeof ccRaw.subject === 'string' && ccRaw.subject ? ccRaw.subject : resolvedCc.subject,
+      neutralOpening:
+        typeof ccRaw.neutral_opening === 'string' && ccRaw.neutral_opening
+          ? ccRaw.neutral_opening
+          : typeof ccRaw.neutralOpening === 'string' && ccRaw.neutralOpening
+            ? ccRaw.neutralOpening
+            : resolvedCc.neutralOpening,
+      senderLine:
+        typeof ccRaw.sender_line === 'string' && ccRaw.sender_line
+          ? ccRaw.sender_line
+          : typeof ccRaw.senderLine === 'string' && ccRaw.senderLine
+            ? ccRaw.senderLine
+            : resolvedCc.senderLine,
+      peerLine:
+        typeof ccRaw.peer_line === 'string' && ccRaw.peer_line
+          ? ccRaw.peer_line
+          : typeof ccRaw.peerLine === 'string' && ccRaw.peerLine
+            ? ccRaw.peerLine
+            : resolvedCc.peerLine,
+      ccRecipients:
+        typeof ccRaw.cc_recipients === 'string' && ccRaw.cc_recipients
+          ? ccRaw.cc_recipients
+          : typeof ccRaw.ccRecipients === 'string' && ccRaw.ccRecipients
+            ? ccRaw.ccRecipients
+            : resolvedCc.ccRecipients,
+      peerEmail:
+        typeof ccRaw.peer_email === 'string' && ccRaw.peer_email
+          ? ccRaw.peer_email
+          : typeof ccRaw.peerEmail === 'string' && ccRaw.peerEmail
+            ? ccRaw.peerEmail
+            : resolvedCc.peerEmail,
       defaultPromiseText:
         typeof hpRaw.promise_text === 'string' && hpRaw.promise_text ? hpRaw.promise_text : resolvedCc.defaultPromiseText,
       defaultPromiseDue:
@@ -3397,7 +3560,9 @@ export async function fetchCanvasMemory(): Promise<TwinMemorySnapshot> {
   return local;
 }
 
-export async function updateCanvasMemory(patch: {
+let memoryWriteQueue: Promise<unknown> = Promise.resolve();
+
+export function updateCanvasMemory(patch: {
   addPreference?: string;
   removePreference?: string;
   addNeverRule?: string;
@@ -3407,144 +3572,127 @@ export async function updateCanvasMemory(patch: {
   optOutGlobal?: boolean;
   expectedVersion: number;
 }): Promise<TwinMemorySnapshot> {
-  const current = loadStoredMemory();
-  const addPref = patch.addPreference?.trim();
-  const removePref = patch.removePreference?.trim();
-  const addNever = patch.addNeverRule?.trim();
-  const removeNever = patch.removeNeverRule?.trim();
-  const addAsk = patch.addAskRule?.trim();
+  const run = async (): Promise<TwinMemorySnapshot> => {
+    const current = loadStoredMemory();
+    const addPref = patch.addPreference?.trim();
+    const removePref = patch.removePreference?.trim();
+    const addNever = patch.addNeverRule?.trim();
+    const removeNever = patch.removeNeverRule?.trim();
+    const addAsk = patch.addAskRule?.trim();
 
-  let nextPreferences = [...current.preferences];
-  if (addPref && !nextPreferences.includes(addPref)) {
-    nextPreferences = [addPref, ...nextPreferences];
-  }
-  if (removePref) {
-    nextPreferences = nextPreferences.filter((item) => item !== removePref);
-  }
+    let nextPreferences = [...current.preferences];
+    if (addPref && !nextPreferences.includes(addPref)) {
+      nextPreferences = [addPref, ...nextPreferences];
+    }
+    if (removePref) {
+      nextPreferences = nextPreferences.filter((item) => item !== removePref);
+    }
 
-  let nextNever = [...current.boundaries.never];
-  if (addNever && !nextNever.includes(addNever)) {
-    nextNever = [addNever, ...nextNever];
-  }
-  if (removeNever) {
-    nextNever = nextNever.filter((item) => item !== removeNever);
-  }
+    let nextNever = [...current.boundaries.never];
+    if (addNever && !nextNever.includes(addNever)) {
+      nextNever = [addNever, ...nextNever];
+    }
+    if (removeNever && !HARD_NEVER_GUARDRAILS.includes(removeNever)) {
+      nextNever = nextNever.filter((item) => item !== removeNever);
+    }
+    nextNever = Array.from(new Set([...HARD_NEVER_GUARDRAILS, ...nextNever]));
 
-  const nextBoundaries: TwinBoundaries = {
-    auto: [...current.boundaries.auto],
-    ask: addAsk && !current.boundaries.ask.includes(addAsk)
-      ? [...current.boundaries.ask, addAsk]
-      : [...current.boundaries.ask],
-    never: nextNever,
-  };
+    const nextBoundaries: TwinBoundaries = {
+      auto: [...current.boundaries.auto],
+      ask:
+        addAsk && !current.boundaries.ask.includes(addAsk)
+          ? [...current.boundaries.ask, addAsk]
+          : [...current.boundaries.ask],
+      never: nextNever,
+    };
 
-  const nextToneStyle: TwinToneStyle = patch.toneStyle
-    ? normalizeToneStyle(patch.toneStyle)
-    : normalizeToneStyle(current.toneStyle);
+    const nextToneStyle: TwinToneStyle = patch.toneStyle
+      ? normalizeToneStyle(patch.toneStyle)
+      : normalizeToneStyle(current.toneStyle);
 
-  const nextSnapshot: TwinMemorySnapshot = {
-    ...current,
-    preferences: nextPreferences,
-    boundaries: nextBoundaries,
-    toneStyle: nextToneStyle,
-    optOutGlobal: patch.optOutGlobal !== undefined ? patch.optOutGlobal : current.optOutGlobal,
-    version: current.version + 1,
-  };
-
-  // Persist immediately to localStorage for instant Muse-like responsiveness
-  saveStoredMemory(nextSnapshot);
-
-  // Sync to backend asynchronously (silent no-op on static deployments)
-  void callCanvasBackend<Record<string, unknown>>('/api/v1/canvas/memory', {
-    method: 'POST',
-    body: {
+    const safeBaseVersion = toSafeVersion(current.version, 1);
+    const nextSnapshot: TwinMemorySnapshot = {
+      ...current,
       preferences: nextPreferences,
       boundaries: nextBoundaries,
-      tone_style: nextToneStyle,
-      opt_out_global: patch.optOutGlobal,
-      expected_version: patch.expectedVersion,
-      idempotency_key: makeIdempotencyKey(),
-    },
-  }).then((res) => {
-    if (res.ok) {
-      const latest = loadStoredMemory();
-      saveStoredMemory({
-        ...latest,
-        version: Math.max(latest.version, Number(res.data.version || nextSnapshot.version)),
-        source: 'backend',
+      toneStyle: nextToneStyle,
+      optOutGlobal: patch.optOutGlobal !== undefined ? patch.optOutGlobal : current.optOutGlobal,
+      version: safeBaseVersion + 1,
+    };
+
+    saveStoredMemory(nextSnapshot);
+
+    try {
+      const res = await callCanvasBackend<Record<string, unknown>>('/api/v1/canvas/memory', {
+        method: 'POST',
+        body: {
+          preferences: nextPreferences,
+          boundaries: nextBoundaries,
+          tone_style: nextToneStyle,
+          opt_out_global: patch.optOutGlobal,
+          expected_version: safeBaseVersion,
+          idempotency_key: makeIdempotencyKey(),
+        },
       });
+      if (res.ok) {
+        const synced: TwinMemorySnapshot = {
+          ...nextSnapshot,
+          version: Math.max(nextSnapshot.version, toSafeVersion(res.data.version, nextSnapshot.version)),
+          source: 'backend',
+        };
+        saveStoredMemory(synced);
+        return synced;
+      }
+      // If real backend explicitly rejected with HTTP 4xx, rollback local state cleanly
+      if (res.status >= 400 && res.status < 500) {
+        saveStoredMemory(current);
+        return current;
+      }
+    } catch {
+      // Static / offline host keeps optimistic local persistence
     }
-  }).catch(() => {
-    // non-blocking on static hosts
-  });
 
-  return nextSnapshot;
+    return nextSnapshot;
+  };
+
+  const queued = memoryWriteQueue.then(run, run);
+  memoryWriteQueue = queued.catch(() => {});
+  return queued;
 }
 
-export function downloadMeetingIcs(intro: MutualCcIntro, sharedQuestionsOnly?: [string, string]): void {
-  const start = new Date(intro.slot.iso);
-  const safeStart = Number.isNaN(start.getTime()) ? new Date(Date.now() + 86400_000) : start;
-  const end = new Date(safeStart.getTime() + (intro.slot.durationMin || 20) * 60_000);
-
-  const fmtUtc = (d: Date) =>
-    d
-      .toISOString()
-      .replace(/[-:]/g, '')
-      .replace(/\.\d{3}Z$/, 'Z');
-
-  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-
-  // Physically isolated: ONLY neutral shared questions ever enter .ics; private twin reminders never serialize here.
-  const neutralItems = sharedQuestionsOnly ? [...sharedQuestionsOnly] : intro.alignmentChecklist.slice(0, 2);
-  const description = [
-    intro.neutralOpening,
-    '',
-    '双方共见讨论提纲：',
-    ...neutralItems.map((item, idx) => `${idx + 1}. ${item}`),
-  ].join('\n');
-
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//LokaChat//Porcelain 4.2//CN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    `UID:${intro.commitmentId}@lokachat.ai`,
-    `DTSTAMP:${fmtUtc(new Date())}`,
-    `DTSTART:${fmtUtc(safeStart)}`,
-    `DTEND:${fmtUtc(end)}`,
-    `SUMMARY:${esc(intro.subject)}`,
-    `DESCRIPTION:${esc(description)}`,
-    'END:VEVENT',
-    'END:VCALENDAR',
-  ].join('\r\n');
-
-  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `lokachat-intro-${intro.commitmentId.slice(-6)}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+export function getMcpEndpointUrl(): string {
+  const base = getPlatformBase().replace(/\/+$/, '');
+  if (base && base.startsWith('http')) {
+    return `${base}/mcp/v1`;
+  }
+  return 'https://api.lokachat.ai/mcp/v1';
 }
 
-export function getMcpConfigSnippet(): string {
-  const origin =
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
-      ? window.location.origin
-      : 'https://api.lokachat.ai';
+export function getMcpConfigSnippet(
+  client: 'claude' | 'chatgpt' = 'claude',
+  sessionToken?: string,
+  maskToken = true,
+): string {
+  const endpoint = getMcpEndpointUrl();
+  const cleanToken = sessionToken?.trim();
+  const tokenVal = cleanToken
+    ? maskToken
+      ? `${cleanToken.slice(0, 6)}••••${cleanToken.slice(-4)}`
+      : cleanToken
+    : '<完成联络绑定后自动填入>';
+
+  if (client === 'chatgpt') {
+    return `URL: ${endpoint}\nAuthorization: Bearer ${tokenVal}`;
+  }
+
   return JSON.stringify(
     {
       mcpServers: {
         lokachat: {
-          transport: 'streamable-http',
-          url: `${origin}/mcp/v1`,
+          type: 'http',
+          url: endpoint,
           headers: {
-            Authorization: 'Bearer <YOUR_LOKA_TOKEN>',
-            'X-Client-Surface': 'mcp',
+            Authorization: `Bearer ${tokenVal}`,
           },
         },
       },

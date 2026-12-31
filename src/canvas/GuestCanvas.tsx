@@ -5,14 +5,13 @@ import {
   respondGuestReception,
   type GuestBriefData,
   type MutualCcIntro,
-  type ProposedSlot,
 } from './canvasApi';
 
 interface GuestCanvasProps {
   receptionId: string;
   guestToken: string;
   onExitPreview?: () => void;
-  onMutualLock?: (intro: MutualCcIntro, slot: ProposedSlot) => void;
+  onMutualLock?: (intro: MutualCcIntro) => void;
 }
 
 interface QaMessage {
@@ -42,28 +41,33 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
 }) => {
   const [brief, setBrief] = useState<GuestBriefData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [qaInput, setQaInput] = useState('');
   const [qaLog, setQaLog] = useState<QaMessage[]>([]);
   const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [optOutFuture, setOptOutFuture] = useState(false);
+  const [optOutSaved, setOptOutSaved] = useState(false);
   const [ccResult, setCcResult] = useState<MutualCcIntro | null>(null);
   const [declinedDone, setDeclinedDone] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setLoadError('');
     fetchGuestReception(receptionId, guestToken)
       .then((data) => {
         if (!alive) return;
         setBrief(data);
-        setSelectedSlotId(data.proposedSlots[0]?.id || '');
         if (data.state === 'mutual_locked' && data.ccIntro) {
           setCcResult(data.ccIntro);
         } else if (data.state === 'declined') {
           setDeclinedDone(true);
         }
+      })
+      .catch(() => {
+        if (alive) setLoadError('这份引荐链接加载失败或已失效，请刷新重试。');
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -79,57 +83,87 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
     if (!question) return;
 
     setAsking(true);
+    setActionError('');
     setQaInput('');
     setQaLog((prev) => [...prev, { id: `q_${Date.now()}`, role: 'guest', text: question }]);
 
-    const res = await askGuestReception(brief.receptionId, brief.guestToken, question, brief.remainingTurns);
-    setQaLog((prev) => [
-      ...prev,
-      {
-        id: `a_${Date.now()}`,
-        role: 'twin',
-        text: res.answer,
-        boundaryTag: res.boundaryTag,
-      },
-    ]);
-    setBrief((prev) =>
-      prev
-        ? {
-            ...prev,
-            remainingTurns: res.remainingTurns,
-            circuitBroken: res.circuitBroken,
-            version: res.version ?? prev.version,
-          }
-        : prev,
-    );
-    setAsking(false);
-  };
-
-  const handleRespond = async (decision: 'want' | 'pass') => {
-    if (!brief || submitting) return;
-    setSubmitting(true);
-    const chosenSlot =
-      brief.proposedSlots.find((s) => s.id === selectedSlotId) || brief.proposedSlots[0];
-    const res = await respondGuestReception({
-      receptionId: brief.receptionId,
-      guestToken: brief.guestToken,
-      decision,
-      selectedSlot: chosenSlot,
-      optOutFuture: decision === 'pass' ? optOutFuture : false,
-      expectedVersion: brief.version,
-      guestBrief: brief,
-    });
-    setSubmitting(false);
-
-    if (decision === 'want' && res.ccIntro) {
-      setCcResult(res.ccIntro);
-      onMutualLock?.(res.ccIntro, chosenSlot);
-    } else {
-      setDeclinedDone(true);
+    try {
+      const res = await askGuestReception(brief.receptionId, brief.guestToken, question, brief.remainingTurns);
+      setQaLog((prev) => [
+        ...prev,
+        {
+          id: `a_${Date.now()}`,
+          role: 'twin',
+          text: res.answer,
+          boundaryTag: res.boundaryTag,
+        },
+      ]);
+      setBrief((prev) =>
+        prev
+          ? {
+              ...prev,
+              remainingTurns: res.remainingTurns,
+              circuitBroken: res.circuitBroken,
+              version: res.version ?? prev.version,
+            }
+          : prev,
+      );
+    } catch {
+      setActionError('刚才的提问未能送达，请重试。');
+    } finally {
+      setAsking(false);
     }
   };
 
-  const selectedSlot = brief?.proposedSlots.find((s) => s.id === selectedSlotId) || brief?.proposedSlots[0];
+  const handleRespond = async (decision: 'want' | 'pass', optOutOverride?: boolean) => {
+    if (!brief || submitting) return;
+    setSubmitting(true);
+    setActionError('');
+    try {
+      const res = await respondGuestReception({
+        receptionId: brief.receptionId,
+        guestToken: brief.guestToken,
+        decision,
+        optOutFuture: decision === 'pass' ? (optOutOverride ?? optOutFuture) : false,
+        expectedVersion: brief.version,
+        guestBrief: brief,
+      });
+
+      if (decision === 'want') {
+        if (res.ccIntro) {
+          setCcResult(res.ccIntro);
+          onMutualLock?.(res.ccIntro);
+        } else {
+          setActionError('已记录你的同意，正式双人引荐信正在生成，请稍后刷新查看。');
+        }
+      } else {
+        setDeclinedDone(true);
+        if (optOutOverride ?? optOutFuture) setOptOutSaved(true);
+      }
+    } catch {
+      setActionError('提交回应失败，请稍后重试。');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleOptOutAfterDecline = async (checked: boolean) => {
+    setOptOutFuture(checked);
+    if (!brief || !declinedDone) return;
+    try {
+      await respondGuestReception({
+        receptionId: brief.receptionId,
+        guestToken: brief.guestToken,
+        decision: 'pass',
+        optOutFuture: checked,
+        expectedVersion: brief.version,
+        guestBrief: brief,
+      });
+      setOptOutSaved(checked);
+    } catch {
+      // non-blocking
+    }
+  };
 
   return (
     <div className="lc4-guest-shell">
@@ -154,33 +188,46 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
       </header>
 
       <main className="lc4-guest-main">
-        {loading || !brief ? (
-          <div className="lc4-guest-paper lc4-guest-loading">正在打开这份邀请…</div>
+        {loadError ? (
+          <div className="lc4-guest-paper lc4-guest-loading">{loadError}</div>
+        ) : loading || !brief ? (
+          <div className="lc4-guest-paper lc4-guest-loading">正在打开这份引荐请求…</div>
         ) : declinedDone ? (
           <section className="lc4-guest-paper lc4-guest-closed">
-            <h2>已婉拒本次邀约</h2>
-            <p className="lc4-guest-muted">
-              未向对方交换姓名或联系方式。
-            </p>
+            <h2>已婉拒本次引荐</h2>
+            <p className="lc4-guest-muted">未向对方交换姓名或邮箱。</p>
             <label className="lc4-guest-optout">
               <input
                 type="checkbox"
                 checked={optOutFuture}
-                onChange={(e) => setOptOutFuture(e.target.checked)}
+                onChange={(e) => void handleToggleOptOutAfterDecline(e.target.checked)}
               />
-              <span>以后不再接收类似邀请</span>
+              <span>{optOutSaved ? '已记录偏好：不再接收类似引荐' : '以后不再接收类似引荐'}</span>
             </label>
             {onExitPreview && (
               <button type="button" className="lc4-btn-secondary" onClick={onExitPreview}>
-                返回主画面
+                返回主画布
               </button>
             )}
           </section>
         ) : ccResult ? (
           <section className="lc4-guest-paper lc4-guest-confirmed">
-            <div className="lc4-guest-confirmed-badge">✓ 双方都点头了</div>
-            <h2>已为你预留 {ccResult.slot.label}</h2>
-            <p className="lc4-guest-quote">「{ccResult.neutralOpening}」</p>
+            <div className="lc4-guest-confirmed-badge">✓ 双方已同意 · 双人引荐信已发出</div>
+            <h2>已互换姓名与邮箱</h2>
+            <dl className="lc4-guest-facts" style={{ width: '100%', textAlign: 'left' }}>
+              <div className="lc4-guest-fact-row">
+                <dt>引荐主题</dt>
+                <dd>{ccResult.subject}</dd>
+              </div>
+              <div className="lc4-guest-fact-row">
+                <dt>发起方</dt>
+                <dd>{ccResult.senderLine}</dd>
+              </div>
+              <div className="lc4-guest-fact-row">
+                <dt>抄送邮箱</dt>
+                <dd className="lc4-mono-val">{ccResult.ccRecipients}</dd>
+              </div>
+            </dl>
             <div className="lc4-guest-topics">
               {ccResult.alignmentChecklist.slice(0, 2).map((item, idx) => (
                 <div key={idx} className="lc4-guest-topic-row">
@@ -191,21 +238,18 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
             </div>
             {onExitPreview && (
               <button type="button" className="lc4-cta-obsidian" onClick={onExitPreview}>
-                回到两人专属空间 →
+                返回主画布
               </button>
             )}
           </section>
         ) : (
-          <section className="lc4-guest-paper" aria-label="20 分钟轻聊邀请">
-            {/* Block 1: Sincerity & Context */}
+          <section className="lc4-guest-paper" aria-label="双盲引荐请求">
             <div className="lc4-guest-block">
-              <div className="lc4-guest-kicker">20 分钟会面邀请</div>
+              <div className="lc4-guest-kicker">双盲引荐请求</div>
               <h1 className="lc4-guest-title">
-                一位{brief.senderCard.title}发起会面邀请
+                一位{brief.senderCard.title}请求与你正式认识
               </h1>
-              <p className="lc4-guest-sub">
-                确认前隐藏姓名与联系方式
-              </p>
+              <p className="lc4-guest-sub">双方同意后才互换姓名与邮箱</p>
 
               <dl className="lc4-guest-facts">
                 <div className="lc4-guest-fact-row">
@@ -225,9 +269,8 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
               </dl>
             </div>
 
-            {/* Block 2: 2 Topics & Reserved Slot */}
             <div className="lc4-guest-block">
-              <div className="lc4-guest-section-label">20 分钟讨论议题</div>
+              <div className="lc4-guest-section-label">建议开场 2 个话题</div>
               <div className="lc4-guest-topics">
                 {(brief.prepTopics
                   ? brief.prepTopics.map((t) => t.title)
@@ -239,38 +282,22 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="lc4-guest-slot-picker">
-                <span className="lc4-guest-slot-label">可选时段：</span>
-                <div className="lc4-slot-row">
-                  {brief.proposedSlots.map((slot) => (
-                    <button
-                      key={slot.id}
-                      type="button"
-                      className={`lc4-slot-pill ${slot.id === selectedSlotId ? 'is-selected' : ''}`}
-                      onClick={() => setSelectedSlotId(slot.id)}
-                    >
-                      {slot.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
 
-            {/* Block 3: Max 3 polite turns with twin */}
             <div className="lc4-guest-block">
               <div className="lc4-guest-qa-head">
-                <span className="lc4-guest-section-label">向对方分身提问</span>
+                <span className="lc4-guest-section-label">先向对方分身核实</span>
                 <span className="lc4-guest-turn-count">
                   {brief.remainingTurns > 0
-                    ? `剩余 ${brief.remainingTurns} 次`
-                    : '余下问题留待面谈'}
+                    ? `还可问 ${brief.remainingTurns} 轮`
+                    : '余下细节留给两位真人直聊'}
                 </span>
               </div>
 
               {brief.remainingTurns > 0 && qaLog.length === 0 && (
                 <div className="lc4-guest-suggestions">
                   {brief.suggestedQuestions.map((q) => (
-                    <button key={q} type="button" className="lc4-guest-sugg-pill" onClick={() => handleAsk(q)}>
+                    <button key={q} type="button" className="lc4-guest-sugg-pill" onClick={() => void handleAsk(q)}>
                       {q}
                     </button>
                   ))}
@@ -301,15 +328,17 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                   className="lc4-guest-qa-form"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    handleAsk();
+                    void handleAsk();
                   }}
                 >
                   <input
                     type="text"
                     className="lc4-guest-qa-input"
                     value={qaInput}
+                    maxLength={200}
                     onChange={(e) => setQaInput(e.target.value)}
-                    placeholder="输入你想确认的问题"
+                    placeholder="输入你想先确认的问题"
+                    aria-label="向对方分身提问"
                     disabled={asking}
                   />
                   <button
@@ -323,26 +352,29 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
               )}
             </div>
 
-            {/* Footer Dock */}
+            {actionError && (
+              <div className="lc4-guest-block">
+                <p className="lc4-form-error" role="alert">{actionError}</p>
+              </div>
+            )}
+
             <div className="lc4-guest-dock">
               <div className="lc4-guest-dock-actions">
                 <button
                   type="button"
                   className="lc4-cta-obsidian lc4-dock-primary"
                   disabled={submitting}
-                  onClick={() => handleRespond('want')}
+                  onClick={() => void handleRespond('want')}
                 >
-                  {submitting
-                    ? '确认中…'
-                    : `确认见面 · ${selectedSlot?.label.replace(/^.*·\s*/, '') || '推荐时段'}`}
+                  {submitting ? '确认中…' : '同意认识，互换邮箱'}
                 </button>
                 <button
                   type="button"
                   className="lc4-btn-secondary"
                   disabled={submitting}
-                  onClick={() => handleRespond('pass')}
+                  onClick={() => void handleRespond('pass')}
                 >
-                  先不见
+                  先不认识
                 </button>
               </div>
               <label className="lc4-guest-optout is-quiet">
@@ -351,7 +383,7 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                   checked={optOutFuture}
                   onChange={(e) => setOptOutFuture(e.target.checked)}
                 />
-                <span>不再接收类似邀请</span>
+                <span>不再接收类似引荐</span>
               </label>
             </div>
           </section>

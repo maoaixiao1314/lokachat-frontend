@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 
+export interface GlobeHorizonProps {
+  submerged?: boolean;
+}
+
 interface GlobeCity {
   name: string;
-  lat: number; // degrees
-  lon: number; // degrees
+  lat: number;
+  lon: number;
 }
 
 const CITIES: GlobeCity[] = [
@@ -16,27 +20,18 @@ const CITIES: GlobeCity[] = [
 ];
 
 const ARCS: ReadonlyArray<[number, number, number]> = [
-  [0, 4, 0.0],   // SF <-> Shanghai
-  [0, 1, 0.22],  // SF <-> NYC
-  [1, 2, 0.41],  // NYC <-> London
-  [2, 3, 0.63],  // London <-> Singapore
-  [3, 4, 0.14],  // Singapore <-> Shanghai
-  [4, 5, 0.77],  // Shanghai <-> Tokyo
+  [0, 4, 0.0],
+  [0, 1, 0.22],
+  [1, 2, 0.41],
+  [2, 3, 0.63],
+  [3, 4, 0.14],
+  [4, 5, 0.77],
 ];
 
 const LIVE_FEED_ITEMS = [
-  {
-    time: '刚刚',
-    text: '旧金山与上海的两位分身聊完，已发出双人引荐信',
-  },
-  {
-    time: '2 分钟前',
-    text: '跨出二度关系网筛除 127 位，锁定 1 位隐性匹配决策人',
-  },
-  {
-    time: '4 分钟前',
-    text: '第 3 轮自动守住底线，双方独立点头解锁姓名邮箱',
-  },
+  { time: '刚刚', text: '旧金山 ↔ 上海 · 已发双人引荐信' },
+  { time: '2 分钟前', text: '跨圈层筛除 127 位 · 锁定 1 位决策人' },
+  { time: '4 分钟前', text: '第 3 轮守住底线 · 双方确认互换邮箱' },
 ] as const;
 
 interface Vec3 {
@@ -109,19 +104,32 @@ function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
 const SPHERE_POINTS = buildFibonacciSphere(2100);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
-export const GlobeHorizon: React.FC = () => {
+export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({ submerged = false }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const elapsedRef = useRef(0);
   const [feedIdx, setFeedIdx] = useState(0);
+  const [rafPaused, setRafPaused] = useState(submerged);
 
   useEffect(() => {
+    if (submerged) {
+      const id = window.setTimeout(() => setRafPaused(true), 420);
+      return () => window.clearTimeout(id);
+    }
+    setRafPaused(false);
+    return undefined;
+  }, [submerged]);
+
+  useEffect(() => {
+    if (rafPaused) return;
     const id = window.setInterval(() => {
       setFeedIdx((prev) => (prev + 1) % LIVE_FEED_ITEMS.length);
     }, 4500);
     return () => window.clearInterval(id);
-  }, []);
+  }, [rafPaused]);
 
   useEffect(() => {
+    if (rafPaused) return;
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
@@ -134,48 +142,33 @@ export const GlobeHorizon: React.FC = () => {
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     let width = wrap.clientWidth || 1080;
-    let height = wrap.clientHeight || 280;
+    let height = wrap.clientHeight || 260;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const resize = () => {
-      width = Math.max(320, wrap.clientWidth || 1080);
-      height = Math.max(210, wrap.clientHeight || 280);
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-
-    resize();
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => resize());
-      ro.observe(wrap);
-    }
-    window.addEventListener('resize', resize);
-
-    let rafId = 0;
-    // Start oriented smoothly showing Asia-Pacific / Americas curve
     const baseYaw = -0.65;
     const pitch = 0.24;
-    const startTime = performance.now();
+    let rafId = 0;
+    let lastTime = performance.now();
 
-    const drawFrame = (now: number) => {
-      const elapsedSec = (now - startTime) / 1000;
+    const drawFrame = (now: number, advance = true) => {
+      const dt = advance ? Math.min(0.05, Math.max(0, (now - lastTime) / 1000)) : 0;
+      lastTime = now;
+      if (!reducedMotion && advance) {
+        elapsedRef.current += dt;
+      }
+      const elapsedSec = elapsedRef.current;
       const yaw = reducedMotion ? baseYaw : baseYaw + elapsedSec * 0.055;
 
       ctx.clearRect(0, 0, width, height);
 
-      // Large horizon globe: center sits well below the bottom edge
-      const radius = Math.min(width * 0.56, Math.max(340, height * 2.15));
+      const radius =
+        width < 520
+          ? width * 0.88
+          : Math.min(width * 0.56, Math.max(340, height * 2.15));
       const cx = width * 0.5;
-      const topPadding = Math.min(72, height * 0.26);
+      const topPadding = Math.min(28, height * 0.12);
       const cy = radius + topPadding;
 
-      // Soft atmospheric cobalt aura contained smoothly inside the globe horizon (zero rectangular box edge!)
       const auraR = Math.min(width * 0.44, radius * 0.9);
       const aura = ctx.createRadialGradient(
         cx,
@@ -185,15 +178,14 @@ export const GlobeHorizon: React.FC = () => {
         cy - radius * 0.65,
         auraR,
       );
-      aura.addColorStop(0, 'rgba(37, 99, 235, 0.14)');
-      aura.addColorStop(0.55, 'rgba(37, 99, 235, 0.045)');
+      aura.addColorStop(0, 'rgba(37, 99, 235, 0.13)');
+      aura.addColorStop(0.55, 'rgba(37, 99, 235, 0.04)');
       aura.addColorStop(1, 'rgba(37, 99, 235, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(cx, cy - radius * 0.65, auraR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle sphere rim wash
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
@@ -201,7 +193,6 @@ export const GlobeHorizon: React.FC = () => {
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
-      // Inner crisp translucent globe body fill to separate from warm paper
       const bodyGrad = ctx.createRadialGradient(cx, cy - radius * 0.72, 20, cx, cy, radius);
       bodyGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
       bodyGrad.addColorStop(0.55, 'rgba(239, 246, 255, 0.34)');
@@ -212,7 +203,6 @@ export const GlobeHorizon: React.FC = () => {
       ctx.fill();
       ctx.restore();
 
-      // 1. Back-hemisphere dots first (soft mist blue)
       const frontDots: Array<{ x: number; y: number; r: number; alpha: number }> = [];
       for (let i = 0; i < SPHERE_POINTS.length; i += 1) {
         const rp = rotatePoint(SPHERE_POINTS[i], yaw, pitch);
@@ -220,7 +210,6 @@ export const GlobeHorizon: React.FC = () => {
         const sy = cy - rp.y * radius;
         if (sy > height + 10 || sy < -10 || sx < -10 || sx > width + 10) continue;
 
-        // Bottom vertical feather so points dissolve smoothly into page bottom
         const bottomFade = Math.max(0, Math.min(1, (height - sy) / 68));
         if (bottomFade <= 0.01) continue;
 
@@ -234,7 +223,6 @@ export const GlobeHorizon: React.FC = () => {
           ctx.fill();
         } else {
           const depth = rp.z;
-          // Crisp electric cobalt front dots with gentle depth scaling
           const rimBoost = Math.pow(1 - Math.abs(rp.z - 0.15), 2) * 0.16;
           const alpha = Math.min(0.86, (0.22 + depth * 0.56 + rimBoost) * bottomFade);
           const r = 1.2 + depth * 1.15;
@@ -242,7 +230,6 @@ export const GlobeHorizon: React.FC = () => {
         }
       }
 
-      // 2. Great-circle arcs & traveling light pulses
       const arcSteps = 44;
       for (let aIdx = 0; aIdx < ARCS.length; aIdx += 1) {
         const [fromIdx, toIdx, phaseOffset] = ARCS[aIdx];
@@ -270,7 +257,6 @@ export const GlobeHorizon: React.FC = () => {
         }
         if (!anyVisible) continue;
 
-        // Draw delicate static arc hairline
         for (let s = 0; s < arcSteps; s += 1) {
           const p0 = arcPts[s];
           const p1 = arcPts[s + 1];
@@ -288,7 +274,6 @@ export const GlobeHorizon: React.FC = () => {
           ctx.stroke();
         }
 
-        // Draw flowing light pulse along the arc
         if (!reducedMotion) {
           const headT = (elapsedSec * 0.22 + phaseOffset) % 1;
           const tailLen = 0.24;
@@ -301,7 +286,10 @@ export const GlobeHorizon: React.FC = () => {
             const p1 = arcPts[s + 1];
             if (!p0.visible && !p1.visible) continue;
             const segT = (s + 0.5) / arcSteps;
-            const progressInTail = Math.max(0, Math.min(1, (segT - tailStart) / (headT - tailStart + 0.001)));
+            const progressInTail = Math.max(
+              0,
+              Math.min(1, (segT - tailStart) / (headT - tailStart + 0.001)),
+            );
             const avgZ = (p0.z + p1.z) * 0.5;
             const bottomFade = Math.max(0, Math.min(1, (height - (p0.y + p1.y) * 0.5) / 52));
             const alpha = Math.pow(progressInTail, 1.4) * (avgZ > 0 ? 0.78 : 0.22) * bottomFade;
@@ -315,7 +303,6 @@ export const GlobeHorizon: React.FC = () => {
             ctx.stroke();
           }
 
-          // Luminous bead at pulse head
           const headIdx = Math.min(arcSteps, Math.round(headT * arcSteps));
           const hp = arcPts[headIdx];
           if (hp && hp.visible && hp.z > -0.1) {
@@ -332,7 +319,6 @@ export const GlobeHorizon: React.FC = () => {
         }
       }
 
-      // 3. Draw front hemisphere dots crisp on top
       for (let i = 0; i < frontDots.length; i += 1) {
         const d = frontDots[i];
         ctx.beginPath();
@@ -341,7 +327,6 @@ export const GlobeHorizon: React.FC = () => {
         ctx.fill();
       }
 
-      // 4. Draw key city nodes with subtle glowing rings
       for (let i = 0; i < CITY_VECTORS.length; i += 1) {
         const rp = rotatePoint(CITY_VECTORS[i], yaw, pitch);
         if (rp.z <= 0.05) continue;
@@ -365,34 +350,72 @@ export const GlobeHorizon: React.FC = () => {
         ctx.stroke();
       }
 
-      // Soft bottom warm-paper veil so globe melts into #F5F2EB cleanly
-      const veil = ctx.createLinearGradient(0, height - 76, 0, height);
+      const veil = ctx.createLinearGradient(0, height - 72, 0, height);
       veil.addColorStop(0, 'rgba(245, 242, 235, 0)');
       veil.addColorStop(1, 'rgba(245, 242, 235, 0.96)');
       ctx.fillStyle = veil;
-      ctx.fillRect(0, height - 76, width, 76);
+      ctx.fillRect(0, height - 72, width, 72);
 
-      if (!reducedMotion) {
-        rafId = window.requestAnimationFrame(drawFrame);
+      // Soft top dissolve so the globe aura never shows a hard horizontal canvas seam
+      const topVeil = ctx.createLinearGradient(0, 0, 0, 28);
+      topVeil.addColorStop(0, 'rgba(245, 242, 235, 0.98)');
+      topVeil.addColorStop(1, 'rgba(245, 242, 235, 0)');
+      ctx.fillStyle = topVeil;
+      ctx.fillRect(0, 0, width, 28);
+
+      if (!reducedMotion && advance) {
+        rafId = window.requestAnimationFrame((t) => drawFrame(t, true));
       }
     };
 
-    rafId = window.requestAnimationFrame(drawFrame);
+    const resize = () => {
+      width = Math.max(300, wrap.clientWidth || 1080);
+      height = Math.max(120, wrap.clientHeight || 260);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (reducedMotion) {
+        drawFrame(performance.now(), false);
+      }
+    };
+
+    resize();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => resize());
+      ro.observe(wrap);
+    }
+    window.addEventListener('resize', resize);
+
+    if (!reducedMotion) {
+      rafId = window.requestAnimationFrame((t) => drawFrame(t, true));
+    } else {
+      drawFrame(performance.now(), false);
+    }
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       ro?.disconnect();
     };
-  }, []);
+  }, [rafPaused]);
 
   const currentItem = LIVE_FEED_ITEMS[feedIdx];
 
   return (
-    <div ref={wrapRef} className="lc4-globe-horizon" aria-label="全球分身实时引荐网络">
+    <div
+      ref={wrapRef}
+      className={`lc4-globe-horizon ${submerged ? 'is-submerged' : ''}`}
+      aria-label="全球分身实时引荐网络"
+      aria-hidden={submerged}
+    >
       <canvas ref={canvasRef} className="lc4-globe-canvas" aria-hidden="true" />
-      <div className="lc4-globe-pill-anchor">
-        <div key={feedIdx} className="lc4-globe-live-pill" role="status" aria-live="polite">
+      <div className="lc4-globe-micro-anchor">
+        <div key={feedIdx} className="lc4-globe-micro-line" role="status" aria-live="polite">
           <i className="lc4-globe-live-dot" aria-hidden="true" />
           <span className="lc4-globe-live-time">{currentItem.time}</span>
           <span className="lc4-globe-live-sep" aria-hidden="true">·</span>
