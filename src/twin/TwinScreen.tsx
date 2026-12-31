@@ -1515,6 +1515,8 @@ export default function TwinScreen() {
                     );
                   } else if (act.type === "browser") {
                     await handleOpenCloudBrowser(act.url || "https://x.com/home");
+                  } else if (act.type === "link" && act.url?.startsWith("https://")) {
+                    window.open(act.url, "_blank", "noopener");
                   }
                 }}
                 onAttachFiles={async (files) => {
