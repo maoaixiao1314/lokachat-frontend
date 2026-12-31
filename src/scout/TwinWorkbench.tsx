@@ -22,7 +22,6 @@ import {
   type TwinV2Similarity,
 } from "./scoutApi";
 import TwinGrowthModal from "./TwinGrowthModal";
-import MagicTvChannel from "./MagicTvChannel";
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
 import { LokaBrandMark } from "../tv/Icons";
 import "./scout.css";
@@ -89,7 +88,7 @@ const DEFAULT_SIM: TwinV2Similarity = {
   breakdown: {},
 };
 
-type WorkspaceMode = "tv" | "chat" | "people" | "lokaworld" | "cashflow" | "messages";
+type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -587,38 +586,17 @@ export default function TwinWorkbench({
 
   return (
     <div className="wb-shell">
-      {/* ── Ultra-clean Global Top Bar: ONLY 2 Primary Views (Channel | My Twin) ── */}
+      {/* ── Ultra-clean Global Top Bar: Pure 1:1 Twin (no Channel / Studio clutter) ── */}
       {!loading && !onboardingOpen && (
         <header className="wb-global-bar">
           <div className="wb-global-left">
             <button
               type="button"
               className="wb-brand-link"
-              onClick={() => setMode("tv")}
+              onClick={() => setMode("chat")}
             >
               <LokaBrandMark size={22} />
               <span>LokaChat</span>
-            </button>
-          </div>
-
-          <div className="wb-mode-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "tv"}
-              className={`wb-mode-tab ${mode === "tv" ? "is-active" : ""}`}
-              onClick={() => setMode("tv")}
-            >
-              {tr("频道", "Channel")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode !== "tv"}
-              className={`wb-mode-tab ${mode !== "tv" ? "is-active" : ""}`}
-              onClick={() => setMode("chat")}
-            >
-              {tr("我的分身", "My Twin")}
             </button>
           </div>
 
@@ -818,18 +796,6 @@ export default function TwinWorkbench({
                 </div>
               </section>
             </main>
-          ) : mode === "tv" ? (
-            /* ── Real 15D-Powered Magic TV Channel (Personalized Experts + Live Voice Interrupt) ── */
-            <MagicTvChannel
-              api={api}
-              twinName={twinName}
-              similarityPct={similarity.similarity_pct}
-              onOpenTwinModal={() => setTwinModalOpen(true)}
-              onFindPeople={(q) => {
-                setMode("people");
-                void runSearch(q);
-              }}
-            />
           ) : mode === "lokaworld" ? (
             /* ── Full-bleed LokaWorld Embed (minimal floating strip, no left sidebar) ── */
             <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", background: "#0b111b" }}>
@@ -927,8 +893,8 @@ export default function TwinWorkbench({
                               </div>
                               <div>
                                 {tr(
-                                  "• 我有持续成长的 15D 识海，会把你的目标、偏好与重要经历记下来。\n• 经你批准，我可以连接你的邮箱和日历、帮你找人核验，或在频道里代表你与专家讨论。",
-                                  "• I keep a living 15D Memory Sea of your goals, preferences, and key context.\n• With your approval, I can connect your email & calendar, scout people, or represent you in the Channel.",
+                                  "• 我有持续成长的 15D 识海，会把你的目标、偏好与重要经历记下来。\n• 经你批准，我可以连接你的邮箱和日历、帮你找人核验，并用云端浏览器替你处理事务。",
+                                  "• I keep a living 15D Memory Sea of your goals, preferences, and key context.\n• With your approval, I can connect your email & calendar, scout people, and run tasks in my cloud browser.",
                                 )}
                               </div>
                             </div>
