@@ -11,6 +11,12 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # Compress JS/CSS/JSON responses (~3.7x smaller over mobile networks)
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
     # Reading a repository and taking notes on it is a model call, sometimes several.
     # nginx's default 60s cuts those off mid-answer and the page shows a failure for work
     # that was going to succeed.
