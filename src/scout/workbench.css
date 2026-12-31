@@ -2162,3 +2162,600 @@
     display: none;
   }
 }
+
+/* ============================================================================
+ * Muse-Style Single Continuous Chat + Floating Top Mascot + Profile/Memory Sheet
+ * ============================================================================ */
+
+.muse-chat-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+/* Floating Twin Mascot hovering at top-center above the chat stream */
+.muse-float-dock {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 55%, rgba(255, 255, 255, 0) 100%);
+}
+.muse-float-avatar-btn {
+  pointer-events: auto;
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 180ms ease;
+}
+.muse-float-avatar-btn:hover {
+  transform: translateY(-2px);
+}
+.muse-float-avatar-btn img {
+  width: 72px;
+  height: 72px;
+  border-radius: 999px;
+  object-fit: contain;
+  background: #f5f6f8;
+  padding: 4px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.16);
+}
+.muse-float-name-pill {
+  margin-top: -12px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #0f1115;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+}
+
+.muse-chat-wrap {
+  max-width: 680px !important;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 18px 18px !important;
+}
+.muse-chat-stream {
+  padding-top: 6px;
+  gap: 12px;
+}
+.muse-proactive-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.wb-msg-row.is-twin .muse-bubble {
+  background: #f2f3f5 !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #111318 !important;
+  border-radius: 18px !important;
+  padding: 13px 16px !important;
+  font-size: 14.5px;
+  line-height: 1.62;
+}
+.wb-msg-row.is-user .muse-bubble {
+  background: #111318 !important;
+  color: #ffffff !important;
+  border-radius: 18px !important;
+  padding: 12px 16px !important;
+  font-size: 14.5px;
+}
+
+.muse-name-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.muse-name-chip {
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: #0f1115;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+.muse-name-chip:hover {
+  background: #111318;
+  border-color: #111318;
+  color: #ffffff;
+}
+
+/* Inline App-Connect Card right in chat (exact Muse pattern) */
+.muse-inline-apps {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 390px;
+  background: #f2f3f5;
+  border-radius: 20px;
+  padding: 14px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.muse-inline-apps-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: #111318;
+  padding: 0 4px 2px;
+}
+.muse-inline-app-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: none;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+.muse-inline-app-row:hover {
+  background: #fafbfd;
+  transform: translateY(-1px);
+}
+.muse-app-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.muse-app-badge.is-mail {
+  background: #fef2f2;
+  color: #dc2626;
+}
+.muse-app-badge.is-cal {
+  background: #eff6ff;
+  color: #2563eb;
+}
+.muse-app-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.muse-app-meta strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #0f1115;
+}
+.muse-app-meta small {
+  font-size: 12px;
+  color: #6b7280;
+}
+.muse-app-arrow {
+  font-size: 18px;
+  color: #9ca3af;
+}
+
+.muse-composer-dock {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #ffffff 28%) !important;
+  padding-top: 12px;
+}
+.muse-composer {
+  background: #f5f6f8 !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 22px !important;
+  box-shadow: none !important;
+}
+.muse-composer textarea {
+  background: transparent !important;
+}
+
+/* ── Muse Profile / Memory / Activity / Browser Sheet Modal ── */
+.muse-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(15, 17, 21, 0.36);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.muse-sheet {
+  width: 100%;
+  max-width: 460px;
+  max-height: 88vh;
+  background: #ffffff;
+  border-radius: 28px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 28px 72px -18px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: max-width 200ms ease;
+}
+.muse-sheet.is-wide {
+  max-width: 1040px;
+}
+.muse-sheet-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px 4px;
+  flex-shrink: 0;
+}
+.muse-sheet-top-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: #0f1115;
+}
+.muse-icon-circle {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 !important;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  color: #0f1115;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+.muse-icon-circle:hover {
+  background: #f5f6f8;
+}
+
+.muse-sheet-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 20px 14px;
+  flex-shrink: 0;
+}
+.muse-hero-avatar-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.muse-hero-avatar-btn img {
+  width: 88px;
+  height: 88px;
+  border-radius: 999px;
+  object-fit: contain;
+  background: #f5f6f8;
+  padding: 6px;
+}
+.muse-avatar-edit-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: #0f1115;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+.muse-hero-name {
+  margin: 10px 0 3px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #0f1115;
+}
+.muse-hero-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.muse-icon-bar {
+  margin-top: 16px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+.muse-icon-tab {
+  height: 40px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #525866;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+.muse-icon-tab:hover {
+  color: #0f1115;
+}
+.muse-icon-tab.is-active {
+  background: #f1f3f6;
+  color: #0f1115;
+}
+
+.muse-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 20px 24px;
+}
+.muse-section-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f1115;
+  margin-bottom: 10px;
+}
+.muse-edit-full-btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 14px;
+  border: none;
+  background: #f3f4f6;
+  color: #0f1115;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+.muse-edit-full-btn:hover {
+  background: #e9ecef;
+}
+
+/* Muse Side-by-Side Gradient Cards: 人设 (purple mist) + 记忆 (deep teal) */
+.muse-card-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.muse-grad-card {
+  height: 172px;
+  border-radius: 22px;
+  border: none;
+  padding: 18px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.muse-grad-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.25);
+}
+.muse-grad-card.is-persona {
+  background: radial-gradient(circle at 80% 10%, #b59ac9 0%, #866699 55%, #634974 100%);
+}
+.muse-grad-card.is-memory {
+  background: radial-gradient(circle at 85% 15%, #1d6b87 0%, #0f445c 52%, #0a2d3d 100%);
+}
+.muse-grad-card strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.muse-grad-card span {
+  display: block;
+  font-size: 12.5px;
+  opacity: 0.86;
+}
+.muse-grad-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.muse-persona-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.muse-field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #525866;
+  margin-bottom: 5px;
+}
+
+.muse-activity-list,
+.muse-perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.muse-activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 2px;
+}
+.muse-activity-dot {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #8e94a4;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.muse-activity-row strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: #0f1115;
+}
+.muse-activity-row p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.muse-perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f7f8fa;
+}
+.muse-perm-row strong {
+  display: block;
+  font-size: 13.5px;
+  color: #0f1115;
+}
+.muse-perm-row p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.muse-browser-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.muse-browser-preview {
+  position: relative;
+  height: 210px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #bfe3ff 0%, #99cfff 100%);
+  padding: 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.muse-browser-window {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  position: relative;
+}
+.muse-browser-dots {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  display: flex;
+  gap: 4px;
+}
+.muse-browser-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+.muse-browser-dots span:nth-child(1) { background: #f87171; }
+.muse-browser-dots span:nth-child(2) { background: #fbbf24; }
+.muse-browser-dots span:nth-child(3) { background: #34d399; }
+.muse-browser-window img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+.muse-browser-bar-mock {
+  width: 68%;
+  height: 14px;
+  border-radius: 999px;
+  background: #f1f5f9;
+}
+.muse-browser-open-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: none;
+  background: #ffffff;
+  color: #0f1115;
+  font-size: 13px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+.muse-browser-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: #6b7280;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .muse-sheet-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .muse-sheet {
+    max-width: 100%;
+    max-height: 94vh;
+    border-radius: 26px 26px 0 0;
+  }
+  .wb-global-right .wb-nora-pill {
+    display: none;
+  }
+}

@@ -32,7 +32,7 @@ const LOKAWORLD_URL =
   (import.meta.env.VITE_LOKAWORLD_EMBED_URL as string | undefined)?.trim() ||
   "https://world.loka.global/#studio";
 
-const NAME_PRESETS = ["Nora", "Atlas", "Lin", "Milo"];
+const NAME_PRESETS = ["Aurelia", "Nora", "Atlas", "Lin"];
 const ROLES = [
   { id: "Founder", zh: "创始人", en: "Founder" },
   { id: "Investor", zh: "投资者", en: "Investor" },
@@ -124,8 +124,9 @@ export default function TwinWorkbench({
   const [chatBusy, setChatBusy] = useState(false);
   const [chatStepHint, setChatStepHint] = useState("");
 
-  // Unified WorkBuddy + Magic TV mode: default = "tv" (real 15D-powered Magic TV Channel)
-  const [mode, setMode] = useState<WorkspaceMode>("tv");
+  // Muse-style single continuous chat is the default home; Channel is one click away in the top bar
+  const [mode, setMode] = useState<WorkspaceMode>("chat");
+  const [namedJustNow, setNamedJustNow] = useState(false);
   const [twinModalOpen, setTwinModalOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [obStep, setObStep] = useState(1);
@@ -209,12 +210,8 @@ export default function TwinWorkbench({
       setBets(v2.bets || []);
       setActiveBias(v2.profile.bias || "evidence");
       seedOnboarding(v2.profile);
-      // ONLY show 3-step onboarding for genuinely brand-new blank accounts (0 memories, not onboarded, no goal)
-      if (!v2.profile.onboarded && !v2.profile.goal && (v2.memory_count || 0) === 0) {
-        // The suggested name is for new accounts only; an existing user must never be renamed to it.
-        if (!v2.profile.twin_name) setObName("Nora");
-        setOnboardingOpen(true);
-      }
+      // Muse-style zero-friction entry: never block users with a 3-step onboarding modal;
+      // the Twin greets and asks for its name conversationally right inside the single chat window.
       if (src) setSources(src);
       setOauthGrants(grants);
       setRooms(rm.rooms);
@@ -292,6 +289,10 @@ export default function TwinWorkbench({
   const sendTwinChat = async (overrideText?: string) => {
     const text = (overrideText ?? chatInput).trim();
     if (!text || !twinId || chatBusy) return;
+    // If Twin is still unnamed and user enters a short name reply, save it automatically like Muse
+    if (!profile.twin_name && text.length <= 16 && !/[？?。!！\n]/.test(text)) {
+      void pickMuseName(text);
+    }
     setChatInput("");
     setMode("chat");
     const optimisticUser: ThreadMessage = { kind: "said_by_user", at: new Date().toISOString(), text };
@@ -572,19 +573,17 @@ export default function TwinWorkbench({
           LokaWorld
         </button>
       </div>
-      <button
-        type="button"
-        className="wb-mascot-corner"
-        onClick={() => setTwinModalOpen(true)}
-        title={tr(`${twinName} · ${similarity.similarity_pct}% 相似 · 点击查看分身成长与 15D 识海`, `${twinName} · ${similarity.similarity_pct}% match · Open Twin Growth & 15D Sea`)}
-      >
-        <img src="/twin-mascot.webp" alt={twinName} />
-        <span className="wb-mascot-pct-badge">{similarity.similarity_pct}%</span>
-      </button>
     </div>
   );
 
-  const showSidebar = mode === "chat" && !onboardingOpen;
+  const pickMuseName = async (chosen: string) => {
+    const clean = chosen.trim();
+    if (!clean) return;
+    await handleSaveProfile({ twin_name: clean, onboarded: true });
+    setNamedJustNow(true);
+  };
+
+  const showSidebar = false;
 
   return (
     <div className="wb-shell">
@@ -871,31 +870,111 @@ export default function TwinWorkbench({
               />
             </div>
           ) : mode === "chat" ? (
-            /* ── Default WorkBuddy Home: Real Twin Chat + History + Top-Right Peeking Mascot on Composer ── */
-            <div className="wb-chat-wrap">
-              {chatMessages.length === 0 ? (
-                <div style={{ margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "24px 0" }}>
-                  <img
-                    src="/twin-mascot.webp"
-                    alt={twinName}
-                    onClick={() => setTwinModalOpen(true)}
-                    style={{
-                      width: 108,
-                      height: 108,
-                      objectFit: "contain",
-                      cursor: "pointer",
-                      filter: "drop-shadow(0 12px 28px rgba(15, 23, 42, 0.12))",
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="wb-chat-stream">
+            /* ── Muse-Style Single Continuous Twin Chat with Floating Top-Center Mascot ── */
+            <div className="muse-chat-stage">
+              {/* Floating Twin Mascot hovering above the chat stream (click opens Muse Profile/Memory Sheet) */}
+              <div className="muse-float-dock">
+                <button
+                  type="button"
+                  className="muse-float-avatar-btn"
+                  onClick={() => setTwinModalOpen(true)}
+                  title={tr("查看分身人设、15D 识海与云端浏览器", "Open Twin Persona, 15D Memory Sea & Browser")}
+                >
+                  <img src="/twin-mascot.webp" alt={twinName} />
+                  <span className="muse-float-name-pill">{twinName}</span>
+                </button>
+              </div>
+
+              <div className="wb-chat-wrap muse-chat-wrap">
+                <div className="wb-chat-stream muse-chat-stream">
+                  {/* Proactive Muse-style Twin greeting & inline naming when chat is fresh or unnamed */}
+                  {(chatMessages.length === 0 || !profile.twin_name || namedJustNow) && (
+                    <div className="muse-proactive-stack">
+                      <div className="wb-msg-row is-twin">
+                        <div className="wb-msg-bubble muse-bubble">
+                          {tr(
+                            "你好，我是你的 1:1 数字分身。你想怎么称呼我？随时都可以改。",
+                            "Hi, I’m your 1:1 Digital Twin. What would you like to call me? You can change it anytime.",
+                          )}
+                        </div>
+                        {!profile.twin_name && (
+                          <div className="muse-name-chips">
+                            {NAME_PRESETS.map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                className="muse-name-chip"
+                                onClick={() => void pickMuseName(n)}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {(Boolean(profile.twin_name) || namedJustNow) && (
+                        <>
+                          <div className="wb-msg-row is-twin">
+                            <div className="wb-msg-bubble muse-bubble">
+                              {tr(`${twinName} 就这么定了，我很喜欢。`, `${twinName} it is — I like it.`)}
+                            </div>
+                          </div>
+                          <div className="wb-msg-row is-twin">
+                            <div className="wb-msg-bubble muse-bubble">
+                              <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                                {tr("关于我，有几点你可以了解：", "A few things to know about me:")}
+                              </div>
+                              <div>
+                                {tr(
+                                  "• 我有持续成长的 15D 识海，会把你的目标、偏好与重要经历记下来。\n• 经你批准，我可以连接你的邮箱和日历、帮你找人核验，或在频道里代表你与专家讨论。",
+                                  "• I keep a living 15D Memory Sea of your goals, preferences, and key context.\n• With your approval, I can connect your email & calendar, scout people, or represent you in the Channel.",
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Optional Inline App-Connect Card right in chat (exact Muse pattern) */}
+                          <div className="muse-inline-apps">
+                            <div className="muse-inline-apps-title">
+                              {tr("关联你的应用（可选）", "Connect your apps (optional)")}
+                            </div>
+                            <button
+                              type="button"
+                              className="muse-inline-app-row"
+                              onClick={() => void handleConnectOAuth("mail")}
+                            >
+                              <span className="muse-app-badge is-mail">M</span>
+                              <span className="muse-app-meta">
+                                <strong>Gmail</strong>
+                                <small>{tr("管理收件箱，识别真实往来联系人", "Read inbox & real contacts")}</small>
+                              </span>
+                              <span className="muse-app-arrow">›</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="muse-inline-app-row"
+                              onClick={() => void handleConnectOAuth("calendar")}
+                            >
+                              <span className="muse-app-badge is-cal">31</span>
+                              <span className="muse-app-meta">
+                                <strong>{tr("Google 日历", "Google Calendar")}</strong>
+                                <small>{tr("同步日程安排与会面对象", "Sync schedule & meetings")}</small>
+                              </span>
+                              <span className="muse-app-arrow">›</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {chatMessages.map((m, idx) => {
                     const isUser = m.kind === "said_by_user";
                     const body = m.text || "";
                     return (
                       <div key={`${m.at}-${idx}`} className={`wb-msg-row ${isUser ? "is-user" : "is-twin"}`}>
-                        <div className="wb-msg-bubble">{body}</div>
+                        <div className="wb-msg-bubble muse-bubble">{body}</div>
                         <span className="wb-msg-meta">
                           {isUser ? tr("我", "You") : twinName} · {m.at ? new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
                         </span>
@@ -904,33 +983,37 @@ export default function TwinWorkbench({
                   })}
                   {chatBusy && (
                     <div className="wb-msg-row is-twin">
-                      <div className="wb-msg-bubble" style={{ color: "#60758a" }}>
+                      <div className="wb-msg-bubble muse-bubble" style={{ color: "#60758a" }}>
                         {chatStepHint || `${twinName} ${tr("正在思考…", "is thinking…")}`}
                       </div>
                     </div>
                   )}
                   <div ref={chatBottomRef} />
                 </div>
-              )}
 
-              <div className="wb-chat-composer-dock">
-                {renderComposerTopRow()}
-                <div className="wb-composer">
-                  <textarea
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void sendTwinChat();
+                <div className="wb-chat-composer-dock muse-composer-dock">
+                  {renderComposerTopRow()}
+                  <div className="wb-composer muse-composer">
+                    <textarea
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          void sendTwinChat();
+                        }
+                      }}
+                      placeholder={
+                        !profile.twin_name
+                          ? tr("输入你想给我起的名字，或直接开始聊…", "Type a name for me, or just start chatting…")
+                          : tr(`给 ${twinName} 发消息…`, `Message ${twinName}…`)
                       }
-                    }}
-                    placeholder={tr(`和 ${twinName} 聊点什么…`, `Message ${twinName}…`)}
-                  />
-                  <div className="wb-composer-footer" style={{ justifyContent: "flex-end" }}>
-                    <button type="button" className="wb-send-btn" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendTwinChat()}>
-                      {chatBusy ? tr("思考中…", "Sending…") : tr("发送 →", "Send →")}
-                    </button>
+                    />
+                    <div className="wb-composer-footer" style={{ justifyContent: "flex-end" }}>
+                      <button type="button" className="wb-send-btn" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendTwinChat()}>
+                        {chatBusy ? tr("思考中…", "Sending…") : tr("发送 →", "Send →")}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1414,11 +1497,7 @@ export default function TwinWorkbench({
         onSaveProfile={handleSaveProfile}
         onConnectOAuth={handleConnectOAuth}
         onRevokeGrant={handleRevokeGrant}
-        onReplayOnboarding={() => {
-          seedOnboarding(profile);
-          setObStep(1);
-          setOnboardingOpen(true);
-        }}
+        onOpenBrowser={() => void openCloudBrowser("https://www.google.com")}
       />
 
       {/* ── On-demand Cloud Browser Drawer ── */}

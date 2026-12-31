@@ -11,20 +11,13 @@ import type {
   TwinV2Similarity,
 } from "./scoutApi";
 
-const OAUTH_ITEMS: { scope: string; label: string; bonus: string; descZh: string; descEn: string }[] = [
-  { scope: "mail", label: "Gmail", bonus: "+10%", descZh: "识别往来联系人与 1 跳熟人引荐路径", descEn: "Detect real contacts and 1-hop warm intro paths" },
-  { scope: "git", label: "GitHub", bonus: "+8%", descZh: "同步仓库、技术栈与真实开发记录", descEn: "Sync repos, technical depth & shipped work" },
-  { scope: "notion", label: "Notion", bonus: "+7%", descZh: "读取项目文档、交易备忘与判断准则", descEn: "Read project docs, memos & decision rules" },
-  { scope: "slack", label: "Slack", bonus: "+6%", descZh: "同步团队讨论上下文与推进进度", descEn: "Sync team discussion context & active priorities" },
-  { scope: "gdrive", label: "Google Drive", bonus: "+6%", descZh: "索引 BP、方案文档与调研材料", descEn: "Index decks, specs & research docs" },
-  { scope: "calendar", label: "Calendar", bonus: "+5%", descZh: "记录会面对象、频次与跟进节奏", descEn: "Track meeting counterparts & follow-up cadence" },
-];
-
-const PUBLIC_LINK_ITEMS: { key: string; titleZh: string; titleEn: string; bonus: string; placeholder: string; descZh: string; descEn: string }[] = [
-  { key: "linkedin", titleZh: "LinkedIn / 公开简介", titleEn: "LinkedIn / Public Profile", bonus: "+8%", placeholder: "https://linkedin.com/in/your-profile", descZh: "收集工作经历、岗位职责和经核实的业绩记录。", descEn: "Capture work history, roles & verified track record." },
-  { key: "x", titleZh: "X / 公开写作", titleEn: "X / Public Writing", bonus: "+7%", placeholder: "https://x.com/yourhandle", descZh: "了解你的写作风格、关注议题和思考方式。", descEn: "Learn your writing style, thesis & topics." },
-  { key: "github", titleZh: "GitHub / 公开主页", titleEn: "GitHub / Public Work", bonus: "+6%", placeholder: "https://github.com/yourname", descZh: "索引公开项目、技术深度与一手产出。", descEn: "Index public repos, technical depth & first-hand builds." },
-  { key: "notes", titleZh: "个人笔记或项目主页", titleEn: "Personal Notes / Site", bonus: "+6%", placeholder: "https://your-site-or-doc.com", descZh: "导入工作假设、交易标准和判断准则。", descEn: "Import working thesis, criteria & judgment rules." },
+const OAUTH_ITEMS: { scope: string; label: string; descZh: string; descEn: string }[] = [
+  { scope: "mail", label: "Gmail", descZh: "管理收件箱、识别真实往来联系人", descEn: "Read inbox & detect real 1-hop contacts" },
+  { scope: "calendar", label: "Google 日历", descZh: "同步日程安排与会面对象", descEn: "Sync schedule & meeting counterparts" },
+  { scope: "git", label: "GitHub", descZh: "同步仓库、技术栈与真实开发记录", descEn: "Sync repos & shipped work" },
+  { scope: "notion", label: "Notion", descZh: "读取项目文档与判断准则", descEn: "Read project docs & decision rules" },
+  { scope: "slack", label: "Slack", descZh: "同步团队讨论上下文", descEn: "Sync team discussion context" },
+  { scope: "gdrive", label: "Google Drive", descZh: "索引文档与调研材料", descEn: "Index docs & research materials" },
 ];
 
 const ROLES = [
@@ -47,6 +40,8 @@ const TONES = [
   { id: "Direct", zh: "直接", en: "Direct" },
 ];
 
+type SheetTab = "identity" | "activity" | "permissions" | "browser";
+
 export default function TwinGrowthModal({
   open,
   onClose,
@@ -59,7 +54,7 @@ export default function TwinGrowthModal({
   onSaveProfile,
   onConnectOAuth,
   onRevokeGrant,
-  onReplayOnboarding,
+  onOpenBrowser,
 }: {
   open: boolean;
   onClose: () => void;
@@ -72,11 +67,11 @@ export default function TwinGrowthModal({
   onSaveProfile: (patch: Partial<TwinV2Profile>) => Promise<void>;
   onConnectOAuth: (scope: string) => Promise<void>;
   onRevokeGrant: (grantId: string) => Promise<void>;
-  onReplayOnboarding: () => void;
+  onReplayOnboarding?: () => void;
+  onOpenBrowser?: () => void;
 }) {
-  // Future 3rd tab slot: "network" (关系网) reserved here for next phase
-  const [tab, setTab] = useState<"growth" | "sea">("growth");
-  const [editOpen, setEditOpen] = useState(false);
+  const [tab, setTab] = useState<SheetTab>("identity");
+  const [subView, setSubView] = useState<"cards" | "persona" | "sea">("cards");
   const [saving, setSaving] = useState(false);
   const [connectingScope, setConnectingScope] = useState("");
   const [name, setName] = useState(profile.twin_name || "");
@@ -85,65 +80,46 @@ export default function TwinGrowthModal({
   const [tone, setTone] = useState(profile.tone || "Brief");
   const [goal, setGoal] = useState(profile.goal || "");
   const [exclusions, setExclusions] = useState(profile.exclusions || "");
-  const [links, setLinks] = useState<Record<string, string>>(profile.manual_links || {});
 
   const seaClient = useMemo(
     () => twinClient({ getToken: getToken || (async () => null) }),
     [getToken],
   );
 
-  // Keep form fields synced whenever profile hydrates or modal opens
   useEffect(() => {
-    if (!open) return;
     setName(profile.twin_name || "");
     setRole(profile.role || "Founder");
     setBias(profile.bias || "evidence");
     setTone(profile.tone || "Brief");
     setGoal(profile.goal || "");
     setExclusions(profile.exclusions || "");
-    setLinks(profile.manual_links || {});
-  }, [open, profile]);
+  }, [profile, open]);
+
+  useEffect(() => {
+    if (!open) {
+      setTab("identity");
+      setSubView("cards");
+    }
+  }, [open]);
 
   if (!open) return null;
 
-  const connectedSet = new Set((sources?.connected || []).map((c) => c.scope));
+  const displayName = (profile.twin_name || "").trim() || tr("我的分身", "My Twin");
+  const todayStr = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 
-  const saveEdit = async () => {
+  const connectedMap = new Map<string, boolean>(
+    Object.entries(sources?.providers || {}).map(([k, v]) => [k, Boolean(v)]),
+  );
+  const memoryCount = sources?.memory_count || 0;
+
+  const savePersona = async () => {
     setSaving(true);
     try {
-      const nextName = name.trim();
-      await onSaveProfile({
-        // Left blank, the stored name stays as it is.
-        ...(nextName ? { twin_name: nextName } : {}),
-        role,
-        bias,
-        tone,
-        goal: goal.trim(),
-        exclusions: exclusions.trim(),
-      });
-      setEditOpen(false);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveLink = async (key: string) => {
-    const raw = (links[key] || "").trim();
-    if (raw && !/^https?:\/\//i.test(raw)) {
-      const fixed = `https://${raw}`;
-      const next = { ...links, [key]: fixed };
-      setLinks(next);
-      setSaving(true);
-      try {
-        await onSaveProfile({ manual_links: next });
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSaveProfile({ manual_links: { ...links } });
+      const trimmed = name.trim();
+      const patch: Partial<TwinV2Profile> = { role, bias, tone, goal, exclusions };
+      if (trimmed) patch.twin_name = trimmed;
+      await onSaveProfile(patch);
+      setSubView("cards");
     } finally {
       setSaving(false);
     }
@@ -158,324 +134,313 @@ export default function TwinGrowthModal({
     }
   };
 
+  const isSeaExpanded = tab === "identity" && subView === "sea";
+
   return (
-    <div className="wb-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="muse-sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div
-        className={`wb-modal ${tab === "sea" ? "is-sea" : ""}`}
+        className={`muse-sheet ${isSeaExpanded ? "is-wide" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="wb-modal-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span className="wb-dot" />
-            <strong style={{ fontSize: 14.5 }}>
-              {profile.twin_name || tr("我的分身", "My Twin")} · {tr("1:1 分身成长", "1:1 Twin Growth")}
-            </strong>
-          </div>
-
-          <div className="wb-modal-tabs" role="tablist">
+        {/* Top Bar: Close + Optional Back when inside 15D Sea */}
+        <div className="muse-sheet-top">
+          {tab === "identity" && subView !== "cards" ? (
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === "growth"}
-              className={`wb-modal-tab ${tab === "growth" ? "is-active" : ""}`}
-              onClick={() => setTab("growth")}
+              className="muse-icon-circle"
+              onClick={() => setSubView("cards")}
+              aria-label={tr("返回", "Back")}
             >
-              {tr("成长与授权", "Growth & Sources")}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
             </button>
+          ) : (
             <button
               type="button"
-              role="tab"
-              aria-selected={tab === "sea"}
-              className={`wb-modal-tab ${tab === "sea" ? "is-active" : ""}`}
-              onClick={() => setTab("sea")}
+              className="muse-icon-circle"
+              onClick={onClose}
+              aria-label={tr("关闭", "Close")}
             >
-              {tr("15D 识海", "15D Memory Sea")}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
             </button>
-          </div>
+          )}
 
-          <button type="button" className="wb-btn-sm" onClick={onClose} aria-label="Close">
-            ✕
+          {isSeaExpanded && (
+            <span className="muse-sheet-top-title">
+              {displayName} · {tr("15D 识海记忆", "15D Memory Sea")}
+            </span>
+          )}
+
+          <button
+            type="button"
+            className="muse-icon-circle"
+            onClick={onClose}
+            aria-label={tr("关闭", "Close")}
+            style={{ visibility: tab === "identity" && subView !== "cards" ? "visible" : "hidden" }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
-        <div className="wb-modal-body">
-          {tab === "growth" ? (
-            <>
-              <div className="wb-growth-hero">
-                <img src="/twin-mascot.webp" alt="Twin mascot" className="wb-growth-avatar" />
-                <div style={{ flex: 1, minWidth: 240 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                    <strong style={{ fontSize: 20 }}>{profile.twin_name || tr("我的分身", "My Twin")}</strong>
-                    <span className="wb-agent-tag">
-                      {profile.role || "Founder"} · {profile.bias || "evidence"}
+        {/* Muse Center Avatar + Name + Online Status (hidden only when 3D 15D Sea is expanded) */}
+        {!isSeaExpanded && (
+          <div className="muse-sheet-hero">
+            <button
+              type="button"
+              className="muse-hero-avatar-btn"
+              onClick={() => {
+                setTab("identity");
+                setSubView("persona");
+              }}
+              title={tr("编辑分身资料", "Edit Twin")}
+            >
+              <img src="/twin-mascot.webp" alt={displayName} />
+              <span className="muse-avatar-edit-dot" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                </svg>
+              </span>
+            </button>
+            <h2 className="muse-hero-name">{displayName}</h2>
+            <div className="muse-hero-status">
+              <span className="wb-dot" />
+              <span>
+                {tr("在线", "Online")} · {similarity.similarity_pct}% {tr("相似", "match")}
+              </span>
+            </div>
+
+            {/* Muse 4-Icon Segmented Pill Bar */}
+            <div className="muse-icon-bar" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "activity"}
+                className={`muse-icon-tab ${tab === "activity" ? "is-active" : ""}`}
+                onClick={() => { setTab("activity"); setSubView("cards"); }}
+                title={tr("动态", "Activity")}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="21" y2="18" />
+                  <circle cx="3.5" cy="6" r="1" fill="currentColor" />
+                  <circle cx="3.5" cy="12" r="1" fill="currentColor" />
+                  <circle cx="3.5" cy="18" r="1" fill="currentColor" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "permissions"}
+                className={`muse-icon-tab ${tab === "permissions" ? "is-active" : ""}`}
+                onClick={() => { setTab("permissions"); setSubView("cards"); }}
+                title={tr("授权与应用", "Permissions & Apps")}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "browser"}
+                className={`muse-icon-tab ${tab === "browser" ? "is-active" : ""}`}
+                onClick={() => { setTab("browser"); setSubView("cards"); }}
+                title={tr("云端浏览器", "Cloud Browser")}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <line x1="8" y1="21" x2="16" y2="21" />
+                  <line x1="12" y1="17" x2="12" y2="21" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "identity"}
+                className={`muse-icon-tab ${tab === "identity" ? "is-active" : ""}`}
+                onClick={() => { setTab("identity"); setSubView("cards"); }}
+                title={tr("人设与记忆", "Persona & Memory")}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+                  <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+                  <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+                  <path d="M2 12a10 10 0 0 1 18-6" />
+                  <path d="M2 16h.01" />
+                  <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+                  <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+                  <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+                  <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sheet Body */}
+        <div className="muse-sheet-body">
+          {tab === "identity" && subView === "cards" && (
+            <div className="muse-identity-home">
+              <div className="muse-section-label">{displayName}</div>
+              <button
+                type="button"
+                className="muse-edit-full-btn"
+                onClick={() => setSubView("persona")}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                </svg>
+                <span>{tr("编辑", "Edit")}</span>
+              </button>
+
+              {/* Two Muse-style Gradient Cards: 人设 + 记忆 (15D 识海) */}
+              <div className="muse-card-pair">
+                <button
+                  type="button"
+                  className="muse-grad-card is-persona"
+                  onClick={() => setSubView("persona")}
+                >
+                  <div>
+                    <strong>{tr("人设", "Persona")}</strong>
+                    <span>{tr("请谨慎访问", "Private profile")}</span>
+                  </div>
+                  <div className="muse-grad-foot">
+                    <span translate="no">{todayStr}</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                    </svg>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="muse-grad-card is-memory"
+                  onClick={() => setSubView("sea")}
+                >
+                  <div>
+                    <strong>{tr("记忆", "Memory")}</strong>
+                    <span>
+                      {memoryCount > 0
+                        ? tr(`15D 识海 · ${memoryCount} 条`, `15D Sea · ${memoryCount} nodes`)
+                        : tr("15D 识海 · 请谨慎访问", "15D Sea · Private")}
                     </span>
                   </div>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-                    <span className="wb-growth-pct">{similarity.similarity_pct}%</span>
-                    <span style={{ fontSize: 13.5, fontWeight: 600, color: "#2d4356" }}>
-                      {tr("与你 1:1 相似", "1:1 match with you")}
-                    </span>
+                  <div className="muse-grad-foot">
+                    <span translate="no">{todayStr}</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+                    </svg>
                   </div>
-                  <div className="wb-sim-track">
-                    <div className="wb-sim-fill" style={{ width: `${similarity.similarity_pct}%` }} />
-                  </div>
-                  <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "#556a7e", lineHeight: 1.5 }}>
-                    {tr(
-                      "每一次授权数据源、补充公开链接与找人校准，都会提升分身的 1:1 相似度，并直接增强每个嵌套 Agent 的准确度。",
-                      "Every authorized source, public link, and calibration step raises your Twin’s 1:1 similarity and improves every nested Agent.",
-                    )}
-                  </p>
-                  <div style={{ fontSize: 12, color: "#4c6278", marginBottom: 12 }}>
-                    <strong>{similarity.connected_count}</strong> {tr("个来源已链接", "sources linked")} ·{" "}
-                    <strong>
-                      {similarity.training_steps_done}/{similarity.training_steps_total}
-                    </strong>{" "}
-                    {tr("训练步骤", "training steps")} ·{" "}
-                    <strong>{similarity.traces_monitored}</strong> {tr("条识海痕迹", "traces monitored")}
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="wb-btn-sm is-primary"
-                      onClick={() => setEditOpen((v) => !v)}
-                    >
-                      {editOpen
-                        ? tr("收起个人资料编辑", "Hide profile editor")
-                        : tr("编辑分身资料", "Edit Twin profile")}
-                    </button>
-                    <button
-                      type="button"
-                      className="wb-btn-sm"
-                      onClick={() => {
-                        onClose();
-                        onReplayOnboarding();
-                      }}
-                    >
-                      ↺ {tr("重播 3 步设置", "Replay 3-step setup")}
-                    </button>
-                  </div>
-                </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "identity" && subView === "persona" && (
+            <div className="muse-persona-form">
+              <div className="muse-field">
+                <label>{tr("分身称呼", "Twin name")}</label>
+                <input
+                  className="wb-input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={tr("给你的分身起个名字", "Name your Twin")}
+                />
               </div>
 
-              {editOpen && (
-                <div className="wb-card" style={{ marginTop: 14 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b", marginBottom: 8 }}>
-                    {tr("分身名称与你的角色", "Twin name & your role")}
-                  </div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-                    <input
-                      className="wb-input"
-                      style={{ maxWidth: 180 }}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={tr("分身名字", "Twin name")}
-                    />
-                    {ROLES.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        className={`wb-lens-pill ${role === r.id ? "is-active" : ""}`}
-                        onClick={() => setRole(r.id)}
-                      >
-                        {tr(r.zh, r.en)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b", marginBottom: 8 }}>
-                    {tr("判断偏好与语气", "Judgment bias & tone")}
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-                    {BIASES.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        className={`wb-lens-pill ${bias === b.id ? "is-active" : ""}`}
-                        onClick={() => setBias(b.id)}
-                      >
-                        {tr(b.zh, b.en)}
-                      </button>
-                    ))}
-                    <span style={{ width: 10 }} />
-                    {TONES.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className={`wb-lens-pill ${tone === t.id ? "is-active" : ""}`}
-                        onClick={() => setTone(t.id)}
-                      >
-                        {tr(t.zh, t.en)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div style={{ display: "grid", gap: 10 }}>
-                    <input
-                      className="wb-input"
-                      value={goal}
-                      onChange={(e) => setGoal(e.target.value)}
-                      placeholder={tr("你当前最核心的目标或找人方向…", "Your current core goal or thesis…")}
-                    />
-                    <input
-                      className="wb-input"
-                      value={exclusions}
-                      onChange={(e) => setExclusions(e.target.value)}
-                      placeholder={tr("硬排除项（不要什么，逗号分隔，如：中介, 外包）", "Hard exclusions (comma-separated, e.g. broker, agency)")}
-                    />
-                    <div>
-                      <button type="button" className="wb-btn-sm is-primary" disabled={saving} onClick={saveEdit}>
-                        {saving ? tr("保存中…", "Saving…") : tr("保存配置", "Save profile")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginTop: 18 }}>
-                <div className="wb-card-head" style={{ marginBottom: 6 }}>
-                  <span className="wb-card-title">{tr("一键授权数据源（真实同步）", "One-click OAuth sources")}</span>
-                  <span style={{ fontSize: 12, color: "#60758a" }}>
-                    {tr("每个数据源直接提升 1:1 相似度并写入 15D 识海", "Each connected source boosts 1:1 similarity & 15D memory")}
-                  </span>
-                </div>
-                <div className="wb-sources-grid">
-                  {OAUTH_ITEMS.map((item) => {
-                    const isConnected = connectedSet.has(item.scope);
-                    return (
-                      <div key={item.scope} className="wb-source-card">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <strong style={{ fontSize: 13.5 }}>{item.label}</strong>
-                          <span className="wb-sim-chip">{isConnected ? tr("已连接 ✓", "Connected ✓") : item.bonus}</span>
-                        </div>
-                        <p style={{ margin: 0, fontSize: 12, color: "#556a7e" }}>{tr(item.descZh, item.descEn)}</p>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          {isConnected ? (
-                            <>
-                              <span style={{ fontSize: 12, color: "#166a47", fontWeight: 600 }}>
-                                ● {tr("已持久授权 · 自动同步中", "Authorized · Auto-syncing")}
-                              </span>
-                              <button
-                                type="button"
-                                style={{
-                                  background: "none",
-                                  border: "none",
-                                  color: "#6c7f93",
-                                  fontSize: 11.5,
-                                  cursor: "pointer",
-                                  textDecoration: "underline",
-                                  padding: 0,
-                                }}
-                                disabled={connectingScope === item.scope}
-                                onClick={() => void handleOAuth(item.scope)}
-                              >
-                                {connectingScope === item.scope ? tr("跳转中…", "Connecting…") : tr("更新授权", "Refresh")}
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="wb-btn-sm is-primary"
-                              disabled={connectingScope === item.scope}
-                              onClick={() => void handleOAuth(item.scope)}
-                            >
-                              {connectingScope === item.scope ? tr("跳转中…", "Connecting…") : tr("一键授权", "Connect")}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ marginTop: 18 }}>
-                <div className="wb-card-head" style={{ marginBottom: 6 }}>
-                  <span className="wb-card-title">{tr("关联公开链接", "Public profile links")}</span>
-                  <span style={{ fontSize: 12, color: "#60758a" }}>
-                    {tr("补充公开主页以加速冷启动", "Add public links to speed up cold-start")}
-                  </span>
-                </div>
-                <div className="wb-sources-grid">
-                  {PUBLIC_LINK_ITEMS.map((item) => (
-                    <div key={item.key} className="wb-source-card">
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong style={{ fontSize: 13.5 }}>{tr(item.titleZh, item.titleEn)}</strong>
-                        <span className="wb-sim-chip">{item.bonus}</span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: 12, color: "#556a7e" }}>{tr(item.descZh, item.descEn)}</p>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input
-                          className="wb-input"
-                          style={{ padding: "7px 10px", fontSize: 12.5 }}
-                          value={links[item.key] || ""}
-                          onChange={(e) => setLinks((prev) => ({ ...prev, [item.key]: e.target.value }))}
-                          placeholder={item.placeholder}
-                        />
-                        {links[item.key]?.trim() && /^https?:\/\//i.test(links[item.key].trim()) && (
-                          <a
-                            href={links[item.key].trim()}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="wb-btn-sm"
-                            style={{ textDecoration: "none" }}
-                            title={tr("打开链接", "Open link")}
-                          >
-                            ↗
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          className="wb-btn-sm is-primary"
-                          disabled={saving}
-                          onClick={() => void saveLink(item.key)}
-                        >
-                          {tr("保存并同步", "Save & Sync")}
-                        </button>
-                      </div>
-                    </div>
+              <div className="muse-field">
+                <label>{tr("你的身份", "Your role")}</label>
+                <div className="wb-chip-row" style={{ margin: "6px 0 0" }}>
+                  {ROLES.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={`wb-lens-pill ${role === r.id ? "is-active" : ""}`}
+                      onClick={() => setRole(r.id)}
+                    >
+                      {tr(r.zh, r.en)}
+                    </button>
                   ))}
                 </div>
               </div>
 
-              {oauthGrants.length > 0 && (
-                <div className="wb-card" style={{ marginTop: 18 }}>
-                  <div className="wb-card-head" style={{ marginBottom: 8 }}>
-                    <span className="wb-card-title">{tr("已授权外部应用", "Authorized external apps")}</span>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {oauthGrants.map((g) => (
-                      <div
-                        key={g.grant_id}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "8px 12px",
-                          background: "#f8fafc",
-                          borderRadius: 10,
-                          border: "1px solid #e6ecf3",
-                        }}
-                      >
-                        <div>
-                          <strong style={{ fontSize: 13 }}>{g.client_name}</strong>
-                          <div style={{ fontSize: 11.5, color: "#5c7084" }}>{g.scopes.join(" · ")}</div>
-                        </div>
-                        <button type="button" className="wb-btn-sm" onClick={() => void onRevokeGrant(g.grant_id)}>
-                          {tr("撤销授权", "Revoke")}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+              <div className="muse-field">
+                <label>{tr("判断偏好与语气", "Judgment lens & tone")}</label>
+                <div className="wb-chip-row" style={{ margin: "6px 0 0" }}>
+                  {BIASES.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={`wb-lens-pill ${bias === b.id ? "is-active" : ""}`}
+                      onClick={() => setBias(b.id)}
+                    >
+                      {tr(b.zh, b.en)}
+                    </button>
+                  ))}
+                  {TONES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`wb-lens-pill ${tone === t.id ? "is-active" : ""}`}
+                      onClick={() => setTone(t.id)}
+                    >
+                      {tr(t.zh, t.en)}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </>
-          ) : (
+              </div>
+
+              <div className="muse-field">
+                <label>{tr("当前阶段目标", "Current focus")}</label>
+                <textarea
+                  className="wb-input"
+                  rows={2}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  placeholder={tr("例如：推进 Pearl 推理验证与融资", "e.g. Shipping AI infra & raising seed")}
+                />
+              </div>
+
+              <div className="muse-field">
+                <label>{tr("不要推荐（排除项）", "Exclusions")}</label>
+                <input
+                  className="wb-input"
+                  value={exclusions}
+                  onChange={(e) => setExclusions(e.target.value)}
+                  placeholder={tr("例如：中介、纯挂名顾问", "e.g. brokers, title-only advisors")}
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+                <button type="button" className="wb-btn-sm" onClick={() => setSubView("cards")}>
+                  {tr("取消", "Cancel")}
+                </button>
+                <button type="button" className="wb-send-btn" disabled={saving} onClick={() => void savePersona()}>
+                  {saving ? tr("保存中…", "Saving…") : tr("保存人设", "Save")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "identity" && subView === "sea" && (
             <div className="wb-sea-host">
               {twinId ? (
                 <div className="tv2-root wb-sea-root">
                   <div className="tv2-memory-immersive wb-sea-inner">
                     <TwinSessionProvider value={{ client: seaClient, subject: null, getToken }}>
-                      <MemoryWorkspace twinId={twinId} onOpenOverview={() => setTab("growth")} />
+                      <MemoryWorkspace twinId={twinId} onOpenOverview={() => setSubView("persona")} />
                     </TwinSessionProvider>
                   </div>
                 </div>
@@ -484,6 +449,122 @@ export default function TwinGrowthModal({
                   {tr("正在初始化你的 15D 识海…", "Initializing your 15D Memory Sea…")}
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === "activity" && (
+            <div className="muse-activity-list">
+              <div className="muse-section-label">{tr("今天", "Today")}</div>
+              <div className="muse-activity-row">
+                <div className="muse-activity-dot">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="9" cy="9" r="3" />
+                    <circle cx="15" cy="9" r="3" />
+                    <circle cx="9" cy="15" r="3" />
+                    <circle cx="15" cy="15" r="3" />
+                  </svg>
+                </div>
+                <div>
+                  <strong>{tr("同步 15D 识海记忆", "Synced 15D Memory Sea")}</strong>
+                  <p>
+                    {tr(
+                      `当前已沉淀 ${memoryCount} 条个人记忆，相似度 ${similarity.similarity_pct}%`,
+                      `${memoryCount} personal memories indexed · ${similarity.similarity_pct}% similarity`,
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="muse-activity-row">
+                <div className="muse-activity-dot">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
+                  </svg>
+                </div>
+                <div>
+                  <strong>{tr("分身身份在线", "Twin identity active")}</strong>
+                  <p>{tr(`当前称呼：${displayName}`, `Current name: ${displayName}`)}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "permissions" && (
+            <div className="muse-perm-list">
+              <div className="muse-section-label">{tr("已关联的应用（可选）", "Connected apps (optional)")}</div>
+              {OAUTH_ITEMS.map((item) => {
+                const connected = connectedMap.get(item.scope) || false;
+                return (
+                  <div key={item.scope} className="muse-perm-row">
+                    <div>
+                      <strong>{item.label}</strong>
+                      <p>{tr(item.descZh, item.descEn)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className={`wb-btn-sm ${connected ? "" : "is-primary"}`}
+                      disabled={connectingScope === item.scope}
+                      onClick={() => void handleOAuth(item.scope)}
+                    >
+                      {connectingScope === item.scope
+                        ? tr("连接中…", "Connecting…")
+                        : connected
+                          ? tr("已连接 ✓", "Connected ✓")
+                          : tr("连接", "Connect")}
+                    </button>
+                  </div>
+                );
+              })}
+
+              {oauthGrants.length > 0 && (
+                <>
+                  <div className="muse-section-label" style={{ marginTop: 16 }}>
+                    {tr("已授权外部平台", "Authorized external apps")}
+                  </div>
+                  {oauthGrants.map((g) => (
+                    <div key={g.grant_id} className="muse-perm-row">
+                      <div>
+                        <strong>{g.client_name}</strong>
+                        <p>{g.scopes.join(" · ")}</p>
+                      </div>
+                      <button type="button" className="wb-btn-sm" onClick={() => void onRevokeGrant(g.grant_id)}>
+                        {tr("撤销", "Revoke")}
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === "browser" && (
+            <div className="muse-browser-tab">
+              <div className="muse-browser-preview">
+                <div className="muse-browser-window">
+                  <div className="muse-browser-dots">
+                    <span /><span /><span />
+                  </div>
+                  <img src="/twin-mascot.webp" alt={displayName} />
+                  <div className="muse-browser-bar-mock" />
+                </div>
+                <button
+                  type="button"
+                  className="muse-browser-open-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenBrowser?.();
+                  }}
+                >
+                  <span>{tr("打开浏览器", "Open Browser")}</span>
+                  <span>↗</span>
+                </button>
+              </div>
+              <p className="muse-browser-hint">
+                {tr(
+                  "分身拥有独立云端浏览器，可帮你查公开信息或辅助外联（仅在需要时启动）。",
+                  "Your Twin has an isolated cloud browser for public research and assisted outreach.",
+                )}
+              </p>
             </div>
           )}
         </div>
