@@ -1,53 +1,44 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LangSwitch, tr } from "../i18n";
-import {
-  twinClient,
-  type ChatSessionSummary,
-  type ThreadMessage,
-} from "../api/twin";
+import { twinClient, type ChatSessionSummary, type InlinePersonItem } from "../api/twin";
 import { createAgentApi, type AgentInlineAction } from "../twin/agentApi";
 import {
   createScoutApi,
+  isTakenOver,
   type OpenOAuthGrant,
   type ScoutBrowserSession,
   type ScoutEvidenceMatch,
-  type ScoutPlaybook,
   type ScoutRoom,
   type ScoutSearchResponse,
   type ScoutSourcesResponse,
-  type TwinV2Bet,
   type TwinV2IntentCard,
   type TwinV2Intervention,
   type TwinV2Profile,
-  type TwinV2Similarity,
 } from "./scoutApi";
-import TwinGrowthModal from "./TwinGrowthModal";
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
-import { LokaBrandMark } from "../tv/Icons";
+import TwinCard, { appName } from "./TwinCard";
+import TwinChat, { type ChatItem } from "./TwinChat";
+import TwinMemoryPage, { useTwinMemory } from "./TwinMemory";
 import "./scout.css";
 import "./workbench.css";
+import "./twin-app.css";
 
 const LOKAWORLD_URL =
   (import.meta.env.VITE_LOKAWORLD_EMBED_URL as string | undefined)?.trim() ||
   "https://world.loka.global/#studio";
 
-const NAME_PRESETS = ["Aurelia", "Nora", "Atlas", "Lin"];
-const ROLES = [
-  { id: "Founder", zh: "创始人", en: "Founder" },
-  { id: "Investor", zh: "投资者", en: "Investor" },
-  { id: "Operator", zh: "操盘手", en: "Operator" },
-  { id: "Researcher", zh: "研究员", en: "Researcher" },
-];
+/** The exchange refuses to be framed, so it always opens in its own tab. */
+const EXCHANGE_URL =
+  (import.meta.env.VITE_LOKA_EXCHANGE_URL as string | undefined)?.trim() || "https://exchange.loka.global/";
+
+/** Looking in its own memory is part of answering, not a step worth listing. */
+const QUIET_TOOLS = new Set(["recall_memory", "search_chat_history"]);
+
 const BIASES = [
   { id: "evidence", zh: "先校对证据", en: "Evidence-first" },
   { id: "demand", zh: "优先能聊上", en: "Fast signal" },
   { id: "owner", zh: "一线负责人", en: "Hands-on owner" },
   { id: "balanced", zh: "均衡", en: "Balanced" },
-];
-const TONES = [
-  { id: "Brief", zh: "简洁", en: "Brief" },
-  { id: "Warm", zh: "温暖", en: "Warm" },
-  { id: "Direct", zh: "直接", en: "Direct" },
 ];
 const QUICK_EXAMPLES = [
   {
@@ -79,18 +70,7 @@ const DEFAULT_PROFILE: TwinV2Profile = {
   updated_at: "",
 };
 
-const DEFAULT_SIM: TwinV2Similarity = {
-  similarity_pct: 36,
-  connected_count: 0,
-  training_steps_done: 1,
-  training_steps_total: 5,
-  traces_monitored: 0,
-  breakdown: {},
-};
-
-type WorkbenchChatMessage = ThreadMessage & { inlineActions?: AgentInlineAction[] };
-
-type WorkspaceMode = "chat" | "people" | "lokaworld" | "cashflow" | "messages";
+type WorkspaceMode = "chat" | "memory" | "people" | "lokaworld" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -105,38 +85,31 @@ export default function TwinWorkbench({
     [getToken],
   );
 
-  const [loading, setLoading] = useState(true);
+  const [boot, setBoot] = useState<"loading" | "ready" | "failed">("loading");
   const [twinId, setTwinId] = useState("");
   const [profile, setProfile] = useState<TwinV2Profile>(DEFAULT_PROFILE);
-  const [similarity, setSimilarity] = useState<TwinV2Similarity>(DEFAULT_SIM);
   const [intentCard, setIntentCard] = useState<TwinV2IntentCard | null>(null);
   const [interventions, setInterventions] = useState<TwinV2Intervention[]>([]);
-  const [bets, setBets] = useState<TwinV2Bet[]>([]);
   const [sources, setSources] = useState<ScoutSourcesResponse | null>(null);
   const [oauthGrants, setOauthGrants] = useState<OpenOAuthGrant[]>([]);
   const [rooms, setRooms] = useState<ScoutRoom[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
 
-  // Real Twin Chat state (preserves all existing sessions & messages!)
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string>("main");
-  const [chatMessages, setChatMessages] = useState<WorkbenchChatMessage[]>([]);
-  const [chatInput, setChatInput] = useState("");
-  const [chatBusy, setChatBusy] = useState(false);
-  const [chatStepHint, setChatStepHint] = useState("");
+  const [sessionId, setSessionId] = useState("main");
+  /** null until the history of the open conversation has arrived. */
+  const [messages, setMessages] = useState<ChatItem[] | null>(null);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [busySession, setBusySession] = useState("");
+  const [stepHint, setStepHint] = useState("");
+  /** The conversation on screen, for answers that arrive after the person moved to another. */
+  const openSession = useRef("main");
 
-  // Muse-style single continuous chat is the default home; Channel is one click away in the top bar
   const [mode, setMode] = useState<WorkspaceMode>("chat");
-  const [namedJustNow, setNamedJustNow] = useState(false);
-  const [twinModalOpen, setTwinModalOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [obStep, setObStep] = useState(1);
-  const [obName, setObName] = useState("");
-  const [obRole, setObRole] = useState("Founder");
-  const [obBias, setObBias] = useState("evidence");
-  const [obTone, setObTone] = useState("Brief");
-  const [obGoal, setObGoal] = useState("");
-  const [obExclusions, setObExclusions] = useState("");
+  const [cardOpen, setCardOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const memory = useTwinMemory(tClient, twinId);
+  const reloadMemory = memory.reload;
 
   // Find People Agent state
   const [query, setQuery] = useState("");
@@ -151,7 +124,7 @@ export default function TwinWorkbench({
   const [draftOpenId, setDraftOpenId] = useState<string | null>(null);
   const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
   const [sendingId, setSendingId] = useState<string | null>(null);
-  const [lockedToast, setLockedToast] = useState("");
+  const [toast, setToast] = useState("");
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [roomReply, setRoomReply] = useState("");
   const [copiedRoomId, setCopiedRoomId] = useState("");
@@ -171,31 +144,26 @@ export default function TwinWorkbench({
   const [intentAvoidDraft, setIntentAvoidDraft] = useState("");
 
   const searchAbort = useRef<AbortController | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
-  const loadChatSession = useCallback(
+  const loadHistory = useCallback(
     async (tid: string, sid: string) => {
-      if (!tid) return;
+      openSession.current = sid;
+      setSessionId(sid);
+      setMessages(null);
+      setHistoryFailed(false);
       try {
         const thread = await tClient.messages(tid, undefined, sid);
-        setChatMessages(thread.messages || []);
+        if (openSession.current === sid) setMessages(thread.messages || []);
       } catch {
-        // ignore if empty
+        // An empty thread here would greet someone with years of history as a stranger.
+        if (openSession.current === sid) setHistoryFailed(true);
       }
     },
     [tClient],
   );
 
-  const seedOnboarding = useCallback((p: TwinV2Profile) => {
-    setObName(p.twin_name || "");
-    setObRole(p.role || "Founder");
-    setObBias(p.bias || "evidence");
-    setObTone(p.tone || "Brief");
-    setObGoal(p.goal || "");
-    setObExclusions(p.exclusions || "");
-  }, []);
-
   const loadAll = useCallback(async () => {
+    setBoot("loading");
     try {
       const [v2, src, grants, rm] = await Promise.all([
         api.getV2State(),
@@ -205,43 +173,27 @@ export default function TwinWorkbench({
       ]);
       setTwinId(v2.twin_id);
       setProfile(v2.profile);
-      setSimilarity(v2.similarity);
       setIntentCard(v2.intent_card);
       setInterventions(v2.interventions || []);
-      setBets(v2.bets || []);
       setActiveBias(v2.profile.bias || "evidence");
-      seedOnboarding(v2.profile);
-      // Muse-style zero-friction entry: never block users with a 3-step onboarding modal;
-      // the Twin greets and asks for its name conversationally right inside the single chat window.
-      if (src) setSources(src);
+      setSources(src);
       setOauthGrants(grants);
       setRooms(rm.rooms);
-      setUnreadCount(rm.unread);
-
-      if (v2.twin_id) {
-        const [sessRes, msgRes] = await Promise.all([
-          tClient.sessions(v2.twin_id).catch(() => ({ sessions: [] })),
-          tClient.messages(v2.twin_id, undefined, "main").catch(() => null),
-        ]);
-        setSessions(sessRes.sessions || []);
-        if (msgRes?.messages) {
-          setChatMessages(msgRes.messages);
-        }
-      }
+      setBoot("ready");
+      void loadHistory(v2.twin_id, "main");
+      tClient.sessions(v2.twin_id).then((r) => setSessions(r.sessions || []), () => undefined);
     } catch {
-      // keep safe defaults
-    } finally {
-      setLoading(false);
+      setBoot("failed");
     }
-  }, [api, tClient, seedOnboarding]);
+  }, [api, tClient, loadHistory]);
 
   useEffect(() => {
     void loadAll();
-    // Show confirmation toast when returning from 1-click OAuth (?connected=mail etc.)
+    // Returning from an app's sign-in page (?connected=mail etc.)
     const sp = new URLSearchParams(window.location.search);
     const connected = sp.get("connected");
     if (connected) {
-      showToast(tr(`已成功连接 ${connected} ✓`, `Connected ${connected} ✓`));
+      showToast(tr(`已连接 ${appName(connected)}`, `Connected ${appName(connected)}`));
       sp.delete("connected");
       const nextUrl = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ""}${window.location.hash}`;
       window.history.replaceState({}, "", nextUrl);
@@ -249,122 +201,137 @@ export default function TwinWorkbench({
   }, [loadAll]);
 
   useEffect(() => {
-    if (mode === "chat") {
-      chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [chatMessages.length, mode]);
+    if (!menuOpen) return;
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", away);
+    };
+  }, [menuOpen]);
 
   const showToast = (msg: string) => {
-    setLockedToast(msg);
-    setTimeout(() => setLockedToast(""), 3200);
+    setToast(msg);
+    setTimeout(() => setToast(""), 3200);
   };
 
   const handleSaveProfile = async (patch: Partial<TwinV2Profile>) => {
     const v2 = await api.updateV2Profile(patch);
     setTwinId(v2.twin_id);
     setProfile(v2.profile);
-    setSimilarity(v2.similarity);
     setIntentCard(v2.intent_card);
     setInterventions(v2.interventions || []);
-    setBets(v2.bets || []);
     setActiveBias(v2.profile.bias || "evidence");
-    showToast(tr("分身配置已更新并同步至 15D 识海", "Twin profile saved & synced to 15D Memory Sea"));
+    showToast(tr("已保存", "Saved"));
   };
 
-  const finishOnboarding = async () => {
-    const name = obName.trim();
-    await handleSaveProfile({
-      // Left blank, the stored name stays as it is.
-      ...(name ? { twin_name: name } : {}),
-      role: obRole,
-      bias: obBias,
-      tone: obTone,
-      goal: obGoal.trim(),
-      exclusions: obExclusions.trim(),
-      onboarded: true,
-    });
-    setOnboardingOpen(false);
-    setObStep(1);
-  };
-
-  const sendTwinChat = async (overrideText?: string) => {
-    const text = (overrideText ?? chatInput).trim();
-    if (!text || !twinId || chatBusy) return;
-    // If Twin is still unnamed and user enters a short name reply, save it automatically like Muse
-    if (!profile.twin_name && text.length <= 16 && !/[？?。!！\n]/.test(text)) {
-      void pickMuseName(text);
-    }
-    setChatInput("");
+  const sendTwinChat = async (text: string) => {
+    if (!text || !twinId || busySession || messages === null) return;
+    const sid = sessionId;
+    const at = new Date().toISOString();
+    const add = (item: ChatItem) => {
+      if (openSession.current === sid) setMessages((prev) => [...(prev || []), item]);
+    };
     setMode("chat");
-    const optimisticUser: ThreadMessage = { kind: "said_by_user", at: new Date().toISOString(), text };
-    setChatMessages((prev) => [...prev, optimisticUser]);
-    setChatBusy(true);
-    setChatStepHint("");
+    add({ kind: "said_by_user", at, text });
+    setBusySession(sid);
+    setStepHint("");
+    const steps = new Map<string, string>();
+    let people: InlinePersonItem[] | undefined;
+    let peopleQuery: string | undefined;
+    let answer: { text: string; actions?: AgentInlineAction[] } | null = null;
     try {
-      const agentApi = createAgentApi(twinId, getToken);
-      let finalAnswer = "";
-      let finalActions: AgentInlineAction[] | undefined;
-      await agentApi.runAgentStream(
+      await createAgentApi(twinId, getToken).runAgentStream(
         text,
         {
           onStep: (step) => {
-            if (step?.title) setChatStepHint(step.title);
+            if (!step?.title) return;
+            setStepHint(step.title);
+            if (!QUIET_TOOLS.has(step.tool)) steps.set(step.id, step.title);
           },
           onWorkspace: (payload) => {
-            if (payload?.mode === "browser" && payload?.session) {
-              setBrowserSession({
-                session_id: payload.session.session_id,
-                twin_id: payload.session.twin_id,
-                provider: payload.session.provider,
-                status: payload.session.status,
-                current_url: payload.session.current_url,
-                live_view_url: payload.session.live_view_url,
-                needs_takeover_reason: payload.session.needs_takeover_reason,
-                error: payload.session.error,
-              });
+            if (payload?.mode === "results") {
+              const search = payload.search as { query?: string; matches?: InlinePersonItem[] } | undefined;
+              // The same eight the service keeps with the answer.
+              people = search?.matches?.slice(0, 8);
+              peopleQuery = search?.query;
+            } else if (payload?.mode === "browser" && payload.session) {
+              setBrowserErr("");
+              setBrowserSession(payload.session);
               setBrowserOpen(true);
             }
           },
-          onAnswer: (ans, actions) => {
-            finalAnswer = ans;
-            finalActions = actions;
+          onAnswer: (reply, actions) => {
+            answer = { text: reply, actions };
           },
         },
-        activeSessionId,
+        sid,
       );
-      const replyMsg: WorkbenchChatMessage = {
-        kind: "replied_by_twin",
-        at: new Date().toISOString(),
-        text: finalAnswer,
-        why_not: null,
-        inlineActions: finalActions,
-      };
-      setChatMessages((prev) => [...prev, replyMsg]);
-      tClient.sessions(twinId).then((r) => setSessions(r.sessions || [])).catch(() => {});
     } catch {
-      try {
-        // /tell takes no session id and writes to the main chat, so it can only stand in there.
-        if (activeSessionId !== "main") throw new Error("stream unavailable");
-        const res = await tClient.tell(twinId, text);
-        setChatMessages((prev) => [
-          ...prev,
-          { kind: "replied_by_twin", at: new Date().toISOString(), text: res.reply, bubbles: res.bubbles, why_not: null },
-        ]);
-      } catch (e2) {
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            kind: "replied_by_twin",
-            at: new Date().toISOString(),
-            text: tr("发送失败，请稍后重试。", "Failed to reply, please retry.") + ` (${String((e2 as Error)?.message || e2)})`,
-            why_not: null,
-          },
-        ]);
+      // Once an answer is in, a late error changes nothing.
+    }
+    try {
+      const got = answer as { text: string; actions?: AgentInlineAction[] } | null;
+      if (got) {
+        add({
+          kind: "replied_by_twin",
+          at: new Date().toISOString(),
+          text: got.text,
+          why_not: null,
+          people,
+          people_query: peopleQuery,
+          actions: got.actions,
+          steps: [...steps.values()],
+        });
+        tClient.sessions(twinId).then((r) => setSessions(r.sessions || []), () => undefined);
+        void reloadMemory();
+      } else if (openSession.current === sid) {
+        // It may already have acted, so the person decides whether to ask again.
+        const failed = steps.size
+          ? tr("连接断了，它可能已经做了一部分。先看看结果，再决定要不要重发。", "The connection dropped and part of it may be done. Check before sending again.")
+          : tr("没有发出去。", "This wasn't sent.");
+        setMessages((prev) => (prev || []).map((m) => (m.kind === "said_by_user" && m.at === at ? { ...m, failed } : m)));
       }
     } finally {
-      setChatBusy(false);
-      setChatStepHint("");
+      setBusySession("");
+      setStepHint("");
     }
+  };
+
+  const retrySend = (item: ChatItem) => {
+    setMessages((prev) => (prev || []).filter((m) => m !== item));
+    void sendTwinChat(item.text);
+  };
+
+  const answerAsk = async (askId: string, answer: string) => {
+    try {
+      await tClient.answerAsk(askId, answer);
+      setMessages((prev) => (prev || []).map((m) => (m.kind === "asked_by_twin" && m.ask_id === askId ? { ...m, answer } : m)));
+    } catch {
+      showToast(tr("没有成功，请再试一次", "That didn't work. Please try again"));
+    }
+  };
+
+  const readFiles = async (picked: File[]) => {
+    try {
+      const files = await Promise.all(picked.map(async (f) => ({ name: f.name, text: await f.text() })));
+      await tClient.upload(twinId, "docs", picked.length === 1 ? picked[0].name : tr(`${picked.length} 个文件`, `${picked.length} files`), files);
+      showToast(tr("收到，正在读。读完会记进记忆里", "Got it, reading now. What it learns goes into memory"));
+    } catch (e) {
+      showToast(String((e as Error)?.message || tr("文件没有传上去", "The file didn't upload")));
+    }
+  };
+
+  const startSession = () => {
+    const sid = `s_${Date.now().toString(36)}`;
+    openSession.current = sid;
+    setSessionId(sid);
+    setMessages([]);
+    setHistoryFailed(false);
+    setMode("chat");
   };
 
   const runSearch = async (overrideQuery?: string, overrideBias?: string) => {
@@ -484,18 +451,24 @@ export default function TwinWorkbench({
   };
 
   const handleConnectOAuth = async (scope: string) => {
-    const res = await api.connectSource(scope);
-    if (res.url) {
+    const res = await api.connectSource(scope).catch(() => null);
+    if (res?.url) {
       window.location.href = res.url;
     } else {
-      showToast(res.error || tr("该数据源尚未在服务器配置 OAuth", "OAuth not configured on server for this source"));
+      showToast(tr(`${appName(scope)} 暂时连不上`, `Can't connect ${appName(scope)} right now`));
     }
+  };
+
+  const handleDisconnect = async (scope: string) => {
+    await tClient.disconnect(twinId, scope);
+    setSources((prev) => prev && { ...prev, connected: prev.connected.filter((c) => c.scope !== scope) });
+    showToast(tr("已断开。之前记住的内容还在，可以在记忆里删", "Disconnected. What it already learned stays until you delete it in Memory"));
   };
 
   const handleRevokeGrant = async (grantId: string) => {
     await api.revokeOAuthGrant(grantId);
     setOauthGrants((prev) => prev.filter((g) => g.grant_id !== grantId));
-    showToast(tr("已撤销外部应用授权", "External app access revoked"));
+    showToast(tr("已断开", "Disconnected"));
   };
 
   const openCloudBrowser = async (url: string) => {
@@ -534,13 +507,19 @@ export default function TwinWorkbench({
     if (!twinId || !browserSession) return;
     setBrowserBusy(true);
     try {
-      const act = browserSession.status === "human_takeover" ? "takeover_resume" : "takeover_start";
+      const act = isTakenOver(browserSession) ? "takeover_resume" : "takeover_start";
       const sess = await api.browserAction(twinId, act);
       setBrowserSession(sess);
+    } catch {
+      showToast(tr("没有成功，请再试一次", "That didn't work. Please try again"));
     } finally {
       setBrowserBusy(false);
     }
   };
+
+  const refreshBrowser = useCallback(async () => {
+    setBrowserSession(await api.getBrowser(twinId));
+  }, [api, twinId]);
 
   const closeCloudBrowser = () => {
     setBrowserOpen(false);
@@ -549,259 +528,157 @@ export default function TwinWorkbench({
   };
 
   const activeRoom = rooms.find((r) => r.room_id === activeRoomId) || rooms[0] || null;
-  const twinName = profile.twin_name || tr("我的分身", "My Twin");
-
-  const renderComposerTopRow = () => (
-    <div className="wb-composer-toprow">
-      <div className="wb-composer-pills">
-        <button
-          type="button"
-          className={`wb-agent-pill ${mode === "people" ? "is-active" : ""}`}
-          onClick={() => setMode(mode === "people" ? "chat" : "people")}
-        >
-          <span className="wb-dot" style={{ width: 6, height: 6, boxShadow: "none" }} />
-          {tr("Find People", "Find People")}
-        </button>
-        <button
-          type="button"
-          className={`wb-agent-pill ${mode === "cashflow" ? "is-active" : ""}`}
-          onClick={() => setMode("cashflow")}
-        >
-          Cashflow Exchange <span className="wb-agent-tag">{tr("即将开放", "Next")}</span>
-        </button>
-        <button
-          type="button"
-          className={`wb-agent-pill ${mode === "lokaworld" ? "is-active" : ""}`}
-          onClick={() => setMode("lokaworld")}
-        >
-          LokaWorld
-        </button>
-      </div>
-    </div>
+  // "My Twin" is the service's stand-in for a Twin nobody has named yet.
+  const givenName = profile.twin_name === "My Twin" ? "" : profile.twin_name;
+  const twinName = givenName || tr("我的分身", "My Twin");
+  const busyHere = busySession === sessionId;
+  const known = memory.items?.length ?? 0;
+  const status = busySession
+    ? stepHint || tr("正在想…", "Thinking…")
+    : known
+      ? tr(`记得你 ${known} 件事`, `Remembers ${known} things about you`)
+      : tr("还在认识你", "Getting to know you");
+  const canConnect = ["mail", "calendar"].filter(
+    (scope) => sources?.providers?.[scope] && !sources.connected?.some((c) => c.scope === scope),
   );
 
-  const pickMuseName = async (chosen: string) => {
-    const clean = chosen.trim();
-    if (!clean) return;
-    await handleSaveProfile({ twin_name: clean, onboarded: true });
-    setNamedJustNow(true);
-  };
+  const nav: { id: WorkspaceMode; label: string; icon: string; dot?: string }[] = [
+    { id: "chat", label: tr("对话", "Chat"), icon: "M4 5h16v11H9l-5 4z" },
+    {
+      id: "memory",
+      label: tr("记忆", "Memory"),
+      icon: "M6 4h12v16l-6-4-6 4z",
+      dot: memory.toConfirm.length ? tr("有记忆等你确认", "Memories to confirm") : undefined,
+    },
+  ];
 
-  const showSidebar = false;
-
-  return (
-    <div className="wb-shell">
-      {/* ── Ultra-clean Global Top Bar: Pure 1:1 Twin (no Channel / Studio clutter) ── */}
-      {!loading && !onboardingOpen && (
-        <header className="wb-global-bar">
-          <div className="wb-global-left">
-            <button
-              type="button"
-              className="wb-brand-link"
-              onClick={() => setMode("chat")}
-            >
-              <LokaBrandMark size={22} />
-              <span>LokaChat</span>
-            </button>
-          </div>
-
-          <div className="wb-global-right">
-            <button
-              type="button"
-              className="wb-nora-pill"
-              onClick={() => setTwinModalOpen(true)}
-              title={tr("打开 1:1 分身成长与 15D 识海", "Open 1:1 Twin Growth & 15D Memory Sea")}
-            >
-              <span className="wb-dot" />
-              <span>{twinName}</span>
-              <span className="wb-sim-chip" translate="no">{similarity.similarity_pct}%</span>
-            </button>
-            <LangSwitch />
-            {onLogout && (
-              <button type="button" className="wb-btn-sm" onClick={onLogout}>
-                {tr("退出", "Sign out")}
-              </button>
+  if (boot !== "ready") {
+    return (
+      <div className="tw-app">
+        <main className="tw-page" style={{ gridColumn: "1 / -1" }}>
+          <div className="tw-col">
+            {boot === "loading" ? (
+              <p className="tw-state tw-mute" role="status">{tr("正在打开…", "Opening…")}</p>
+            ) : (
+              <div className="tw-state" role="alert">
+                <p>{tr("暂时连不上，你的对话和记忆都还在。", "Can't connect right now. Your chats and memories are safe.")}</p>
+                <div className="tw-row">
+                  <button type="button" className="tw-b is-primary" onClick={() => void loadAll()}>{tr("再试一次", "Try again")}</button>
+                  {onLogout && <button type="button" className="tw-b" onClick={onLogout}>{tr("退出登录", "Sign out")}</button>}
+                </div>
+              </div>
             )}
           </div>
-        </header>
-      )}
+        </main>
+      </div>
+    );
+  }
 
-      <div className="wb-layout wb-layout-under-bar">
-        {/* ── Left Sidebar ONLY shown in "My Twin" chat mode (never clutters Channel or LokaWorld!) ── */}
-        {showSidebar && (
-          <aside className="wb-sidebar wb-sidebar-slim">
-            <div className="wb-sidebar-head">
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b" }}>
-                {tr("历史对话", "Conversations")}
-              </span>
-              <button
-                type="button"
-                className="wb-btn-sm is-primary"
-                onClick={() => {
-                  const newSid = `s_${Date.now().toString(36)}`;
-                  setMode("chat");
-                  setActiveSessionId(newSid);
-                  setChatMessages([]);
-                }}
-              >
-                + {tr("新对话", "New")}
+  return (
+    <div className="tw-app">
+      <nav className="tw-nav" aria-label={tr("主导航", "Main")}>
+        {nav.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="tw-nav-item"
+            aria-current={mode === item.id ? "page" : undefined}
+            onClick={() => setMode(item.id)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={item.icon} /></svg>
+            {item.label}
+            {item.dot && <span className="tw-nav-dot" role="img" aria-label={item.dot} />}
+          </button>
+        ))}
+      </nav>
+
+      <main className="tw-main" style={{ maxWidth: "none", margin: 0, padding: 0 }}>
+        <div className="tw-head" ref={menuRef}>
+          <button
+            type="button"
+            className="tw-face"
+            aria-haspopup="dialog"
+            aria-label={tr(`打开${twinName}的卡片`, `Open ${twinName}'s card`)}
+            onClick={() => setCardOpen(true)}
+          >
+            <img src="/twin-mascot.webp" alt="" />
+            <span>
+              <strong>{twinName}</strong>
+              <span className="tw-mute">{status}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="tw-round is-plain"
+            aria-label={tr("更多", "More")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" /></svg>
+          </button>
+          {menuOpen && (
+            <div className="tw-menu" role="menu" onClick={() => setMenuOpen(false)}>
+              <button type="button" role="menuitem" className="tw-menu-item" onClick={startSession}>
+                {tr("开一个新对话", "Start a new chat")}
               </button>
-            </div>
-
-            <div className="wb-sidebar-scroll">
-              <div>
-                {sessions.length === 0 ? (
-                  <button
-                    type="button"
-                    className="wb-rail-btn is-active"
-                    onClick={() => setMode("chat")}
-                  >
-                    <span className="wb-rail-btn-label">💬 {tr("分身主对话", "Main chat")}</span>
-                  </button>
-                ) : (
-                  sessions.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`wb-rail-btn ${activeSessionId === s.id ? "is-active" : ""}`}
-                      onClick={() => {
-                        setMode("chat");
-                        setActiveSessionId(s.id);
-                        void loadChatSession(twinId, s.id);
-                      }}
-                    >
-                      <span className="wb-rail-btn-label">💬 {s.title || tr("主对话", "Main chat")}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-          </aside>
-        )}
-
-        {/* ── Right Main Workspace Pane ── */}
-        <div className={`wb-workspace wb-workspace-under-bar ${mode === "lokaworld" || mode === "people" ? "is-embed" : ""}`}>
-          {lockedToast && (
-            <div
-              style={{
-                position: "fixed",
-                bottom: 22,
-                right: 22,
-                zIndex: 120,
-                background: "#18344c",
-                color: "#fff",
-                padding: "10px 16px",
-                borderRadius: 12,
-                fontSize: 13,
-                fontWeight: 600,
-                boxShadow: "0 10px 28px rgba(15, 27, 40, 0.22)",
-              }}
-            >
-              {lockedToast}
+              {(sessions.some((s) => s.id === "main") ? sessions : [{ id: "main", title: "" }, ...sessions]).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="menuitem"
+                  className="tw-menu-item"
+                  aria-current={sessionId === s.id}
+                  onClick={() => {
+                    setMode("chat");
+                    if (s.id !== sessionId) void loadHistory(twinId, s.id);
+                  }}
+                >
+                  {s.id === "main" ? tr("主对话", "Main chat") : s.title || tr("未命名对话", "Untitled chat")}
+                </button>
+              ))}
+              <hr />
+              <LangSwitch />
+              {onLogout && (
+                <button type="button" role="menuitem" className="tw-menu-item" onClick={onLogout}>
+                  {tr("退出登录", "Sign out")}
+                </button>
+              )}
             </div>
           )}
+        </div>
 
-          {loading ? (
-            <div style={{ margin: "auto", color: "#5c7084", fontSize: 14 }}>
-              {tr("正在唤醒你的 1:1 数字分身…", "Waking up your 1:1 Digital Twin…")}
-            </div>
-          ) : onboardingOpen ? (
-            /* ── 3-Step Lightweight Onboarding (Brand-new accounts only, or Replay) ── */
-            <main className="wb-main">
-              <section className="wb-ob-card">
-                <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
-                  <img src="/twin-mascot.webp" alt="Twin" style={{ width: 54, height: 54, borderRadius: 14, background: "#eef4fa", padding: 4 }} />
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "#1e875c" }}>
-                      {tr(`3 步校准分身 · 第 ${obStep}/3 步`, `3-step Twin setup · Step ${obStep}/3`)}
-                    </div>
-                    <h2 style={{ margin: "2px 0 0", fontSize: 19 }}>
-                      {obStep === 1
-                        ? tr("给你的分身起个名字，并选择你的角色", "Name your Twin and choose your role")
-                        : obStep === 2
-                          ? tr("它帮你筛人时，优先看什么？", "How should your Twin rank candidates?")
-                          : tr("一句话说清你当前最重要的目标", "What is your main goal right now?")}
-                    </h2>
-                  </div>
-                </div>
-
-                {obStep === 1 && (
-                  <>
-                    <input className="wb-input" value={obName} onChange={(e) => setObName(e.target.value)} placeholder={tr("分身名字", "Twin name")} />
-                    <div className="wb-chip-row">
-                      {NAME_PRESETS.map((n) => (
-                        <button key={n} type="button" className={`wb-lens-pill ${obName === n ? "is-active" : ""}`} onClick={() => setObName(n)}>
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b" }}>{tr("你的角色", "Your role")}</div>
-                    <div className="wb-chip-row">
-                      {ROLES.map((r) => (
-                        <button key={r.id} type="button" className={`wb-lens-pill ${obRole === r.id ? "is-active" : ""}`} onClick={() => setObRole(r.id)}>
-                          {tr(r.zh, r.en)}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {obStep === 2 && (
-                  <>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b" }}>{tr("判断偏好", "Judgment lens")}</div>
-                    <div className="wb-chip-row">
-                      {BIASES.map((b) => (
-                        <button key={b.id} type="button" className={`wb-lens-pill ${obBias === b.id ? "is-active" : ""}`} onClick={() => setObBias(b.id)}>
-                          {tr(b.zh, b.en)}
-                        </button>
-                      ))}
-                    </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: "#52677b" }}>{tr("对外沟通语气", "Outreach tone")}</div>
-                    <div className="wb-chip-row">
-                      {TONES.map((t) => (
-                        <button key={t.id} type="button" className={`wb-lens-pill ${obTone === t.id ? "is-active" : ""}`} onClick={() => setObTone(t.id)}>
-                          {tr(t.zh, t.en)}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {obStep === 3 && (
-                  <div style={{ display: "grid", gap: 10, marginBottom: 14 }}>
-                    <textarea
-                      className="wb-input"
-                      rows={3}
-                      value={obGoal}
-                      onChange={(e) => setObGoal(e.target.value)}
-                      placeholder={tr("例如：正在推进 AI Infra 种子轮募资，找投过算力/基础设施的机构合伙人", "e.g. Raising seed round for AI infra, looking for hands-on lead investors")}
-                    />
-                    <input
-                      className="wb-input"
-                      value={obExclusions}
-                      onChange={(e) => setObExclusions(e.target.value)}
-                      placeholder={tr("硬排除项（可选，逗号分隔，如：中介, 挂名顾问）", "Hard exclusions (optional, e.g. broker, agency)")}
-                    />
-                  </div>
-                )}
-
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14 }}>
-                  <button type="button" className="wb-btn-sm" onClick={() => (obStep > 1 ? setObStep((s) => s - 1) : setOnboardingOpen(false))}>
-                    {obStep > 1 ? tr("上一步", "Back") : tr("先跳过", "Skip for now")}
-                  </button>
-                  {obStep < 3 ? (
-                    <button type="button" className="wb-send-btn" onClick={() => setObStep((s) => s + 1)}>
-                      {tr("下一步 →", "Next →")}
-                    </button>
-                  ) : (
-                    <button type="button" className="wb-send-btn" onClick={() => void finishOnboarding()}>
-                      {tr("进入工作台", "Launch Workbench")}
-                    </button>
-                  )}
-                </div>
-              </section>
-            </main>
-          ) : mode === "lokaworld" ? (
+        {mode === "chat" ? (
+          <TwinChat
+            sessionId={sessionId}
+            twinName={twinName}
+            named={Boolean(givenName)}
+            items={messages}
+            loadFailed={historyFailed}
+            onReload={() => void loadHistory(twinId, sessionId)}
+            busy={busyHere}
+            busyElsewhere={Boolean(busySession) && !busyHere}
+            stepHint={stepHint}
+            connectable={canConnect}
+            exchangeUrl={EXCHANGE_URL}
+            onName={(name) => handleSaveProfile({ twin_name: name })}
+            onSend={(text) => void sendTwinChat(text)}
+            onRetrySend={retrySend}
+            onAnswerAsk={answerAsk}
+            onConnect={handleConnectOAuth}
+            onOpenBrowser={(url) => void openCloudBrowser(url)}
+            onCardFeedback={async (card_id, verdict, correction, meta) => {
+              await tClient.cardFeedback(twinId, { card_id, verdict, correction, card_title: meta?.title, card_kind: meta?.kind });
+            }}
+            onFiles={readFiles}
+            onOpenPeople={() => setMode("people")}
+            onOpenWorld={() => setMode("lokaworld")}
+          />
+        ) : mode === "memory" ? (
+          <TwinMemoryPage twinName={twinName} twinId={twinId} client={tClient} memory={memory} getToken={getToken} />
+        ) : (
+        <div className="tw-sub">
+          {mode === "lokaworld" ? (
             /* ── Full-bleed LokaWorld Embed (minimal floating strip, no left sidebar) ── */
             <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", background: "#0b111b" }}>
               <div
@@ -815,7 +692,7 @@ export default function TwinWorkbench({
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <button type="button" className="wb-btn-sm" onClick={() => setMode("chat")}>
-                    ← {tr("返回我的分身", "Back to My Twin")}
+                    ← {tr("回对话", "Back")}
                   </button>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#142230" }}>LokaWorld</span>
                   {oauthGrants.some((g) => g.client_id === "lokaworld") && (
@@ -840,191 +717,6 @@ export default function TwinWorkbench({
                 allow="clipboard-read; clipboard-write; microphone"
               />
             </div>
-          ) : mode === "chat" ? (
-            /* ── Muse-Style Single Continuous Twin Chat with Floating Top-Center Mascot ── */
-            <div className="muse-chat-stage">
-              {/* Floating Twin Mascot hovering above the chat stream (click opens Muse Profile/Memory Sheet) */}
-              <div className="muse-float-dock">
-                <button
-                  type="button"
-                  className="muse-float-avatar-btn"
-                  onClick={() => setTwinModalOpen(true)}
-                  title={tr("查看分身人设、15D 识海与云端浏览器", "Open Twin Persona, 15D Memory Sea & Browser")}
-                >
-                  <img src="/twin-mascot.webp" alt={twinName} />
-                  <span className="muse-float-name-pill">{twinName}</span>
-                </button>
-              </div>
-
-              <div className="wb-chat-wrap muse-chat-wrap">
-                <div className="wb-chat-stream muse-chat-stream">
-                  {/* Proactive Muse-style Twin greeting & inline naming when chat is fresh or unnamed */}
-                  {(chatMessages.length === 0 || !profile.twin_name || namedJustNow) && (
-                    <div className="muse-proactive-stack">
-                      <div className="wb-msg-row is-twin">
-                        <div className="wb-msg-bubble muse-bubble">
-                          {tr(
-                            "你好，我是你的 1:1 数字分身。你想怎么称呼我？随时都可以改。",
-                            "Hi, I’m your 1:1 Digital Twin. What would you like to call me? You can change it anytime.",
-                          )}
-                        </div>
-                        {!profile.twin_name && (
-                          <div className="muse-name-chips">
-                            {NAME_PRESETS.map((n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                className="muse-name-chip"
-                                onClick={() => void pickMuseName(n)}
-                              >
-                                {n}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {(Boolean(profile.twin_name) || namedJustNow) && (
-                        <>
-                          <div className="wb-msg-row is-twin">
-                            <div className="wb-msg-bubble muse-bubble">
-                              {tr(`${twinName} 就这么定了，我很喜欢。`, `${twinName} it is — I like it.`)}
-                            </div>
-                          </div>
-                          <div className="wb-msg-row is-twin">
-                            <div className="wb-msg-bubble muse-bubble">
-                              <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                                {tr("关于我，有几点你可以了解：", "A few things to know about me:")}
-                              </div>
-                              <div>
-                                {tr(
-                                  "• 我有持续成长的 15D 识海，会把你的目标、偏好与重要经历记下来。\n• 经你批准，我可以连接你的邮箱和日历、帮你找人核验，并用云端浏览器替你处理事务。",
-                                  "• I keep a living 15D Memory Sea of your goals, preferences, and key context.\n• With your approval, I can connect your email & calendar, scout people, and run tasks in my cloud browser.",
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Optional Inline App-Connect Card right in chat (exact Muse pattern) */}
-                          <div className="muse-inline-apps">
-                            <div className="muse-inline-apps-title">
-                              {tr("关联你的应用（可选）", "Connect your apps (optional)")}
-                            </div>
-                            <button
-                              type="button"
-                              className="muse-inline-app-row"
-                              onClick={() => void handleConnectOAuth("mail")}
-                            >
-                              <span className="muse-app-badge is-mail">M</span>
-                              <span className="muse-app-meta">
-                                <strong>Gmail</strong>
-                                <small>{tr("管理收件箱，识别真实往来联系人", "Read inbox & real contacts")}</small>
-                              </span>
-                              <span className="muse-app-arrow">›</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="muse-inline-app-row"
-                              onClick={() => void handleConnectOAuth("calendar")}
-                            >
-                              <span className="muse-app-badge is-cal">31</span>
-                              <span className="muse-app-meta">
-                                <strong>{tr("Google 日历", "Google Calendar")}</strong>
-                                <small>{tr("同步日程安排与会面对象", "Sync schedule & meetings")}</small>
-                              </span>
-                              <span className="muse-app-arrow">›</span>
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {chatMessages.map((m, idx) => {
-                    const isUser = m.kind === "said_by_user";
-                    const body = m.text || "";
-                    const actions = !isUser && Array.isArray(m.inlineActions) ? m.inlineActions : [];
-                    return (
-                      <div key={`${m.at}-${idx}`} className={`wb-msg-row ${isUser ? "is-user" : "is-twin"}`}>
-                        <div className="wb-msg-bubble muse-bubble">{body}</div>
-                        {actions.length > 0 && (
-                          <div className="muse-name-chips" style={{ marginTop: 8 }}>
-                            {actions.map((act, aIdx) => {
-                              const label = tr(
-                                act.labelZh || act.label || (act.type === "link" ? "前往打开 ↗" : "立即授权"),
-                                act.labelEn || act.label || (act.type === "link" ? "Open link ↗" : "Continue"),
-                              );
-                              return (
-                                <button
-                                  key={`${act.type}-${aIdx}`}
-                                  type="button"
-                                  className="muse-name-chip"
-                                  style={
-                                    act.type === "link" || act.type === "oauth"
-                                      ? { background: "#111318", borderColor: "#111318", color: "#ffffff" }
-                                      : undefined
-                                  }
-                                  onClick={() => {
-                                    if (act.type === "link" && act.url?.startsWith("https://")) {
-                                      window.open(act.url, "_blank", "noopener");
-                                    } else if (act.type === "oauth" && act.scope) {
-                                      void handleConnectOAuth(act.scope);
-                                    } else if (act.type === "browser") {
-                                      void openCloudBrowser(act.url || "https://x.com/home");
-                                    }
-                                  }}
-                                >
-                                  {label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        <span className="wb-msg-meta">
-                          {isUser ? tr("我", "You") : twinName} · {m.at ? new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
-                        </span>
-                      </div>
-                    );
-                  })}
-                  {chatBusy && (
-                    <div className="wb-msg-row is-twin">
-                      <div className="wb-msg-bubble muse-bubble" style={{ color: "#60758a" }}>
-                        {chatStepHint || `${twinName} ${tr("正在思考…", "is thinking…")}`}
-                      </div>
-                    </div>
-                  )}
-                  <div ref={chatBottomRef} />
-                </div>
-              </div>
-
-              <div className="wb-chat-composer-dock muse-composer-dock">
-                <div className="muse-composer-inner">
-                  {renderComposerTopRow()}
-                  <div className="wb-composer muse-composer">
-                    <textarea
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          void sendTwinChat();
-                        }
-                      }}
-                      placeholder={
-                        !profile.twin_name
-                          ? tr("输入你想给我起的名字，或直接开始聊…", "Type a name for me, or just start chatting…")
-                          : tr(`给 ${twinName} 发消息…`, `Message ${twinName}…`)
-                      }
-                    />
-                    <div className="wb-composer-footer" style={{ justifyContent: "flex-end" }}>
-                      <button type="button" className="wb-send-btn" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendTwinChat()}>
-                        {chatBusy ? tr("思考中…", "Sending…") : tr("发送 →", "Send →")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
           ) : mode === "messages" ? (
             /* ── Two-Way Receptionist Invitation Messages ── */
             <main className="wb-main">
@@ -1038,7 +730,7 @@ export default function TwinWorkbench({
                   </div>
                   {rooms.length === 0 ? (
                     <p style={{ color: "#5c7084", fontSize: 13.5 }}>
-                      {tr("暂无站内会话。在「找人 Agent」结果中点击「起草与邀请」即可生成专属接待链接。", "No rooms yet. Click 'Draft & Invite' on any match in Find People.")}
+                      {tr("暂无站内会话。在「找人」结果中点击「起草与邀请」即可生成专属接待链接。", "No rooms yet. Click 'Draft & Invite' on any match in Find People.")}
                     </p>
                   ) : (
                     <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 14 }}>
@@ -1114,32 +806,13 @@ export default function TwinWorkbench({
                 </div>
               </section>
             </main>
-          ) : mode === "cashflow" ? (
-            /* ── Cashflow Exchange Preview ── */
-            <main className="wb-main">
-              <section className="wb-section">
-                <div className="wb-card" style={{ textAlign: "center", padding: "36px 24px" }}>
-                  <span className="wb-agent-tag">{tr("即将开放 · Demo 预览", "Coming next · Preview")}</span>
-                  <h3 style={{ margin: "12px 0 8px", fontSize: 20 }}>Cashflow Exchange</h3>
-                  <p style={{ margin: "0 auto 16px", maxWidth: 520, fontSize: 13.5, color: "#52677b", lineHeight: 1.6 }}>
-                    {tr(
-                      "复用你的 1:1 分身相似度档案与同一套 10 题证据核验引擎，承销经常性收入现金流、对比机构买方报价并核验队列条款，零重复配置。",
-                      "Underwrite recurring-revenue cash flows, compare institutional buyer bids, and verify cohort terms using the same 10-question proof engine.",
-                    )}
-                  </p>
-                  <button type="button" className="wb-btn-sm is-primary" onClick={() => setMode("people")}>
-                    ← {tr("切换到找人 Agent", "Go to Find People")}
-                  </button>
-                </div>
-              </section>
-            </main>
           ) : (
             /* ── Nested Find People Agent Workspace (Same embedded app frame & bar as LokaWorld) ── */
             <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%" }}>
               <div className="wb-embed-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="wb-dot" />
-                  <strong>Find People</strong>
+                  <strong>{tr("找人", "Find people")}</strong>
                   <span style={{ color: "#60758a", fontSize: 12 }}>
                     {tr(`已关联分身 ${twinName}`, `Powered by ${twinName}`)}
                   </span>
@@ -1161,10 +834,6 @@ export default function TwinWorkbench({
               <div style={{ flex: 1, overflowY: "auto" }}>
                 <main className="wb-main" style={{ paddingTop: 18 }}>
                   <section className={`wb-hero-wrap ${searchResult ? "is-compact" : ""}`} style={{ marginTop: 4 }}>
-                    <div style={{ width: "100%" }}>
-                      {renderComposerTopRow()}
-                    </div>
-
                     <div className="wb-composer">
                       <textarea
                         value={query}
@@ -1489,22 +1158,45 @@ export default function TwinWorkbench({
             </div>
           )}
         </div>
-      </div>
+        )}
+      </main>
 
-      {/* ── 1:1 Twin Growth + 15D Memory Sea Modal ── */}
-      <TwinGrowthModal
-        open={twinModalOpen}
-        onClose={() => setTwinModalOpen(false)}
+      {toast && !cardOpen && <div className="tw-toast" role="status">{toast}</div>}
+
+      <TwinCard
+        open={cardOpen}
+        onClose={() => setCardOpen(false)}
         twinId={twinId}
-        profile={profile}
-        similarity={similarity}
+        twinName={twinName}
+        status={status}
+        toast={toast}
+        profile={{ ...profile, twin_name: givenName }}
+        memory={memory}
+        client={tClient}
         sources={sources}
-        oauthGrants={oauthGrants}
-        getToken={getToken}
+        grants={oauthGrants}
+        exchangeUrl={EXCHANGE_URL}
+        browserSession={browserSession}
+        browserBusy={browserBusy}
         onSaveProfile={handleSaveProfile}
-        onConnectOAuth={handleConnectOAuth}
-        onRevokeGrant={handleRevokeGrant}
-        onOpenBrowser={() => void openCloudBrowser("https://www.google.com")}
+        onOpenMemory={() => {
+          setCardOpen(false);
+          setMode("memory");
+        }}
+        onConnect={handleConnectOAuth}
+        onDisconnect={handleDisconnect}
+        onRevoke={handleRevokeGrant}
+        onRefreshBrowser={refreshBrowser}
+        onOpenBrowser={() => {
+          setCardOpen(false);
+          void openCloudBrowser("https://www.google.com");
+        }}
+        onShowBrowser={() => {
+          setCardOpen(false);
+          setBrowserOpen(true);
+        }}
+        onTakeover={toggleCloudTakeover}
+        onEndBrowser={closeCloudBrowser}
       />
 
       {/* ── On-demand Cloud Browser Drawer ── */}

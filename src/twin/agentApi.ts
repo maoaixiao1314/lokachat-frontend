@@ -1,4 +1,6 @@
-import type { InlinePersonItem } from "../api/twin";
+import type { AgentInlineAction, InlinePersonItem } from "../api/twin";
+
+export type { AgentInlineAction };
 
 export interface BrowserActionLogItem {
   at: string;
@@ -24,15 +26,6 @@ export interface AgentTraceStep {
   tool: string;
   title: string;
   status: "running" | "done" | "needs_takeover";
-}
-
-export interface AgentInlineAction {
-  type: "oauth" | "browser" | "link";
-  scope?: string;
-  url?: string;
-  labelZh?: string;
-  labelEn?: string;
-  label?: string;
 }
 
 export interface AgentRunResult {

@@ -64,6 +64,10 @@ export interface ScoutBrowserSession {
   error?: string | null;
 }
 
+/** The person has the controls and the Twin is waiting to be handed them back. */
+export const isTakenOver = (session: ScoutBrowserSession | null): boolean =>
+  session?.status === "needs_takeover";
+
 export interface OpenOAuthClientInfo {
   client: {
     client_id: string;
@@ -471,6 +475,15 @@ export function createScoutApi(getToken?: () => Promise<string | null>) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = (await r.json()) as { session: ScoutBrowserSession };
       return data.session;
+    },
+
+    async getBrowser(twinId: string): Promise<ScoutBrowserSession | null> {
+      const r = await fetch(`/api/twin/v1/twins/${encodeURIComponent(twinId)}/browser/session`, {
+        headers: await authHeaders(getToken),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { session } = (await r.json()) as { session: ScoutBrowserSession | null };
+      return session && session.status !== "closed" ? session : null;
     },
 
     async browserAction(

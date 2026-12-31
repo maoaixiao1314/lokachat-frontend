@@ -122,14 +122,14 @@ export default function MemoryWorkspace({
     <div className="tv2-page">
       <div className="tv2-page-head">
         <div>
-          <h1>{tr("识海", "Memory")}</h1>
+          <h1>{tr("记忆地图", "Memory map")}</h1>
           <p className="tv2-page-sub">
             {sea
               ? tr(
-                  `共 ${sea.nodes.length} 条记忆，分布在 15 个个人维度中`,
-                  `${sea.nodes.length} memories mapped across 15 personal dimensions`,
+                  `共 ${sea.nodes.length} 条记忆`,
+                  `${sea.nodes.length} memories`,
                 )
-              : tr("正在读取识海…", "Loading memory…")}
+              : tr("正在读取记忆…", "Loading memory…")}
           </p>
         </div>
 
@@ -142,7 +142,7 @@ export default function MemoryWorkspace({
               className={sub === "map" ? "active" : ""}
               onClick={() => setSub("map")}
             >
-              {tr("3D 识海", "3D Map")}
+              {tr("地图", "Map")}
             </button>
             <button
               type="button"

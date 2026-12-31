@@ -1175,7 +1175,7 @@ export default function Sea3D({
           className={`t-zone-pill${activeDim === "all" && !(focusNodes && focusNodes.size > 0) ? " on" : ""}`}
           onClick={() => selectDimension("all")}
         >
-          {tr("全部 15 维", "All 15")}
+          {tr("全部", "All")}
           <em>{populatedDimsCount}/15</em>
         </button>
         {DIMENSIONS.map((d) => {
@@ -1200,7 +1200,7 @@ export default function Sea3D({
       <div ref={stageRef} className="t-sea3d-stage">
         <canvas
           ref={canvasRef}
-          aria-label={tr("识海三维视图：拖动旋转，滚轮缩放，点击查看来源", "3D Memory Map: drag to rotate, scroll to zoom, click a node to inspect")}
+          aria-label={tr("记忆地图：拖动旋转，滚轮缩放，点击查看来源", "3D Memory Map: drag to rotate, scroll to zoom, click a node to inspect")}
         />
         <div ref={overlayRef} className="t-sea3d-overlay" aria-hidden="true" />
         <div className="t-sea-legend" aria-hidden="true">

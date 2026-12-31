@@ -139,7 +139,7 @@ function Gate({ children }: { children: React.ReactNode }) {
 
             <div className="tv2-auth-trust-row">
               <span>✓ {tr("基于公开出处核验", "Checked against public sources")}</span>
-              <span>✓ {tr("15D 识海自动学习", "Auto-learns from your Twin")}</span>
+              <span>✓ {tr("越聊越懂你", "Learns more as you talk")}</span>
               <span>✓ {tr("隐私独立加密", "Private & encrypted")}</span>
             </div>
           </section>

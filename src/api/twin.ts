@@ -112,6 +112,31 @@ export type ProactiveCardItem = {
   action_label?: string;
   action_prompt?: string;
 };
+/** A button under an answer: open a page, connect an app, or open the cloud browser. */
+export interface AgentInlineAction {
+  type: "oauth" | "browser" | "link";
+  scope?: string;
+  url?: string;
+  labelZh?: string;
+  labelEn?: string;
+  label?: string;
+}
+export type TwinActivity = {
+  items: {
+    id: string;
+    kind: "task" | "note" | "sync";
+    at: string;
+    title?: string;
+    scope?: string;
+    count?: number;
+    steps: string[];
+    /** It stopped and needs the person to do something. */
+    waiting: boolean;
+    session_id?: string;
+  }[];
+  running: { id: string; name: string; at: string }[];
+  followups: { id: string; title: string; due_at: string | null; status: string }[];
+};
 export type ChatSessionSummary = {
   id: string;
   title: string;
@@ -133,6 +158,10 @@ export type ThreadMessage =
       people?: InlinePersonItem[] | null;
       people_query?: string | null;
       proactive_cards?: ProactiveCardItem[] | null;
+      /** Buttons that belong to this answer (confirm on the exchange, connect an app). */
+      actions?: AgentInlineAction[] | null;
+      /** What it did before answering, in order. */
+      steps?: string[] | null;
     }
   | {
       kind: "said_by_twin";
@@ -696,6 +725,18 @@ export function twinClient({
     syncSource: (id: string, scope: string) =>
       request<Grants & { job?: Job }>(
         `/v1/twins/${encodeURIComponent(id)}/connect/${encodeURIComponent(scope)}/sync`, "POST"),
+    activity: (id: string, signal?: AbortSignal) =>
+      request<TwinActivity>(`/v1/twins/${encodeURIComponent(id)}/activity`, "GET", undefined, signal),
+    setFollowup: (id: string, followupId: string, status: "done" | "dismissed") =>
+      request<unknown>(
+        `/v1/twins/${encodeURIComponent(id)}/proactive/followups/${encodeURIComponent(followupId)}`,
+        "PATCH",
+        { status },
+      ),
+    cardFeedback: (
+      id: string,
+      body: { card_id: string; verdict: "up" | "down" | "correct"; correction?: string; card_title?: string; card_kind?: string },
+    ) => request<unknown>(`/v1/twins/${encodeURIComponent(id)}/proactive/feedback`, "POST", body),
     disconnect: (id: string, scope: string) =>
       request<Grants>(`/v1/twins/${encodeURIComponent(id)}/connect/${encodeURIComponent(scope)}`,
         "DELETE"),

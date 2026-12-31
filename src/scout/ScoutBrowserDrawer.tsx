@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { tr } from "../i18n";
-import type { ScoutBrowserSession } from "./scoutApi";
+import { isTakenOver, type ScoutBrowserSession } from "./scoutApi";
 
 export default function ScoutBrowserDrawer({
   open,
@@ -37,7 +37,7 @@ export default function ScoutBrowserDrawer({
 
   if (!open) return null;
 
-  const isTakeover = session?.status === "human_takeover";
+  const isTakeover = isTakenOver(session);
 
   const submitUrl = (e: React.FormEvent) => {
     e.preventDefault();
