@@ -956,8 +956,10 @@ export default function TwinWorkbench({
                   )}
                   <div ref={chatBottomRef} />
                 </div>
+              </div>
 
-                <div className="wb-chat-composer-dock muse-composer-dock">
+              <div className="wb-chat-composer-dock muse-composer-dock">
+                <div className="muse-composer-inner">
                   {renderComposerTopRow()}
                   <div className="wb-composer muse-composer">
                     <textarea
