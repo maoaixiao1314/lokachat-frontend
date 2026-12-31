@@ -18,6 +18,7 @@ import {
 import { TwinParticleOrb } from './TwinParticleOrb';
 
 export interface MyTwinViewProps {
+  isVisible?: boolean;
   twinName: string;
   senderDisplayName: string;
   userIntro: string;
@@ -342,6 +343,7 @@ const IconChannelGlyph: React.FC<{ channel: string }> = ({ channel }) => {
 };
 
 export const MyTwinView: React.FC<MyTwinViewProps> = ({
+  isVisible = true,
   twinName,
   senderDisplayName,
   userIntro,
@@ -421,12 +423,13 @@ export const MyTwinView: React.FC<MyTwinViewProps> = ({
   }, [userIntro]);
 
   useEffect(() => {
+    if (!isVisible) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setDrawer(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [isVisible]);
 
   const lastMsg = messages[messages.length - 1];
   const lastMissionKey = lastMsg?.mission
@@ -434,11 +437,12 @@ export const MyTwinView: React.FC<MyTwinViewProps> = ({
     : lastMsg?.id || '';
 
   useEffect(() => {
+    if (!isVisible) return;
     const id = window.requestAnimationFrame(() => {
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
     });
     return () => window.cancelAnimationFrame(id);
-  }, [messages.length, lastMissionKey]);
+  }, [isVisible, messages.length, lastMissionKey]);
 
   const updateMissionInMsg = useCallback(
     (msgId: string, updater: (cur: MissionCardState) => MissionCardState) => {

@@ -873,11 +873,18 @@ export const SingleCanvasApp: React.FC = () => {
     e?.preventDefault();
     const trimmed = heroQuery.trim();
     if (trimmed) {
-      setSelectedCategoryId(guessCategoryFromText(trimmed));
+      const cat = guessCategoryFromText(trimmed);
+      const customPrompt = `我想认识${trimmed}`;
+      setSelectedCategoryId(cat);
+      setSelectedPrompt(customPrompt);
       if (userProfile?.phoneVerified) {
-        void startMissionChat(`我想认识${trimmed}`);
+        void startMissionChat(customPrompt);
         return;
       }
+      setModalOrigin('flow');
+      setFormError('');
+      setModalStep('contact');
+      return;
     }
     openOnboardingModal();
   };
@@ -892,7 +899,7 @@ export const SingleCanvasApp: React.FC = () => {
     }
     setModalOrigin('flow');
     setFormError('');
-    setModalStep('who');
+    setModalStep('contact');
   };
 
   const handlePickWho = (promptText: string, categoryId?: ScenarioKey) => {
@@ -1824,10 +1831,11 @@ export const SingleCanvasApp: React.FC = () => {
       )}
 
       {/* ════════════════════════════════════════════════════════════════
-          VIEW 2 · MINIMAL MUSE-STYLE LIVING CONVERSATIONAL TWIN
+          VIEW 2 · MINIMAL MUSE-STYLE LIVING CONVERSATIONAL TWIN (Kept Alive Across Tab Switches)
          ════════════════════════════════════════════════════════════════ */}
-      {view === 'twin' && (
+      <div style={{ display: view === 'twin' ? 'contents' : 'none' }} aria-hidden={view !== 'twin'}>
         <MyTwinView
+          isVisible={view === 'twin'}
           twinName={twinName}
           senderDisplayName={senderDisplayName}
           userIntro={formIntro}
@@ -1847,7 +1855,7 @@ export const SingleCanvasApp: React.FC = () => {
           onCopyText={handleCopyText}
           onGoFindPeople={handleGoFindPeople}
         />
-      )}
+      </div>
 
       {/* ════════════════════════════════════════════════════════════════
           VIEW 3 · MINIMAL CRAFT MATCHING STUDIO (Single Centered Card)
