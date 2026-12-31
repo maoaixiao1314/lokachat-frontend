@@ -203,6 +203,13 @@ export function MemoryRow({ node, memory }: { node: SeaNode; memory: TwinMemory 
   );
 }
 
+/** The remembered things behind these ids that still exist, as they read now. */
+export function memoriesById(memory: TwinMemory, ids: string[] | null | undefined): SeaNode[] {
+  if (!ids?.length) return [];
+  const known = new Map([...(memory.items || []), ...memory.toConfirm].map((n) => [n.node_id, n]));
+  return ids.flatMap((id) => known.get(id) || []);
+}
+
 export function MemoryList({ items, memory }: { items: SeaNode[]; memory: TwinMemory }) {
   return (
     <ul className="tw-list">

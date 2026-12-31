@@ -6,7 +6,7 @@ import ProactiveCard from "../twin/ProactiveCard";
 import RichMarkdown from "../twin/RichMarkdown";
 import "../twin/twin-v2.css";
 import { appName } from "./TwinCard";
-import { dayLabel } from "./TwinMemory";
+import { MemoryList, dayLabel, memoriesById, type TwinMemory } from "./TwinMemory";
 
 const NAME_IDEAS = ["Aurelia", "Nora", "Atlas", "Lin"];
 /** What the service can read as text. Offering more would accept a file and learn nothing. */
@@ -16,6 +16,7 @@ const FILE_KINDS = ".txt,.md,.markdown,.json,.eml,.mbox";
 export type ChatItem = ThreadMessage & { failed?: string };
 
 type Handlers = {
+  onWhy: (item: ChatItem) => void;
   onSend: (text: string) => void;
   onRetrySend: (item: ChatItem) => void;
   onAnswerAsk: (askId: string, answer: string) => Promise<void>;
@@ -96,7 +97,13 @@ function Ask({
   );
 }
 
-function Message({ item, onType, ...on }: { item: ChatItem; onType: () => void } & Handlers) {
+function Message({
+  item,
+  memory,
+  whyOpen,
+  onType,
+  ...on
+}: { item: ChatItem; memory: TwinMemory; whyOpen: boolean; onType: () => void } & Handlers) {
   if (item.kind === "said_by_user") {
     return (
       <div className="tw-said">
@@ -113,6 +120,7 @@ function Message({ item, onType, ...on }: { item: ChatItem; onType: () => void }
     );
   }
   const reply = item.kind === "replied_by_twin" ? item : null;
+  const read = memoriesById(memory, reply?.memories).length;
   const draftFor = (p: InlinePersonItem) =>
     on.onSend(
       tr(
@@ -152,7 +160,51 @@ function Message({ item, onType, ...on }: { item: ChatItem; onType: () => void }
       ))}
       {!!reply?.actions?.length && <Actions actions={reply.actions} {...on} />}
       {item.kind === "asked_by_twin" && <Ask item={item} onAnswerAsk={on.onAnswerAsk} onType={onType} />}
+      {read > 0 && (
+        <button type="button" className="tw-link tw-why" aria-expanded={whyOpen} onClick={() => on.onWhy(item)}>
+          {tr(`回答前看了你的 ${read} 条记忆`, `Looked at ${read} of your memories first`)}
+        </button>
+      )}
     </div>
+  );
+}
+
+/** What it had in mind for one answer, with the same controls as the memory page. */
+function UsedMemories({ item, memory, onClose }: { item: ChatItem; memory: TwinMemory; onClose: () => void }) {
+  const box = useRef<HTMLElement | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      before?.focus?.();
+    };
+  }, [item]);
+  const items = memoriesById(memory, item.kind === "replied_by_twin" ? item.memories : null);
+  return (
+    <>
+      <div className="tw-used-shade" onClick={onClose} />
+      <aside className="tw-used" ref={box} tabIndex={-1} aria-label={tr("回答前看过的记忆", "Memories it looked at")}>
+        <div className="tw-page-head">
+          <h2>{tr("回答前看过的记忆", "Memories it looked at")}</h2>
+          <button type="button" className="tw-round" aria-label={tr("关闭", "Close")} onClick={onClose}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <p className="tw-mute">
+          {items.length
+            ? tr("哪条不对就改，下次回答会按新的来。", "Fix anything that's wrong. Its next answers will use the new version.")
+            : tr("这些记忆都已经忘掉了。", "All of these have been forgotten.")}
+        </p>
+        <MemoryList items={items} memory={memory} />
+      </aside>
+    </>
   );
 }
 
@@ -255,6 +307,7 @@ function Welcome({
 }
 
 export default function TwinChat({
+  memory,
   sessionId,
   twinName,
   named,
@@ -272,6 +325,7 @@ export default function TwinChat({
   exchangeUrl,
   ...on
 }: {
+  memory: TwinMemory;
   sessionId: string;
   twinName: string;
   named: boolean;
@@ -289,20 +343,24 @@ export default function TwinChat({
   onOpenPeople: () => void;
   onOpenWorld: () => void;
   exchangeUrl: string;
-} & Handlers) {
+} & Omit<Handlers, "onWhy">) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
+  const [why, setWhy] = useState<ChatItem | null>(null);
   const stream = useRef<HTMLDivElement | null>(null);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const files = useRef<HTMLInputElement | null>(null);
   const tools = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => setWhy(null), [sessionId]);
 
   // Newest at the bottom, in view, both when a conversation opens and when it grows.
   const count = items?.length ?? -1;
   useLayoutEffect(() => {
     const box = stream.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [count, sessionId, busy]);
+    // Memories can load after the messages and add a line under them.
+  }, [count, sessionId, busy, memory.items === null]);
 
   useLayoutEffect(() => {
     const box = input.current;
@@ -338,136 +396,146 @@ export default function TwinChat({
 
   let lastDay = "";
   return (
-    <div className="tw-chat">
-      <div className="tw-stream" ref={stream}>
-        <div className="tw-col" role="log" aria-live="polite">
-          {loadFailed ? (
-            <div className="tw-state" role="alert">
-              <p>{tr("之前的对话没有读出来，内容都还在。", "Your earlier messages didn't load. They are still saved.")}</p>
-              <button type="button" className="tw-b" onClick={onReload}>
-                {tr("再试一次", "Try again")}
-              </button>
-            </div>
-          ) : items === null ? (
-            <p className="tw-state tw-mute">{tr("正在读取对话…", "Loading your chat…")}</p>
-          ) : items.length === 0 && !busy ? (
-            <Welcome
-              named={named}
-              twinName={twinName}
-              isMain={sessionId === "main"}
-              connectable={connectable}
-              onName={onName}
-              onSend={on.onSend}
-              onConnect={on.onConnect}
-            />
-          ) : null}
-          {items?.map((item, i) => {
-            const day = dayLabel(item.at);
-            const isNewDay = day !== lastDay;
-            lastDay = day;
-            return (
-              <React.Fragment key={`${item.at}-${i}`}>
-                {isNewDay && (
-                  <div className="tw-day">
-                    {day}{" "}
-                    {new Date(item.at).toLocaleTimeString(lang() === "zh" ? "zh-CN" : "en", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </div>
-                )}
-                <Message item={item} onType={() => input.current?.focus()} {...on} />
-              </React.Fragment>
-            );
-          })}
-          {busy && (
-            <p className="tw-thinking" role="status">
-              {stepHint || tr("正在想…", "Thinking…")}
-            </p>
-          )}
-          {busyElsewhere && (
-            <p className="tw-mute" role="status">
-              {tr("它正在回答另一个对话，答完就能在这里发。", "It is still answering another chat. You can send here once it finishes.")}
-            </p>
-          )}
+    <div className="tw-talk">
+      <div className="tw-chat">
+        <div className="tw-stream" ref={stream}>
+          <div className="tw-col" role="log" aria-live="polite">
+            {loadFailed ? (
+              <div className="tw-state" role="alert">
+                <p>{tr("之前的对话没有读出来，内容都还在。", "Your earlier messages didn't load. They are still saved.")}</p>
+                <button type="button" className="tw-b" onClick={onReload}>
+                  {tr("再试一次", "Try again")}
+                </button>
+              </div>
+            ) : items === null ? (
+              <p className="tw-state tw-mute">{tr("正在读取对话…", "Loading your chat…")}</p>
+            ) : items.length === 0 && !busy ? (
+              <Welcome
+                named={named}
+                twinName={twinName}
+                isMain={sessionId === "main"}
+                connectable={connectable}
+                onName={onName}
+                onSend={on.onSend}
+                onConnect={on.onConnect}
+              />
+            ) : null}
+            {items?.map((item, i) => {
+              const day = dayLabel(item.at);
+              const isNewDay = day !== lastDay;
+              lastDay = day;
+              return (
+                <React.Fragment key={`${item.at}-${i}`}>
+                  {isNewDay && (
+                    <div className="tw-day">
+                      {day}{" "}
+                      {new Date(item.at).toLocaleTimeString(lang() === "zh" ? "zh-CN" : "en", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  )}
+                  <Message
+                    item={item}
+                    memory={memory}
+                    whyOpen={why === item}
+                    onType={() => input.current?.focus()}
+                    onWhy={(it) => setWhy((now) => (now === it ? null : it))}
+                    {...on}
+                  />
+                </React.Fragment>
+              );
+            })}
+            {busy && (
+              <p className="tw-thinking" role="status">
+                {stepHint || tr("正在想…", "Thinking…")}
+              </p>
+            )}
+            {busyElsewhere && (
+              <p className="tw-mute" role="status">
+                {tr("它正在回答另一个对话，答完就能在这里发。", "It is still answering another chat. You can send here once it finishes.")}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="tw-dock">
-        <div className="tw-composer" ref={tools}>
-          {menu && (
-            <div className="tw-menu" role="menu">
-              <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(onOpenPeople)}>
-                {tr("找人", "Find people")}
-                <span>{tr("按你的要求找，附公开资料", "Matched to your needs, with public sources")}</span>
-              </button>
-              <a
-                role="menuitem"
-                className="tw-menu-item"
-                href={exchangeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMenu(false)}
-              >
-                {tr("现金流交易所", "Cashflow Exchange")}
-                <span>{tr("模拟资金，在新窗口打开", "Simulated funds, opens in a new tab")}</span>
-              </a>
-              <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(onOpenWorld)}>
-                LokaWorld
-                <span>{tr("看看大家会怎么反应", "See how people might react")}</span>
-              </button>
-              <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(() => files.current?.click())}>
-                {tr("传文件给它读", "Give it a file to read")}
-                <span>{tr("文本、Markdown、聊天或邮件导出", "Text, Markdown, chat or mail exports")}</span>
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            className="tw-round is-plain"
-            aria-label={tr("更多工具", "More tools")}
-            aria-haspopup="menu"
-            aria-expanded={menu}
-            onClick={() => setMenu((v) => !v)}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-          <textarea
-            ref={input}
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              // Enter also confirms a word in a Chinese keyboard; that is not "send".
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={prompt}
-            aria-label={prompt}
-          />
-          <button type="button" className="tw-round is-send" aria-label={tr("发送", "Send")} disabled={!canSend} onClick={submit}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 19V5M6 11l6-6 6 6" />
-            </svg>
-          </button>
-          <input
-            ref={files}
-            type="file"
-            hidden
-            multiple
-            accept={FILE_KINDS}
-            onChange={(e) => {
-              const picked = Array.from(e.target.files || []).slice(0, 8);
-              e.target.value = "";
-              if (picked.length) void onFiles(picked);
-            }}
-          />
+        <div className="tw-dock">
+          <div className="tw-composer" ref={tools}>
+            {menu && (
+              <div className="tw-menu" role="menu">
+                <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(onOpenPeople)}>
+                  {tr("找人", "Find people")}
+                  <span>{tr("按你的要求找，附公开资料", "Matched to your needs, with public sources")}</span>
+                </button>
+                <a
+                  role="menuitem"
+                  className="tw-menu-item"
+                  href={exchangeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMenu(false)}
+                >
+                  {tr("现金流交易所", "Cashflow Exchange")}
+                  <span>{tr("模拟资金，在新窗口打开", "Simulated funds, opens in a new tab")}</span>
+                </a>
+                <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(onOpenWorld)}>
+                  LokaWorld
+                  <span>{tr("看看大家会怎么反应", "See how people might react")}</span>
+                </button>
+                <button type="button" role="menuitem" className="tw-menu-item" onClick={tool(() => files.current?.click())}>
+                  {tr("传文件给它读", "Give it a file to read")}
+                  <span>{tr("文本、Markdown、聊天或邮件导出", "Text, Markdown, chat or mail exports")}</span>
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              className="tw-round is-plain"
+              aria-label={tr("更多工具", "More tools")}
+              aria-haspopup="menu"
+              aria-expanded={menu}
+              onClick={() => setMenu((v) => !v)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            <textarea
+              ref={input}
+              rows={1}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter also confirms a word in a Chinese keyboard; that is not "send".
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              placeholder={prompt}
+              aria-label={prompt}
+            />
+            <button type="button" className="tw-round is-send" aria-label={tr("发送", "Send")} disabled={!canSend} onClick={submit}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            </button>
+            <input
+              ref={files}
+              type="file"
+              hidden
+              multiple
+              accept={FILE_KINDS}
+              onChange={(e) => {
+                const picked = Array.from(e.target.files || []).slice(0, 8);
+                e.target.value = "";
+                if (picked.length) void onFiles(picked);
+              }}
+            />
+          </div>
         </div>
       </div>
+      {why && <UsedMemories item={why} memory={memory} onClose={() => setWhy(null)} />}
     </div>
   );
 }

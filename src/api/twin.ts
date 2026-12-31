@@ -121,6 +121,9 @@ export interface AgentInlineAction {
   labelEn?: string;
   label?: string;
 }
+export function localZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+}
 export type TwinActivity = {
   items: {
     id: string;
@@ -136,7 +139,11 @@ export type TwinActivity = {
   }[];
   running: { id: string; name: string; at: string }[];
   followups: { id: string; title: string; due_at: string | null; status: string }[];
+  /** Who has a message written for them that the person has not looked at. */
+  drafts?: string[];
 };
+/** `start` is null for something that lasts the whole day. */
+export type CalendarEvent = { id: string; title: string; start: string | null; end: string | null; place: string };
 export type ChatSessionSummary = {
   id: string;
   title: string;
@@ -162,6 +169,8 @@ export type ThreadMessage =
       actions?: AgentInlineAction[] | null;
       /** What it did before answering, in order. */
       steps?: string[] | null;
+      /** Ids of the memories it had in front of it when it answered. */
+      memories?: string[] | null;
     }
   | {
       kind: "said_by_twin";
@@ -727,11 +736,17 @@ export function twinClient({
         `/v1/twins/${encodeURIComponent(id)}/connect/${encodeURIComponent(scope)}/sync`, "POST"),
     activity: (id: string, signal?: AbortSignal) =>
       request<TwinActivity>(`/v1/twins/${encodeURIComponent(id)}/activity`, "GET", undefined, signal),
-    setFollowup: (id: string, followupId: string, status: "done" | "dismissed") =>
+    /** Today's events where the person is; `events` is null without a Google calendar. */
+    calendarToday: (id: string) =>
+      request<{ events: CalendarEvent[] | null }>(
+        `/v1/twins/${encodeURIComponent(id)}/calendar/today?tz=${encodeURIComponent(localZone())}`,
+        "GET",
+      ),
+    setFollowup: (id: string, followupId: string, change: { status: "done" | "dismissed" } | { snooze_minutes: number }) =>
       request<unknown>(
         `/v1/twins/${encodeURIComponent(id)}/proactive/followups/${encodeURIComponent(followupId)}`,
         "PATCH",
-        { status },
+        change,
       ),
     cardFeedback: (
       id: string,

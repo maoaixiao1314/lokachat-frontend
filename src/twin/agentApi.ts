@@ -1,4 +1,4 @@
-import type { AgentInlineAction, InlinePersonItem } from "../api/twin";
+import { localZone, type AgentInlineAction, type InlinePersonItem } from "../api/twin";
 
 export type { AgentInlineAction };
 
@@ -122,14 +122,14 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
       handlers: {
         onStep: (step: AgentTraceStep) => void;
         onWorkspace: (payload: { mode: string; search?: unknown; session?: CloudBrowserSession }) => void;
-        onAnswer: (text: string, actions?: AgentInlineAction[]) => void;
+        onAnswer: (text: string, actions?: AgentInlineAction[], memories?: string[]) => void;
       },
       sessionId?: string,
     ): Promise<void> {
       const res = await fetch(`${base}/agent/run`, {
         method: "POST",
         headers: await authHeaders(getToken),
-        body: JSON.stringify({ prompt, session_id: sessionId || "main" }),
+        body: JSON.stringify({ prompt, session_id: sessionId || "main", timezone: localZone() || undefined }),
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();
@@ -157,7 +157,11 @@ export function createAgentApi(twinId: string, getToken?: () => Promise<string |
                 throw new Error("Empty agent answer");
               }
               answered = true;
-              handlers.onAnswer(payload.text, Array.isArray(payload.actions) ? payload.actions : undefined);
+              handlers.onAnswer(
+                payload.text,
+                Array.isArray(payload.actions) ? payload.actions : undefined,
+                Array.isArray(payload.memories) ? payload.memories : undefined,
+              );
             }
           }
         }

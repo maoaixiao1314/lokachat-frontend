@@ -206,8 +206,74 @@ function About({
   );
 }
 
-const clock = (at: string) =>
+export const clock = (at: string) =>
   new Date(at).toLocaleTimeString(lang() === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" });
+
+export function Reminders({
+  items,
+  onSettle,
+}: {
+  items: TwinActivity["followups"];
+  onSettle: (id: string, status: "done" | "dismissed") => Promise<void>;
+}) {
+  return (
+    <ul className="tw-list">
+      {items.map((f) => (
+        <li key={f.id} className="tw-act">
+          <strong>{f.title}</strong>
+          {f.due_at && (
+            <p className="tw-mute">
+              {new Date(f.due_at).toLocaleString(lang() === "zh" ? "zh-CN" : "en", {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          )}
+          <div className="tw-links">
+            <button type="button" className="tw-link" onClick={() => void onSettle(f.id, "done")}>
+              {tr("已经办好", "Done")}
+            </button>
+            <button type="button" className="tw-link" onClick={() => void onSettle(f.id, "dismissed")}>
+              {tr("不用提醒了", "Don't remind me")}
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ActivityRows({ items }: { items: TwinActivity["items"] }) {
+  return (
+    <ul className="tw-list">
+      {items.map((item) => (
+        <li key={item.id} className="tw-act">
+          <strong>
+            {item.kind === "sync"
+              ? tr(`看了 ${appName(item.scope || "")}，${item.count} 条`, `Checked ${appName(item.scope || "")}, ${item.count} items`)
+              : item.title}
+          </strong>
+          <p className="tw-mute">
+            {clock(item.at)}
+            {item.waiting && ` · ${tr("需要你接着操作", "Needs you to continue")}`}
+          </p>
+          {item.steps.length > 0 && (
+            <details className="tw-steps">
+              <summary>{tr("看过程", "What it did")}</summary>
+              <ol>
+                {item.steps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Activity({ client, twinId }: { client: ReturnType<typeof twinClient>; twinId: string }) {
   const [data, setData] = useState<TwinActivity | null>(null);
@@ -246,7 +312,7 @@ function Activity({ client, twinId }: { client: ReturnType<typeof twinClient>; t
 
   const settle = async (id: string, status: "done" | "dismissed") => {
     try {
-      await client.setFollowup(twinId, id, status);
+      await client.setFollowup(twinId, id, { status });
       await load();
     } catch {
       setFailed(true);
@@ -275,61 +341,13 @@ function Activity({ client, twinId }: { client: ReturnType<typeof twinClient>; t
       {data.followups.length > 0 && (
         <>
           <h2>{tr("会再提醒你", "Will remind you")}</h2>
-          <ul className="tw-list">
-            {data.followups.map((f) => (
-              <li key={f.id} className="tw-act">
-                <strong>{f.title}</strong>
-                {f.due_at && (
-                  <p className="tw-mute">
-                    {new Date(f.due_at).toLocaleString(lang() === "zh" ? "zh-CN" : "en", {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </p>
-                )}
-                <div className="tw-links">
-                  <button type="button" className="tw-link" onClick={() => void settle(f.id, "done")}>
-                    {tr("已经办好", "Done")}
-                  </button>
-                  <button type="button" className="tw-link" onClick={() => void settle(f.id, "dismissed")}>
-                    {tr("不用提醒了", "Don't remind me")}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <Reminders items={data.followups} onSettle={(id, status) => settle(id, status)} />
         </>
       )}
       {[...days].map(([day, items]) => (
         <React.Fragment key={day}>
           <h2>{day}</h2>
-          <ul className="tw-list">
-            {items.map((item) => (
-              <li key={item.id} className="tw-act">
-                <strong>
-                  {item.kind === "sync"
-                    ? tr(`看了 ${appName(item.scope || "")}，${item.count} 条`, `Checked ${appName(item.scope || "")}, ${item.count} items`)
-                    : item.title}
-                </strong>
-                <p className="tw-mute">
-                  {clock(item.at)}
-                  {item.waiting && ` · ${tr("需要你接着操作", "Needs you to continue")}`}
-                </p>
-                {item.steps.length > 0 && (
-                  <details className="tw-steps">
-                    <summary>{tr("看过程", "What it did")}</summary>
-                    <ol>
-                      {item.steps.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ActivityRows items={items} />
         </React.Fragment>
       ))}
     </>

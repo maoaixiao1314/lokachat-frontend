@@ -18,6 +18,7 @@ import {
 import ScoutBrowserDrawer from "./ScoutBrowserDrawer";
 import TwinCard, { appName } from "./TwinCard";
 import TwinChat, { type ChatItem } from "./TwinChat";
+import TwinToday from "./TwinToday";
 import TwinMemoryPage, { useTwinMemory } from "./TwinMemory";
 import "./scout.css";
 import "./workbench.css";
@@ -70,7 +71,7 @@ const DEFAULT_PROFILE: TwinV2Profile = {
   updated_at: "",
 };
 
-type WorkspaceMode = "chat" | "memory" | "people" | "lokaworld" | "messages";
+type WorkspaceMode = "chat" | "today" | "memory" | "people" | "lokaworld" | "messages";
 
 export default function TwinWorkbench({
   getToken,
@@ -242,7 +243,7 @@ export default function TwinWorkbench({
     const steps = new Map<string, string>();
     let people: InlinePersonItem[] | undefined;
     let peopleQuery: string | undefined;
-    let answer: { text: string; actions?: AgentInlineAction[] } | null = null;
+    let answer: { text: string; actions?: AgentInlineAction[]; memories?: string[] } | null = null;
     try {
       await createAgentApi(twinId, getToken).runAgentStream(
         text,
@@ -264,8 +265,8 @@ export default function TwinWorkbench({
               setBrowserOpen(true);
             }
           },
-          onAnswer: (reply, actions) => {
-            answer = { text: reply, actions };
+          onAnswer: (reply, actions, memories) => {
+            answer = { text: reply, actions, memories };
           },
         },
         sid,
@@ -274,7 +275,7 @@ export default function TwinWorkbench({
       // Once an answer is in, a late error changes nothing.
     }
     try {
-      const got = answer as { text: string; actions?: AgentInlineAction[] } | null;
+      const got = answer as { text: string; actions?: AgentInlineAction[]; memories?: string[] } | null;
       if (got) {
         add({
           kind: "replied_by_twin",
@@ -285,6 +286,7 @@ export default function TwinWorkbench({
           people_query: peopleQuery,
           actions: got.actions,
           steps: [...steps.values()],
+          memories: got.memories,
         });
         tClient.sessions(twinId).then((r) => setSessions(r.sessions || []), () => undefined);
         void reloadMemory();
@@ -520,6 +522,12 @@ export default function TwinWorkbench({
   const refreshBrowser = useCallback(async () => {
     setBrowserSession(await api.getBrowser(twinId));
   }, [api, twinId]);
+  useEffect(() => {
+    if (mode !== "today" || !twinId) return;
+    refreshBrowser().catch(() => undefined);
+    // Memories learned since the page opened belong on it too.
+    void reloadMemory();
+  }, [mode, twinId, refreshBrowser, reloadMemory]);
 
   const closeCloudBrowser = () => {
     setBrowserOpen(false);
@@ -544,6 +552,7 @@ export default function TwinWorkbench({
 
   const nav: { id: WorkspaceMode; label: string; icon: string; dot?: string }[] = [
     { id: "chat", label: tr("对话", "Chat"), icon: "M4 5h16v11H9l-5 4z" },
+    { id: "today", label: tr("今天", "Today"), icon: "M5 4h14v16H5zM9 9h6M9 13h6" },
     {
       id: "memory",
       label: tr("记忆", "Memory"),
@@ -650,6 +659,7 @@ export default function TwinWorkbench({
 
         {mode === "chat" ? (
           <TwinChat
+            memory={memory}
             sessionId={sessionId}
             twinName={twinName}
             named={Boolean(givenName)}
@@ -673,6 +683,20 @@ export default function TwinWorkbench({
             onFiles={readFiles}
             onOpenPeople={() => setMode("people")}
             onOpenWorld={() => setMode("lokaworld")}
+          />
+        ) : mode === "today" ? (
+          <TwinToday
+            twinId={twinId}
+            client={tClient}
+            memory={memory}
+            browserWaiting={Boolean(browserSession && isTakenOver(browserSession))}
+            calendarAvailable={Boolean(sources?.providers?.calendar)}
+            calendarConnected={Boolean(sources?.connected?.some((c) => c.scope === "calendar"))}
+            canSend={!busySession && messages !== null}
+            onConnectCalendar={() => void handleConnectOAuth("calendar")}
+            onSend={(text) => void sendTwinChat(text)}
+            onOpenMemory={() => setMode("memory")}
+            onShowBrowser={() => setBrowserOpen(true)}
           />
         ) : mode === "memory" ? (
           <TwinMemoryPage twinName={twinName} twinId={twinId} client={tClient} memory={memory} getToken={getToken} />
