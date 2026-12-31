@@ -1975,11 +1975,11 @@ function detectScenarioKey(intent: string): ScenarioKey {
   if (/(人才|工程师|cto|招聘|架构师|技术合伙|推理|研发|多模态|wellfound|engineer|resume|简历)/.test(lower)) {
     return 'talent';
   }
-  if (/(专家|操盘手|顾问|量产|供应链负责人|避坑|导师|advisor|expert|operator)/.test(lower)) {
-    return 'expert';
-  }
   if (/(领投|投资人|融资|天使|vc|基金|gp|资本|openvc|investor|fundrais|series\s*[ab])/.test(lower)) {
     return 'fundraising';
+  }
+  if (/(专家|操盘手|顾问|量产|供应链负责人|避坑|导师|advisor|expert|operator)/.test(lower)) {
+    return 'expert';
   }
   if (/(合伙人|共创|互补)/.test(lower)) {
     return 'cofounder';

@@ -1824,13 +1824,15 @@ export const SingleCanvasApp: React.FC = () => {
       )}
 
       {/* ════════════════════════════════════════════════════════════════
-          VIEW 2 · MINIMAL MUSE-STYLE MY TWIN (4 Core Capabilities)
+          VIEW 2 · MINIMAL MUSE-STYLE LIVING CONVERSATIONAL TWIN
          ════════════════════════════════════════════════════════════════ */}
       {view === 'twin' && (
         <MyTwinView
           twinName={twinName}
+          senderDisplayName={senderDisplayName}
           userIntro={formIntro}
           defaultUserIntro={DEFAULT_USER_INTRO}
+          userBackground={userBackground}
           memory={memory}
           connectedChannels={connectedChannels}
           mcpClient={mcpClient}
