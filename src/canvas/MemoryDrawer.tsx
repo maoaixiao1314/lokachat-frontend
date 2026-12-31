@@ -6,12 +6,14 @@ import {
 } from './canvasApi';
 import { normalizeRuleText } from './intentRouter';
 import { TwinParticleOrb } from './TwinParticleOrb';
+import { TwinSanitizedCardPreview } from './TwinSanitizedCardPreview';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface MemoryDrawerProps {
   open: boolean;
   twinName: string;
   userIntro: string;
+  targetSummary?: string;
   memory: TwinMemorySnapshot;
   highlightRule?: string | null;
   focusGuardrails?: boolean;
@@ -22,13 +24,31 @@ export interface MemoryDrawerProps {
   onAddRule: (text: string) => boolean;
   onRemovePreference: (pref: string) => void;
   onRemoveNeverRule: (rule: string) => void;
+  onOpenRecalibrate?: () => void;
+  onResetConversation?: () => void;
+  onExportBackup?: () => void;
 }
 
-const TONE_OPTIONS: ReadonlyArray<{ id: TwinToneStyle; label: string }> = [
-  { id: 'direct', label: '直接干练' },
-  { id: 'warm', label: '温和开放' },
-  { id: 'rigorous', label: '严谨务实' },
+const TONE_OPTIONS: ReadonlyArray<{ id: TwinToneStyle; label: string; sample: string }> = [
+  {
+    id: 'direct',
+    label: '直接干练',
+    sample: '「先对齐两点硬条件：是否本人直聊拍板、近半年是否出手？对上再安排双方互换邮箱。」',
+  },
+  {
+    id: 'warm',
+    label: '温和开放',
+    sample: '「很高兴替两边先打个照面，方便先聊聊您最近最关注的方向，看看有没有舒服的切入点？」',
+  },
+  {
+    id: 'rigorous',
+    label: '严谨务实',
+    sample: '「正式引荐前先对齐客观前提与保密边界：估值与排他留给真人直聊，此处仅核验方向契合。」',
+  },
 ];
+
+const QUICK_SEED_PREFS = ['仅推可直接拍板的决策人', '优先一线实战背景'];
+const QUICK_SEED_BOUNDS = ['绝不提前报估值或底价', '以后别推融资中介'];
 
 const IconClose: React.FC<{ size?: number }> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -56,6 +76,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   open,
   twinName,
   userIntro,
+  targetSummary,
   memory,
   highlightRule,
   focusGuardrails,
@@ -66,6 +87,9 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
   onAddRule,
   onRemovePreference,
   onRemoveNeverRule,
+  onOpenRecalibrate,
+  onResetConversation,
+  onExportBackup,
 }) => {
   const [nameDraft, setNameDraft] = useState(twinName);
   const [introDraft, setIntroDraft] = useState(userIntro);
@@ -153,7 +177,10 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
         <div className="lc4-drawer-head">
           <div className="lc4-drawer-title-group">
             <strong>记忆与人设</strong>
-            <span className="lc4-drawer-count">{totalUserRules} 条</span>
+            <span className="lc4-drawer-count">
+              {userIntro.trim() ? '背景已锚定' : '待补背景'} · {memory.preferences.length} 偏好 ·{' '}
+              {customNeverRules.length} 底线
+            </span>
           </div>
           <button
             type="button"
@@ -169,7 +196,7 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
           {/* Non-Web2 AI Identity Card Header */}
           <div className="lc4-mem-id-card">
             <div className="lc4-mem-id-top">
-              <TwinParticleOrb variant="cobalt" size={32} state="idle" />
+              <TwinParticleOrb variant="cobalt" size={52} state="idle" ariaLabel="你的分身形象" />
               <div className="lc4-mem-id-fields">
                 <input
                   type="text"
@@ -234,7 +261,18 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 })}
               </div>
             </div>
+            <p className="lc4-mem-tone-sample">
+              {(TONE_OPTIONS.find((t) => t.id === activeTone) || TONE_OPTIONS[0]).sample}
+            </p>
           </div>
+
+          {/* Live External Masked Twin Card Preview */}
+          <TwinSanitizedCardPreview
+            twinName={twinName}
+            userIntro={userIntro}
+            neverCount={customNeverRules.length + HARD_NEVER_GUARDRAILS.length}
+            targetSummary={targetSummary}
+          />
 
           {/* Section 1: Preferences */}
           <div className="lc4-drawer-group">
@@ -243,7 +281,21 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               <span className="lc4-mem-count">{memory.preferences.length}</span>
             </div>
             {memory.preferences.length === 0 ? (
-              <p className="lc4-mem-empty">在对话里直接说「记住…」，分身会自动记在这里。</p>
+              <div className="lc4-mem-empty-box">
+                <p className="lc4-mem-empty">在对话里直接说「记住…」，或点下方高频偏好一键补回：</p>
+                <div className="lc4-ob-tag-row">
+                  {QUICK_SEED_PREFS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      className="lc4-ob-mini-tag"
+                      onClick={() => onAddRule(`记住：${p}`)}
+                    >
+                      + {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <ul className="lc4-mem-list">
                 {memory.preferences.map((pref) => {
@@ -279,9 +331,23 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
               <span className="lc4-mem-count">{customNeverRules.length}</span>
             </div>
             {customNeverRules.length === 0 ? (
-              <p className="lc4-mem-empty">
-                需要额外红线时，直接说「以后别推中介」或「绝不提前报底价」。
-              </p>
+              <div className="lc4-mem-empty-box">
+                <p className="lc4-mem-empty">
+                  需要额外红线时，直接说「以后别推中介」或点下方常用底线：
+                </p>
+                <div className="lc4-ob-tag-row">
+                  {QUICK_SEED_BOUNDS.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      className="lc4-ob-mini-tag"
+                      onClick={() => onAddRule(`底线：${b}`)}
+                    >
+                      + {b}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <ul className="lc4-mem-list">
                 {customNeverRules.map((rule) => {
@@ -328,6 +394,41 @@ export const MemoryDrawer: React.FC<MemoryDrawerProps> = ({
                 </ul>
               )}
             </div>
+          </div>
+
+          <div className="lc4-drawer-divider" />
+
+          {/* User Sovereignty Controls */}
+          <div className="lc4-mem-sovereignty">
+            {onOpenRecalibrate && (
+              <button
+                type="button"
+                className="lc4-mini-pill-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenRecalibrate();
+                }}
+              >
+                重新校准分身
+              </button>
+            )}
+            {onExportBackup && (
+              <button type="button" className="lc4-mini-pill-btn" onClick={onExportBackup}>
+                导出记忆备份
+              </button>
+            )}
+            {onResetConversation && (
+              <button
+                type="button"
+                className="lc4-mini-pill-btn"
+                onClick={() => {
+                  onClose();
+                  onResetConversation();
+                }}
+              >
+                清空当前对话
+              </button>
+            )}
           </div>
         </div>
 

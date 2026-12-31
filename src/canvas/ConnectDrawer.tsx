@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AIProfileImporter, type ImportedAiProfile } from './AIProfileImporter';
 import { getMcpConfigSnippet, getMcpEndpointUrl } from './canvasApi';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -13,7 +14,10 @@ export interface ConnectDrawerProps {
   onClose: () => void;
   onToggleChannel: (channelKey: string) => void;
   onSaveLinkedinUrl: (url: string) => void;
+  onApplyAiProfile?: (profile: ImportedAiProfile) => void;
   onOpenBindContact: () => void;
+  onOpenRecalibrate?: () => void;
+  onLogout?: () => void;
   onChangeMcpClient: (client: 'claude' | 'chatgpt') => void;
   onCopyText: (text: string, toastMsg: string) => void;
 }
@@ -104,7 +108,10 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
   onClose,
   onToggleChannel,
   onSaveLinkedinUrl,
+  onApplyAiProfile,
   onOpenBindContact,
+  onOpenRecalibrate,
+  onLogout,
   onChangeMcpClient,
   onCopyText,
 }) => {
@@ -219,6 +226,14 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
         </div>
 
         <div className="lc4-drawer-body">
+          {/* Layer 0: AI Profile Importer (ChatGPT / Claude -> Twin DNA) */}
+          {onApplyAiProfile && (
+            <AIProfileImporter
+              onApplyProfile={onApplyAiProfile}
+              onNotify={(msg) => onCopyText('', msg)}
+            />
+          )}
+
           {/* Group 1: Context Sources */}
           <div className="lc4-drawer-group">
             <span className="lc4-drawer-sublabel">上下文来源</span>
@@ -465,6 +480,41 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
               >
                 复制派活口令
               </button>
+            </div>
+          </div>
+
+          <div className="lc4-drawer-divider" />
+
+          {/* Privacy Boundary & Account Sovereignty Footer */}
+          <div className="lc4-drawer-group">
+            <p className="lc4-conn-privacy-line">
+              隐私红线：仅用于双盲核验与引荐投递，不替你群发、不改公开资料，双方同意前零联系方式暴露。
+            </p>
+            <div className="lc4-mem-sovereignty">
+              {onOpenRecalibrate && (
+                <button
+                  type="button"
+                  className="lc4-mini-pill-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenRecalibrate();
+                  }}
+                >
+                  重开 3 步唤醒引导
+                </button>
+              )}
+              {onLogout && (
+                <button
+                  type="button"
+                  className="lc4-mini-pill-btn is-danger-ghost"
+                  onClick={() => {
+                    onClose();
+                    onLogout();
+                  }}
+                >
+                  退出并清空本地会话
+                </button>
+              )}
             </div>
           </div>
         </div>

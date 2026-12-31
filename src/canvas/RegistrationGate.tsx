@@ -1,4 +1,5 @@
 import { maskPhoneDisplay, readSafeJson } from './canvasApi';
+import { purgeAllCanvasStorage } from './canvasStorage';
 
 export const USER_PROFILE_STORAGE_KEY = 'lokachat_canvas4_user_v1';
 export const JOURNEY_STORAGE_KEY = 'loka.web.journey.v1';
@@ -80,32 +81,7 @@ export function readCanvasUserProfile(): CanvasUserProfile | null {
 }
 
 export function clearCanvasAuthStorage(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(USER_PROFILE_STORAGE_KEY);
-    window.localStorage.removeItem('lokachat_canvas4_intro_v1');
-    window.localStorage.removeItem('lokachat_canvas4_messages_v1');
-    window.localStorage.removeItem('lokachat_canvas4_memory_v1');
-    window.localStorage.removeItem('lokachat_linkedin_url_v1');
-    window.localStorage.removeItem('lokachat_channels_v1');
-    const existing = readSafeJson<Record<string, unknown> | null>(JOURNEY_STORAGE_KEY, isRecord, null);
-    if (existing) {
-      const cleaned = { ...existing };
-      delete cleaned.email;
-      delete cleaned.phone;
-      delete cleaned.countryCode;
-      delete cleaned.phoneVerified;
-      delete cleaned.phoneVerifiedAt;
-      delete cleaned.accountId;
-      delete cleaned.sessionToken;
-      delete cleaned.displayName;
-      delete cleaned.userRole;
-      delete cleaned.userBio;
-      window.localStorage.setItem(JOURNEY_STORAGE_KEY, JSON.stringify(cleaned));
-    }
-  } catch {
-    // ignore
-  }
+  purgeAllCanvasStorage();
 }
 
 export function persistCanvasUserProfile(profile: CanvasUserProfile): void {

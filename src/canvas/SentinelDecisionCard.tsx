@@ -34,6 +34,7 @@ export interface MissionCardState {
   confirmedSenderName?: string;
   confirmedSenderEmail?: string;
   confirmedSenderBio?: string;
+  qualityFeedback?: 'spot_on' | 'off_target';
   isDemoSend?: boolean;
   busy: boolean;
 }
@@ -52,7 +53,9 @@ export interface SentinelDecisionCardProps {
   onApprove: (msgId: string, mission: MissionCardState) => void;
   onSimulatePeerAccept: (msgId: string, mission: MissionCardState) => void;
   onRefreshWaitingStatus?: (msgId: string, mission: MissionCardState) => void;
-  onNextCandidate: (msgId: string, mission: MissionCardState) => void;
+  onWithdrawWaiting?: (msgId: string, mission: MissionCardState) => void;
+  onNextCandidate: (msgId: string, mission: MissionCardState, reason?: string) => void;
+  onFeedbackConfirmed?: (msgId: string, mission: MissionCardState, feedback: 'spot_on' | 'off_target') => void;
   onInspectBoundary: (rule?: string) => void;
   onCopyText: (text: string, msg: string) => Promise<boolean> | void;
 }
@@ -221,11 +224,14 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   onApprove,
   onSimulatePeerAccept,
   onRefreshWaitingStatus,
+  onWithdrawWaiting,
   onNextCandidate,
+  onFeedbackConfirmed,
   onInspectBoundary,
   onCopyText,
 }) => {
   const [copiedFlag, setCopiedFlag] = useState(false);
+  const [showSkipReasons, setShowSkipReasons] = useState(false);
   const moment = mission.moment;
 
   const triggerCopy = async (val: string, msg: string) => {
@@ -286,10 +292,10 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
         <div className="lc4-muse-task-head">
           <div className="lc4-head-status">
             <div className="lc4-dual-orb-head" aria-hidden="true">
-              {/* Header badge orbs remain static frozen snapshots so strictly ONE active orb runs RAF per viewport */}
+              {/* Dual-Twin Encounter Stage: vivid Cobalt <-> Emerald orbs */}
               <TwinParticleOrb
                 variant="cobalt"
-                size={22}
+                size={34}
                 state="frozen"
               />
               {mission.phase === 'chatting' && (
@@ -297,7 +303,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                   <span className="lc4-dual-orb-sep" />
                   <TwinParticleOrb
                     variant="emerald"
-                    size={22}
+                    size={34}
                     state="frozen"
                     phaseOffset={1.2}
                     className="lc4-orb-enter"
@@ -333,7 +339,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
             <div className="lc4-muse-task-loading">
               <TwinParticleOrb
                 variant="cobalt"
-                size={36}
+                size={58}
                 state={allowOrbMotion ? 'thinking' : 'frozen'}
                 ariaLabel="分身筛人中"
               />
@@ -367,7 +373,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                     {!isMine && (
                       <TwinParticleOrb
                         variant="emerald"
-                        size={18}
+                        size={24}
                         state={isOnlyActive ? 'speaking' : 'frozen'}
                         phaseOffset={idx * 0.6}
                         className="lc4-chat-row-orb"
@@ -379,7 +385,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                     {isMine && (
                       <TwinParticleOrb
                         variant="cobalt"
-                        size={18}
+                        size={24}
                         state={isOnlyActive ? 'speaking' : 'frozen'}
                         phaseOffset={idx * 0.6}
                         className="lc4-chat-row-orb"
@@ -393,7 +399,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                 <div className={`lc4-typing-row ${nextSpeakerVariant === 'cobalt' ? 'is-mine' : 'is-peer'}`}>
                   <TwinParticleOrb
                     variant={nextSpeakerVariant}
-                    size={18}
+                    size={24}
                     state={allowOrbMotion ? 'thinking' : 'frozen'}
                     phaseOffset={1.5}
                   />
@@ -506,7 +512,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               type="button"
               className="lc4-muse-skip-btn"
               disabled={mission.busy}
-              onClick={() => onNextCandidate(msgId, mission)}
+              onClick={() => setShowSkipReasons((v) => !v)}
             >
               换一位
             </button>
@@ -520,6 +526,35 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               {!mission.busy && <IconArrowRight size={14} />}
             </button>
           </div>
+
+          {showSkipReasons && !mission.busy && (
+            <div className="lc4-skip-reason-bar" role="group" aria-label="顺手告诉分身为什么换一位">
+              <span>顺手校准：</span>
+              {(['阶段不对', '决策权不够', '行业偏了'] as const).map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  className="lc4-skip-reason-pill"
+                  onClick={() => {
+                    setShowSkipReasons(false);
+                    onNextCandidate(msgId, mission, reason);
+                  }}
+                >
+                  {reason}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="lc4-skip-reason-pill is-plain"
+                onClick={() => {
+                  setShowSkipReasons(false);
+                  onNextCandidate(msgId, mission);
+                }}
+              >
+                直接换一位
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -566,6 +601,16 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                 onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
               >
                 {copiedFlag ? '已复制链接' : '复制对方确认链接'}
+              </button>
+            )}
+            {onWithdrawWaiting && (
+              <button
+                type="button"
+                className="lc4-muse-skip-btn"
+                disabled={mission.busy}
+                onClick={() => onWithdrawWaiting(msgId, mission)}
+              >
+                撤回并换一位
               </button>
             )}
             {mission.isDemoSend ? (
@@ -731,6 +776,28 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               </button>
             )}
           </div>
+
+          {onFeedbackConfirmed && (
+            <div className="lc4-confirmed-feedback">
+              <span>这次引荐是否对口？</span>
+              <div className="lc4-confirmed-fb-btns">
+                <button
+                  type="button"
+                  className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'spot_on' ? 'is-selected' : ''}`}
+                  onClick={() => onFeedbackConfirmed(msgId, mission, 'spot_on')}
+                >
+                  {mission.qualityFeedback === 'spot_on' ? '已记录：很对口' : '很对口，多推这类'}
+                </button>
+                <button
+                  type="button"
+                  className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'off_target' ? 'is-selected' : ''}`}
+                  onClick={() => onFeedbackConfirmed(msgId, mission, 'off_target')}
+                >
+                  {mission.qualityFeedback === 'off_target' ? '已记录：微调标准' : '偏了，微调标准'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );

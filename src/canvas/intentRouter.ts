@@ -8,6 +8,9 @@ import {
 export type RoutedIntent =
   | { type: 'recall_memory' }
   | { type: 'forget_memory'; targetKeyword: string; isLastRequest: boolean }
+  | { type: 'pause_matching'; pause: boolean; oneWeek?: boolean }
+  | { type: 'set_weekly_cap'; cap: 1 | 3 | 5 }
+  | { type: 'open_panel'; panel: 'matching' | 'history' | 'memory' | 'connect' | 'onboarding' }
   | { type: 'update_bio'; bio: string }
   | { type: 'change_tone'; tone: TwinToneStyle | null }
   | { type: 'set_boundary'; rule: string; alsoRerunNext: boolean }
@@ -23,6 +26,12 @@ export type RoutedIntent =
       category: ScenarioKey;
     }
   | { type: 'clarify'; raw: string };
+
+const PAUSE_MATCHING_RE = /(暂停(匹配|找人|引荐|外联)|先别推|这周太忙.*别推|停止匹配|休眠)/;
+const RESUME_MATCHING_RE = /(恢复(匹配|找人|引荐|外联)|继续匹配|开启匹配|唤醒分身)/;
+const WEEKLY_CAP_RE = /(?:每周|一周).*?(?:最多|上限|改到|设成|只推|推).*?([1-5一二两三四五])\s*(?:位|个|人|封)/;
+const OPEN_PANEL_RE =
+  /^(请)?(帮我)?(打开|看看|查看|进入|重开|重新)\s*(找人设置|匹配设置|设置|引荐记录|历史引荐|引荐历史|记忆|连接|渠道|唤醒引导|新手引导|校准引导|重新引导|引导)/;
 
 const RECALL_RE =
   /(你记住.*什么|记住我什么|看下?记忆|我的(记忆|底线|偏好|人设|背景)|你知道我什么|记住了吗|给我看记忆)/;
@@ -111,6 +120,35 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
       targetKeyword: isLastRequest ? '' : cleanedTarget,
       isLastRequest,
     };
+  }
+
+  // Priority 2.5: Natural-language matching settings & panel commands (Boardy × Muse sync!)
+  if (PAUSE_MATCHING_RE.test(text) && !RESUME_MATCHING_RE.test(text)) {
+    const oneWeek = /(一周|1\s*周|这周|7\s*天)/.test(text);
+    return { type: 'pause_matching', pause: true, oneWeek };
+  }
+  if (RESUME_MATCHING_RE.test(text) && text.length <= 16) {
+    return { type: 'pause_matching', pause: false };
+  }
+  const capMatch = text.match(WEEKLY_CAP_RE);
+  if (capMatch) {
+    const rawNum = capMatch[1];
+    const parsedNum =
+      rawNum === '1' || rawNum === '一'
+        ? 1
+        : rawNum === '5' || rawNum === '五' || rawNum === '4' || rawNum === '四'
+          ? 5
+          : 3;
+    return { type: 'set_weekly_cap', cap: parsedNum };
+  }
+  const panelMatch = text.match(OPEN_PANEL_RE);
+  if (panelMatch) {
+    const target = panelMatch[4] || '';
+    if (/(引荐记录|历史引荐|引荐历史)/.test(target)) return { type: 'open_panel', panel: 'history' };
+    if (/(引导|校准)/.test(target)) return { type: 'open_panel', panel: 'onboarding' };
+    if (/(连接|渠道)/.test(target)) return { type: 'open_panel', panel: 'connect' };
+    if (/记忆/.test(target)) return { type: 'open_panel', panel: 'memory' };
+    return { type: 'open_panel', panel: 'matching' };
   }
 
   // Priority 3: Update user bio (ONLY when NOT also asking to find people!)

@@ -28,6 +28,25 @@ import {
   type TwinToneStyle,
   type UserBackgroundInput,
 } from './canvasApi';
+import { type ImportedAiProfile } from './AIProfileImporter';
+import {
+  defaultMatchingConfig,
+  defaultOnboardingState,
+  readDraftProfile,
+  readIntroRecords,
+  readMatchingConfig,
+  readOnboardingState,
+  readSkipBannerDismissed,
+  upsertIntroRecord,
+  writeDraftProfile,
+  writeIntroRecords,
+  writeMatchingConfig,
+  writeOnboardingState,
+  writeSkipBannerDismissed,
+  type CanvasIntroRecord,
+  type CanvasMatchingConfig,
+  type CanvasOnboardingState,
+} from './canvasStorage';
 import { ConnectDrawer, validateLinkedinUrl } from './ConnectDrawer';
 import { GlobeHorizon } from './GlobeHorizon';
 import { GuestCanvas } from './GuestCanvas';
@@ -36,7 +55,9 @@ import {
   normalizeRuleText,
   routeCanvasIntent,
 } from './intentRouter';
+import { MatchingSettingsDrawer } from './MatchingSettingsDrawer';
 import { MemoryDrawer } from './MemoryDrawer';
+import { OnboardingFlow, type OnboardingResultPayload } from './OnboardingFlow';
 import {
   clearCanvasAuthStorage,
   persistCanvasUserProfile,
@@ -55,7 +76,7 @@ import './canvas.css';
 
 /* ── Core Single-Surface Types ── */
 type CanvasPhase = 'horizon' | 'stream';
-type ActiveDrawer = null | 'memory' | 'connect';
+type ActiveDrawer = null | 'matching' | 'memory' | 'connect';
 
 interface GuestUrlParams {
   receptionId: string;
@@ -467,6 +488,42 @@ export const SingleCanvasApp: React.FC = () => {
     typeof window !== 'undefined' ? window.innerWidth <= 680 : false,
   );
 
+  /* ── Muse Onboarding, Boardy Matching Config & Intro History ── */
+  const [onboardingState, setOnboardingState] = useState<CanvasOnboardingState>(() =>
+    readOnboardingState(),
+  );
+  const [matchingConfig, setMatchingConfig] = useState<CanvasMatchingConfig>(() =>
+    readMatchingConfig(),
+  );
+  const [introRecords, setIntroRecords] = useState<CanvasIntroRecord[]>(() => readIntroRecords());
+  const [draftProfile, setDraftProfile] = useState(() => readDraftProfile());
+  const [skipBannerDismissed, setSkipBannerDismissed] = useState<boolean>(() =>
+    readSkipBannerDismissed(),
+  );
+  const [matchingAnchor, setMatchingAnchor] = useState<'settings' | 'history'>('settings');
+  const [onboardingModal, setOnboardingModal] = useState<{
+    open: boolean;
+    mode: 'fresh' | 'recalibrate';
+  }>(() => {
+    if (typeof window === 'undefined') return { open: false, mode: 'fresh' };
+    const params = new URLSearchParams(window.location.search);
+    const hasGuest = Boolean(params.get('guest') && params.get('t'));
+    if (hasGuest) return { open: false, mode: 'fresh' };
+    const forceOb = params.get('onboarding') === '1';
+    const existingOb = readOnboardingState();
+    const existingUser = readCanvasUserProfile();
+    const existingMsgs = readPersistedMessages();
+    if (forceOb) {
+      return {
+        open: true,
+        mode: existingOb.status === 'completed' || existingUser ? 'recalibrate' : 'fresh',
+      };
+    }
+    const isBrandNew =
+      existingOb.status === 'not_started' && !existingUser && existingMsgs.length === 0;
+    return { open: isBrandNew, mode: 'fresh' };
+  });
+
   /* ── Topbar & Overlays (Single Priority Stack) ── */
   const [scrolled, setScrolled] = useState(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
@@ -477,9 +534,13 @@ export const SingleCanvasApp: React.FC = () => {
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const [toast, setToast] = useState<{ text: string; undoFn?: () => void } | null>(null);
 
-  /* ── Just-In-Time Single-Step Contact Bind Form ── */
-  const [formDisplayName, setFormDisplayName] = useState(() => readCanvasUserProfile()?.displayName || '');
-  const [formEmail, setFormEmail] = useState(() => readCanvasUserProfile()?.email || '');
+  /* ── Just-In-Time Single-Step Contact Bind Form (Auto-prefilled from Step 2 Draft!) ── */
+  const [formDisplayName, setFormDisplayName] = useState(
+    () => readCanvasUserProfile()?.displayName || readDraftProfile()?.displayName || '',
+  );
+  const [formEmail, setFormEmail] = useState(
+    () => readCanvasUserProfile()?.email || readDraftProfile()?.email || '',
+  );
   const [formCc, setFormCc] = useState(() => readCanvasUserProfile()?.countryCode || '+86');
   const [formPhone, setFormPhone] = useState(() => readCanvasUserProfile()?.phone || '');
   const [formCode, setFormCode] = useState('');
@@ -519,7 +580,27 @@ export const SingleCanvasApp: React.FC = () => {
     return `${prefix}_${Date.now()}_${msgSeqRef.current}`;
   };
 
-  /* ── Persist messages cleanly to localStorage ── */
+  /* ── Derived Data ── */
+  const isVerified = Boolean(userProfile?.phoneVerified && userProfile?.email);
+
+  const senderDisplayName = useMemo(() => {
+    if (userProfile?.displayName?.trim()) return userProfile.displayName.trim();
+    if (draftProfile?.displayName?.trim()) return draftProfile.displayName.trim();
+    if (userProfile?.email) return userProfile.email.split('@')[0];
+    if (draftProfile?.email) return draftProfile.email.split('@')[0];
+    if (privy.privyHydratedProfile?.username) return privy.privyHydratedProfile.username;
+    if (privy.privyUserEmail) return privy.privyUserEmail.split('@')[0];
+    return '发起方';
+  }, [
+    userProfile?.displayName,
+    userProfile?.email,
+    draftProfile?.displayName,
+    draftProfile?.email,
+    privy.privyHydratedProfile?.username,
+    privy.privyUserEmail,
+  ]);
+
+  /* ── Persist messages cleanly & sync Intro Records in-place ── */
   useEffect(() => {
     try {
       if (messages.length === 0) {
@@ -530,7 +611,64 @@ export const SingleCanvasApp: React.FC = () => {
     } catch {
       // ignore quota errors
     }
-  }, [messages]);
+
+    const tracked = messages.filter(
+      (m) =>
+        m.mission &&
+        m.mission.moment &&
+        (m.mission.phase === 'sentinel' ||
+          m.mission.phase === 'waiting_peer' ||
+          m.mission.phase === 'confirmed' ||
+          m.mission.phase === 'skipped'),
+    );
+    if (tracked.length > 0) {
+      setIntroRecords((prev) => {
+        let next = prev;
+        for (const m of tracked) {
+          const mis = m.mission!;
+          const mom = mis.moment!;
+          const status =
+            mis.phase === 'confirmed'
+              ? 'confirmed'
+              : mis.phase === 'waiting_peer'
+                ? 'waiting_peer'
+                : mis.phase === 'skipped'
+                  ? 'skipped'
+                  : 'sentinel';
+          next = upsertIntroRecord(next, {
+            id: mom.momentId || `${mis.missionId}_${m.id}`,
+            msgId: m.id,
+            missionId: mis.missionId,
+            momentId: mom.momentId,
+            receptionId: mis.receptionId,
+            categoryLabel: mis.categoryLabel || mom.categoryLabel,
+            peerDisplayMasked: cleanAnonymousRole(mom.anonymousRoleLabel, '已核验决策人'),
+            peerUnlockedName: status === 'confirmed' ? mom.peer.name : undefined,
+            peerUnlockedEmail:
+              status === 'confirmed' ? mis.ccIntro?.peerEmail || mom.peer.email : undefined,
+            peerOrg: status === 'confirmed' ? mom.peer.org : undefined,
+            commonGround: mom.commercialOverlap,
+            status,
+            peerConfirmUrl: mis.guestUrl,
+            isDemoSend: mis.isDemoSend,
+            qualityFeedback: mis.qualityFeedback,
+            senderSnapshot:
+              status === 'confirmed' || status === 'waiting_peer'
+                ? {
+                    snapshotId: `snap_${m.id}`,
+                    displayName: mis.confirmedSenderName || senderDisplayName,
+                    email: mis.confirmedSenderEmail || userProfile?.email || draftProfile?.email || '',
+                    userBio: mis.confirmedSenderBio || userIntro.trim() || '发起方决策人',
+                    issuedAt: Date.now(),
+                  }
+                : undefined,
+          });
+        }
+        writeIntroRecords(next);
+        return next;
+      });
+    }
+  }, [draftProfile?.email, messages, senderDisplayName, userIntro, userProfile?.email]);
 
   /* ── Track visualViewport height (--vv-height) & mobile width ── */
   useEffect(() => {
@@ -547,17 +685,6 @@ export const SingleCanvasApp: React.FC = () => {
       window.visualViewport?.removeEventListener('resize', updateViewport);
     };
   }, []);
-
-  /* ── Derived Data ── */
-  const isVerified = Boolean(userProfile?.phoneVerified && userProfile?.email);
-
-  const senderDisplayName = useMemo(() => {
-    if (userProfile?.displayName?.trim()) return userProfile.displayName.trim();
-    if (userProfile?.email) return userProfile.email.split('@')[0];
-    if (privy.privyHydratedProfile?.username) return privy.privyHydratedProfile.username;
-    if (privy.privyUserEmail) return privy.privyUserEmail.split('@')[0];
-    return '发起方';
-  }, [userProfile?.displayName, userProfile?.email, privy.privyHydratedProfile?.username, privy.privyUserEmail]);
 
   const avatarInitial = useMemo(() => {
     if (userProfile?.displayName?.trim()) return userProfile.displayName.trim()[0].toUpperCase();
@@ -716,13 +843,25 @@ export const SingleCanvasApp: React.FC = () => {
       } else if (contactModalOpen) {
         setContactModalOpen(false);
         setPendingApproval(null);
+      } else if (onboardingModal.open) {
+        if (onboardingState.status === 'not_started') {
+          const nextOb: CanvasOnboardingState = {
+            schemaVersion: 1,
+            status: 'skipped',
+            currentStep: 1,
+            updatedAt: Date.now(),
+          };
+          setOnboardingState(nextOb);
+          writeOnboardingState(nextOb);
+        }
+        setOnboardingModal({ open: false, mode: 'fresh' });
       } else if (activeDrawer) {
         setActiveDrawer(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [categoryPopoverOpen, accountOpen, contactModalOpen, activeDrawer]);
+  }, [categoryPopoverOpen, accountOpen, contactModalOpen, onboardingModal.open, onboardingState.status, activeDrawer]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -738,13 +877,13 @@ export const SingleCanvasApp: React.FC = () => {
   }, [accountOpen, categoryPopoverOpen]);
 
   useEffect(() => {
-    if (!contactModalOpen && !activeDrawer) return;
+    if (!contactModalOpen && !activeDrawer && !onboardingModal.open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [contactModalOpen, activeDrawer]);
+  }, [contactModalOpen, activeDrawer, onboardingModal.open]);
 
   /* ── Bidirectional Smooth FLIP Dock Animation (Respects prefers-reduced-motion!) ── */
   useLayoutEffect(() => {
@@ -1379,6 +1518,27 @@ export const SingleCanvasApp: React.FC = () => {
           isDemoSend: rcp.source === 'standalone',
           busy: false,
         }));
+
+        // Increment weekly intro quota & softly notify if exceeding weekly cap
+        let hitWeeklyCap: number | null = null;
+        setMatchingConfig((prev) => {
+          const expired = Date.now() - prev.weekWindowStart > 7 * 24 * 60 * 60 * 1000;
+          const prevUsed = expired ? 0 : prev.weeklyUsedCount;
+          if (prevUsed >= prev.weeklyCap) {
+            hitWeeklyCap = prev.weeklyCap;
+          }
+          const next: CanvasMatchingConfig = {
+            ...prev,
+            weekWindowStart: expired ? Date.now() : prev.weekWindowStart,
+            weeklyUsedCount: prevUsed + 1,
+            updatedAt: Date.now(),
+          };
+          writeMatchingConfig(next);
+          return next;
+        });
+        if (hitWeeklyCap !== null) {
+          showToast(`本周已达 ${hitWeeklyCap} 位上限，本次已为你临时放宽发出`);
+        }
       } catch {
         if (epoch !== sessionEpochRef.current) return;
         updateMissionInMsg(msgId, (cur) => ({ ...cur, phase: 'sentinel', busy: false }));
@@ -1606,18 +1766,18 @@ export const SingleCanvasApp: React.FC = () => {
   /* ── Just-In-Time Gate on Sentinel Approval ── */
   const resetContactFormState = useCallback(
     (prefillIntro?: string) => {
-      setFormDisplayName(userProfile?.displayName || '');
-      setFormEmail(userProfile?.email || '');
+      setFormDisplayName(userProfile?.displayName || draftProfile?.displayName || '');
+      setFormEmail(userProfile?.email || draftProfile?.email || '');
       setFormCc(userProfile?.countryCode || '+86');
       setFormPhone(userProfile?.phone || '');
-      setFormIntroDraft(prefillIntro ?? userIntro);
+      setFormIntroDraft(prefillIntro ?? (userIntro || draftProfile?.userBio || ''));
       setFormCode('');
       setFormCodeSent(false);
       setFormDemoCode('');
       setFormCountdown(0);
       setFormError('');
     },
-    [userIntro, userProfile],
+    [draftProfile?.displayName, draftProfile?.email, draftProfile?.userBio, userIntro, userProfile],
   );
 
   const handleRequestApprove = useCallback(
@@ -1684,6 +1844,232 @@ export const SingleCanvasApp: React.FC = () => {
     ],
   );
 
+  /* ── Boardy Matching Config Update + Intro Feedback / Withdraw / Onboarding Handlers ── */
+  const handleUpdateMatchingConfig = useCallback(
+    (patch: Partial<CanvasMatchingConfig>, syncSummary?: string) => {
+      setMatchingConfig((prev) => {
+        const next: CanvasMatchingConfig = { ...prev, ...patch, updatedAt: Date.now() };
+        writeMatchingConfig(next);
+        return next;
+      });
+      if (syncSummary) {
+        showToast(syncSummary);
+      }
+    },
+    [showToast],
+  );
+
+  const handleApplyAiProfile = useCallback(
+    (profile: ImportedAiProfile) => {
+      if (profile.bio) {
+        handleSaveUserIntro(profile.bio, true);
+      }
+      if (profile.displayName) {
+        const nextDraft = {
+          displayName: profile.displayName,
+          email: userProfile?.email || draftProfile?.email || '',
+          userBio: profile.bio || userIntro,
+          linkedinUrl,
+          updatedAt: Date.now(),
+        };
+        setDraftProfile(nextDraft);
+        writeDraftProfile(nextDraft);
+      }
+      for (const pref of profile.preferences) {
+        persistMemoryRule(pref, 'preference');
+      }
+      for (const bound of profile.boundaries) {
+        persistMemoryRule(bound, 'boundary');
+      }
+      showToast('已同步外部 AI 画像到你的分身记忆');
+    },
+    [draftProfile?.email, handleSaveUserIntro, linkedinUrl, persistMemoryRule, showToast, userIntro, userProfile?.email],
+  );
+
+  const handleCompleteOnboarding = useCallback(
+    (payload: OnboardingResultPayload) => {
+      handleSaveTwinName(payload.twinName);
+      if (payload.userBio) {
+        handleSaveUserIntro(payload.userBio, true);
+      }
+      if (payload.linkedinUrl) {
+        handleSaveLinkedinUrl(payload.linkedinUrl);
+      }
+      handleChangeToneStyle(payload.toneStyle, true);
+      for (const b of payload.boundaries) {
+        persistMemoryRule(b, 'boundary');
+      }
+      for (const p of payload.preferences) {
+        persistMemoryRule(p, 'preference');
+      }
+
+      // Save Step 2 profile draft so JIT Contact Modal pre-fills everything with zero re-typing!
+      const nextDraft = {
+        displayName: payload.displayName,
+        email: payload.email,
+        userBio: payload.userBio,
+        rolePersona: payload.rolePersona,
+        linkedinUrl: payload.linkedinUrl,
+        updatedAt: Date.now(),
+      };
+      setDraftProfile(nextDraft);
+      writeDraftProfile(nextDraft);
+
+      // Persist Boardy matching settings
+      const nextMatching: CanvasMatchingConfig = {
+        ...matchingConfig,
+        matchingPaused: false,
+        pauseUntil: null,
+        weeklyCap: payload.weeklyCap,
+        approvalPolicy: payload.approvalPolicy,
+        targetScenario: payload.targetScenario,
+        targetSummary: payload.targetSummary,
+        targetCriteria: {
+          tags: payload.criteriaTags,
+          rawText: payload.targetSummary,
+          cofounderMatrix: payload.cofounderMatrix,
+        },
+        isDefaultProfile: true,
+        updatedAt: Date.now(),
+      };
+      setMatchingConfig(nextMatching);
+      writeMatchingConfig(nextMatching);
+
+      const nextOb: CanvasOnboardingState = {
+        schemaVersion: 1,
+        status: 'completed',
+        currentStep: 3,
+        recalibratedAt: onboardingModal.mode === 'recalibrate' ? Date.now() : undefined,
+        updatedAt: Date.now(),
+      };
+      setOnboardingState(nextOb);
+      writeOnboardingState(nextOb);
+      setOnboardingModal({ open: false, mode: 'fresh' });
+
+      // Immediately enter stream with a living Twin greeting & launch Round 1 real screening!
+      enterStreamPhase();
+      const greetText =
+        onboardingModal.mode === 'recalibrate'
+          ? `已按你的最新校准更新画像与找人节奏（每周最多 ${payload.weeklyCap} 位），马上为你按新标准跨圈层筛人。`
+          : `你好${payload.displayName ? `，${payload.displayName}` : ''}，我是${payload.twinName}。已记住你的背景、说话风格与底线，每周最多替你推 ${payload.weeklyCap} 位高信号决策人。现在先帮你找第 1 位。`;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: nextId('t'),
+          role: 'twin',
+          text: greetText,
+          timeLabel: nowTime(),
+        },
+      ]);
+
+      setSelectedCategory(payload.targetScenario);
+      void dispatchNewMission(payload.targetSummary, payload.targetSummary);
+    },
+    [
+      dispatchNewMission,
+      enterStreamPhase,
+      handleChangeToneStyle,
+      handleSaveLinkedinUrl,
+      handleSaveTwinName,
+      handleSaveUserIntro,
+      matchingConfig,
+      onboardingModal.mode,
+      persistMemoryRule,
+    ],
+  );
+
+  const handleSkipOnboarding = useCallback(() => {
+    if (onboardingState.status === 'not_started') {
+      const nextOb: CanvasOnboardingState = {
+        schemaVersion: 1,
+        status: 'skipped',
+        currentStep: 1,
+        updatedAt: Date.now(),
+      };
+      setOnboardingState(nextOb);
+      writeOnboardingState(nextOb);
+    }
+    setOnboardingModal({ open: false, mode: 'fresh' });
+  }, [onboardingState.status]);
+
+  const handleWithdrawWaitingMission = useCallback(
+    (msgId: string, mission: MissionCardState) => {
+      clearTimersForKey(msgId);
+      updateMissionInMsg(msgId, (cur) => ({ ...cur, phase: 'skipped', busy: false }));
+      setIntroRecords((prev) => {
+        const next = upsertIntroRecord(prev, {
+          id: mission.moment?.momentId || `${mission.missionId}_${msgId}`,
+          msgId,
+          missionId: mission.missionId,
+          status: 'withdrawn',
+        });
+        writeIntroRecords(next);
+        return next;
+      });
+      showToast('已撤回该条等待中的邀约，正在为你换下一位');
+      void dispatchFollowupCandidate(msgId, { ...mission, phase: 'sentinel' }, '已撤回前一条等待请求，请换下一位更匹配的候选人');
+    },
+    [clearTimersForKey, dispatchFollowupCandidate, showToast, updateMissionInMsg],
+  );
+
+  const handleFeedbackConfirmed = useCallback(
+    (msgId: string, mission: MissionCardState, feedback: 'spot_on' | 'off_target') => {
+      if (mission.qualityFeedback === feedback) return;
+      updateMissionInMsg(msgId, (cur) => ({ ...cur, qualityFeedback: feedback }));
+      const roleHint = cleanAnonymousRole(mission.moment?.anonymousRoleLabel, '同类决策人');
+      if (feedback === 'spot_on') {
+        const rule = `优先推「${roleHint}」这类对口决策人`;
+        const res = persistMemoryRule(rule, 'preference');
+        if (res.status === 'added') {
+          showToast('已记住你的正向反馈，后续优先按这类画像筛人', () => {
+            handleRemovePreference(rule, true);
+          });
+        } else {
+          showToast('已更新本次反馈：很对口');
+        }
+      } else {
+        const rule = `减少推送偏离当前目标的「${roleHint}」`;
+        const res = persistMemoryRule(rule, 'boundary');
+        if (res.status === 'added') {
+          showToast('已微调分身筛人标准，后续避开此类偏差', () => {
+            handleRemoveNeverRule(rule, true);
+          });
+        } else {
+          showToast('已更新本次反馈：偏了，微调标准');
+        }
+      }
+    },
+    [handleRemoveNeverRule, handleRemovePreference, persistMemoryRule, showToast, updateMissionInMsg],
+  );
+
+  const handleExportMemoryBackup = useCallback(() => {
+    try {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        twinName,
+        userIntro,
+        toneStyle: memory.toneStyle || 'direct',
+        preferences: memory.preferences,
+        boundaries: customNeverRules,
+        matchingConfig,
+        introRecords,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lokachat-twin-backup-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('已导出分身记忆与设置备份');
+    } catch {
+      showToast('导出失败，请稍后重试');
+    }
+  }, [customNeverRules, introRecords, matchingConfig, memory.preferences, memory.toneStyle, showToast, twinName, userIntro]);
+
   /* ── Unified Natural-Language Input Submission (8-Priority Router) ── */
   const handleUnifiedSubmit = useCallback(
     (rawText: string, explicitCat?: ScenarioKey | null) => {
@@ -1699,8 +2085,75 @@ export const SingleCanvasApp: React.FC = () => {
         fromHorizon: canvasPhase === 'horizon',
       });
 
+      /* 2.5 Natural-language Boardy Matching Settings & Panel Commands */
+      if (routed.type === 'pause_matching') {
+        const prevPaused = matchingConfig.matchingPaused;
+        const prevUntil = matchingConfig.pauseUntil;
+        const nextUntil = routed.pause && routed.oneWeek ? Date.now() + 7 * 24 * 60 * 60 * 1000 : null;
+        handleUpdateMatchingConfig({ matchingPaused: routed.pause, pauseUntil: nextUntil });
+        enterStreamPhase();
+        setMessages((prev) => [
+          ...prev,
+          { id: nextId('u'), role: 'user', text, timeLabel: nowTime() },
+          {
+            id: nextId('t'),
+            role: 'twin',
+            text: routed.pause
+              ? routed.oneWeek
+                ? '好的，已为你暂停自动匹配 1 周，期间不会外发新的双盲请求。随时说「恢复匹配」或点顶部状态即可重启。'
+                : '已暂停自动匹配，分身进入静修状态。想继续找人时随时告诉我或点顶部「恢复」。'
+              : '已恢复自动匹配，分身重新回到活跃状态。',
+            timeLabel: nowTime(),
+          },
+        ]);
+        showToast(routed.pause ? '已暂停自动匹配' : '已恢复自动匹配', () => {
+          handleUpdateMatchingConfig({ matchingPaused: prevPaused, pauseUntil: prevUntil });
+        });
+        return;
+      }
+
+      if (routed.type === 'set_weekly_cap') {
+        const prevCap = matchingConfig.weeklyCap;
+        handleUpdateMatchingConfig({ weeklyCap: routed.cap });
+        enterStreamPhase();
+        setMessages((prev) => [
+          ...prev,
+          { id: nextId('u'), role: 'user', text, timeLabel: nowTime() },
+          {
+            id: nextId('t'),
+            role: 'twin',
+            text: `已将每周引荐上限调整为「${routed.cap} 位/周」，超出额度的匹配会顺延至下周。`,
+            timeLabel: nowTime(),
+          },
+        ]);
+        showToast(`每周引荐上限已改为 ${routed.cap} 位/周`, () => {
+          handleUpdateMatchingConfig({ weeklyCap: prevCap });
+        });
+        return;
+      }
+
+      if (routed.type === 'open_panel') {
+        if (routed.panel === 'onboarding') {
+          setOnboardingModal({ open: true, mode: 'recalibrate' });
+        } else if (routed.panel === 'history') {
+          setMatchingAnchor('history');
+          setActiveDrawer('matching');
+        } else if (routed.panel === 'matching') {
+          setMatchingAnchor('settings');
+          setActiveDrawer('matching');
+        } else if (routed.panel === 'memory') {
+          setActiveDrawer('memory');
+        } else if (routed.panel === 'connect') {
+          setActiveDrawer('connect');
+        }
+        return;
+      }
+
       /* 8. Find People (Full 6 Boardy Categories — Preserves User Original Text!) */
       if (routed.type === 'find_people') {
+        if (matchingConfig.matchingPaused) {
+          handleUpdateMatchingConfig({ matchingPaused: false, pauseUntil: null }, '已为你自动恢复匹配并开始找人');
+        }
         const catLabel = effectiveCategory ? CATEGORY_SHORT_LABELS[effectiveCategory] : '';
         const apiPrompt =
           effectiveCategory && !text.includes(catLabel)
@@ -2333,6 +2786,11 @@ export const SingleCanvasApp: React.FC = () => {
     setConnectedChannels([]);
     setMessages([]);
     setMemory(readLocalCanvasMemory());
+    setMatchingConfig(defaultMatchingConfig());
+    setIntroRecords([]);
+    setDraftProfile(null);
+    setOnboardingState(defaultOnboardingState());
+    setSkipBannerDismissed(false);
     setViewHorizonOverride(true);
     setFormDisplayName('');
     setFormEmail('');
@@ -2417,29 +2875,55 @@ export const SingleCanvasApp: React.FC = () => {
       {/* ── Single-Row Ultra-Minimal Header (ZERO Dual Tabs · ZERO Red Dots) ── */}
       <header className={`lc4-topbar ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="lc4-topbar-inner">
-          <button
-            type="button"
-            className="lc4-brand"
-            onClick={() => {
-              setActiveDrawer(null);
-              setAccountOpen(false);
-              setCategoryPopoverOpen(false);
-              if (messages.length > 0 && canvasPhase === 'stream') {
-                captureComposerPosition();
-                setViewHorizonOverride(true);
-                window.scrollTo({ top: 0, behavior: 'auto' });
-              }
-            }}
-            aria-label="LokaChat 主画布"
-          >
-            <span className="lc4-brand-mark" aria-hidden="true">
-              <BrandMark size={15} />
-            </span>
-            <span className="lc4-brand-name">LokaChat</span>
-            {canvasPhase === 'stream' && twinName !== '我的分身' && (
-              <span className="lc4-brand-sub">· {twinName}</span>
-            )}
-          </button>
+          <div className="lc4-topbar-left">
+            <button
+              type="button"
+              className="lc4-brand"
+              onClick={() => {
+                setActiveDrawer(null);
+                setAccountOpen(false);
+                setCategoryPopoverOpen(false);
+                if (messages.length > 0 && canvasPhase === 'stream') {
+                  captureComposerPosition();
+                  setViewHorizonOverride(true);
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }
+              }}
+              aria-label="LokaChat 主画布"
+            >
+              <span className="lc4-brand-mark" aria-hidden="true">
+                <BrandMark size={15} />
+              </span>
+              <span className="lc4-brand-name">LokaChat</span>
+              {canvasPhase === 'stream' && twinName !== '我的分身' && (
+                <span className="lc4-brand-sub">· {twinName}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`lc4-status-pill ${matchingConfig.matchingPaused ? 'is-paused' : ''}`}
+              onClick={() => {
+                if (matchingConfig.matchingPaused) {
+                  handleUpdateMatchingConfig(
+                    { matchingPaused: false, pauseUntil: null },
+                    '已恢复自动匹配',
+                  );
+                } else {
+                  setMatchingAnchor('settings');
+                  setActiveDrawer('matching');
+                }
+              }}
+              title={matchingConfig.matchingPaused ? '点击立即恢复自动匹配' : '查看找人节奏与状态'}
+            >
+              <i className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`} aria-hidden="true" />
+              <span>
+                {matchingConfig.matchingPaused
+                  ? '已暂停 · 点击恢复'
+                  : `活跃中 · ${matchingConfig.weeklyCap}位/周`}
+              </span>
+            </button>
+          </div>
 
           <div className="lc4-topbar-right">
             {messages.length > 0 && (
@@ -2454,6 +2938,27 @@ export const SingleCanvasApp: React.FC = () => {
                 <span className="lc4-top-btn-label">新对话</span>
               </button>
             )}
+
+            <button
+              type="button"
+              className={`lc4-top-ghost-btn ${activeDrawer === 'matching' ? 'is-active' : ''}`}
+              aria-expanded={activeDrawer === 'matching'}
+              onClick={() => {
+                setAccountOpen(false);
+                setMatchingAnchor('settings');
+                setActiveDrawer((d) => (d === 'matching' ? null : 'matching'));
+              }}
+              aria-label="找人与引荐"
+              title="Boardy 找人设置与引荐记录"
+            >
+              <IconShield size={14} />
+              <span className="lc4-top-btn-label">找人</span>
+              {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length > 0 && (
+                <span className="lc4-top-count-chip">
+                  {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -2542,17 +3047,128 @@ export const SingleCanvasApp: React.FC = () => {
         {/* Horizon Headline Block (Only visible in Horizon) */}
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-head-block">
+            {onboardingState.status === 'skipped' && !skipBannerDismissed && !isVerified && (
+              <div className="lc4-skip-whisper-bar" role="status">
+                <span>补充 30 秒分身画像与找人节奏，跨圈匹配准 3 倍</span>
+                <button
+                  type="button"
+                  className="lc4-skip-whisper-cta"
+                  onClick={() => setOnboardingModal({ open: true, mode: 'fresh' })}
+                >
+                  去唤醒 →
+                </button>
+                <button
+                  type="button"
+                  className="lc4-skip-whisper-close"
+                  aria-label="不再提示唤醒引导"
+                  onClick={() => {
+                    setSkipBannerDismissed(true);
+                    writeSkipBannerDismissed(true);
+                  }}
+                >
+                  <IconClose size={11} />
+                </button>
+              </div>
+            )}
+
+            {/* Meta Muse Character-First Hero Living Twin Presence (Unmistakable Centerpiece!) */}
+            <button
+              type="button"
+              className="lc4-hero-orb-stage"
+              onClick={() => setActiveDrawer('memory')}
+              aria-label={`查看 ${twinName} 的记忆与人设`}
+              title="点击查看或调教你的分身"
+            >
+              <TwinParticleOrb
+                variant="cobalt"
+                size={isMobileViewport ? 76 : 104}
+                state={
+                  matchingConfig.matchingPaused
+                    ? 'hibernating'
+                    : onboardingModal.open || activeDrawer || contactModalOpen
+                      ? 'frozen'
+                      : composerFocused || composerText.trim().length > 0
+                        ? 'listening'
+                        : 'awakening'
+                }
+                ariaLabel={`${twinName} 活体分身`}
+              />
+              <span className="lc4-hero-orb-pill">
+                <i
+                  className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {twinName} ·{' '}
+                  {matchingConfig.matchingPaused
+                    ? '静修中'
+                    : composerFocused || composerText.trim().length > 0
+                      ? '正在听你说'
+                      : '已就位'}
+                </span>
+              </span>
+            </button>
+
             <h1 className="lc4-hero-title">
               <span>不用知道名字，</span>
               <span>直接认识对的人。</span>
             </h1>
-            <p className="lc4-hero-sub">说清你想找谁，分身先替你核对方向与条件。</p>
+            <p className="lc4-hero-sub">
+              {matchingConfig.matchingPaused
+                ? '分身当前正在静修（自动匹配已暂停），随时可一键恢复或直接找人。'
+                : onboardingState.status === 'completed'
+                  ? `${twinName} 已记住你的背景与 ${customNeverRules.length} 条底线，说清想找谁，先替你聊完 4 轮。`
+                  : '说清你想找谁，分身先替你核对方向与条件。'}
+            </p>
           </div>
         )}
 
         {/* Living Muse × Boardy Conversation Feed (Only visible in Stream) */}
         {canvasPhase === 'stream' && (
           <section className="lc4-stream-feed-wrap" aria-label="分身实时对话流">
+            {/* Meta Muse Persistent Living Companion Presence (Floating Flank on Desktop / Sticky Strip on Narrow) */}
+            <aside className="lc4-muse-companion-rail" aria-label="你的分身实时状态">
+              <button
+                type="button"
+                className="lc4-muse-companion-card"
+                onClick={() => setActiveDrawer('memory')}
+                title="点击查看分身记忆与对外脱敏名片"
+              >
+                <TwinParticleOrb
+                  variant="cobalt"
+                  size={isMobileViewport ? 40 : 84}
+                  state={
+                    matchingConfig.matchingPaused
+                      ? 'hibernating'
+                      : onboardingModal.open || activeDrawer || contactModalOpen || isAnyMissionBusy
+                        ? 'frozen'
+                        : composerFocused || composerText.trim().length > 0
+                          ? 'listening'
+                          : 'awakening'
+                  }
+                  ariaLabel={`${twinName} 实时分身`}
+                />
+                <div className="lc4-muse-companion-copy">
+                  <strong>{twinName}</strong>
+                  <span className="lc4-muse-companion-bubble">
+                    {matchingConfig.matchingPaused
+                      ? '分身静修中，随时可恢复'
+                      : isAnyMissionBusy
+                        ? '正在跨圈层替你先聊核验…'
+                        : activeMissionEntry?.mission.phase === 'sentinel'
+                          ? '已聊完 4 轮，等你拍板'
+                          : activeMissionEntry?.mission.phase === 'waiting_peer'
+                            ? '已发脱敏请求，等对方同意'
+                            : activeMissionEntry?.mission.phase === 'confirmed'
+                              ? '双人引荐信已就绪'
+                              : composerFocused || composerText.trim().length > 0
+                                ? '我在听，说清想找谁就行'
+                                : '已就位，随时帮你找人'}
+                  </span>
+                </div>
+              </button>
+            </aside>
+
             <div className="lc4-muse-feed" role="log" aria-live="polite">
               {messages.map((msg, idx) => {
                 const isLast = idx === messages.length - 1;
@@ -2565,7 +3181,7 @@ export const SingleCanvasApp: React.FC = () => {
                   );
                 }
 
-                const hasOverlayOpen = Boolean(activeDrawer || contactModalOpen);
+                const hasOverlayOpen = Boolean(onboardingModal.open || activeDrawer || contactModalOpen);
                 const activeStreamingMsgId =
                   messages.find((m) => m.mission && (m.mission.phase === 'loading' || m.mission.phase === 'chatting'))
                     ?.id || null;
@@ -2574,14 +3190,15 @@ export const SingleCanvasApp: React.FC = () => {
                 return (
                   <div
                     key={msg.id}
+                    id={`lc4-msg-${msg.id}`}
                     ref={isLast ? latestCardRef : null}
                     className={`lc4-muse-row is-twin ${msg.mission ? 'has-mission' : ''}`}
                   >
                     <div className="lc4-muse-avatar">
-                      {/* Message avatar orbs stay frozen so strictly ONE active orb runs RAF across the entire viewport */}
+                      {/* Message avatar orbs stay crisp frozen so strictly ONE hero/active orb runs RAF */}
                       <TwinParticleOrb
                         variant="cobalt"
-                        size={24}
+                        size={28}
                         state="frozen"
                       />
                     </div>
@@ -2686,9 +3303,23 @@ export const SingleCanvasApp: React.FC = () => {
                           onApprove={handleRequestApprove}
                           onSimulatePeerAccept={(id, mis) => void handleSimulatePeerAccept(id, mis)}
                           onRefreshWaitingStatus={(id, mis) => void handleRefreshWaitingStatus(id, mis, false)}
-                          onNextCandidate={(id, mis) =>
-                            void dispatchFollowupCandidate(id, mis, '请换下一位更匹配的候选人')
-                          }
+                          onWithdrawWaiting={(id, mis) => handleWithdrawWaitingMission(id, mis)}
+                          onNextCandidate={(id, mis, reason) => {
+                            if (reason) {
+                              handleUpdateMatchingConfig({
+                                negativeFilters: [
+                                  { reason, weight: 1, createdAt: Date.now() },
+                                  ...matchingConfig.negativeFilters,
+                                ].slice(0, 20),
+                              });
+                            }
+                            void dispatchFollowupCandidate(
+                              id,
+                              mis,
+                              reason ? `排除「${reason}」，请换下一位更匹配的候选人` : '请换下一位更匹配的候选人',
+                            );
+                          }}
+                          onFeedbackConfirmed={(id, mis, fb) => handleFeedbackConfirmed(id, mis, fb)}
                           onInspectBoundary={(rule) => openMemoryWithHighlight(rule)}
                           onCopyText={handleCopyText}
                         />
@@ -2730,16 +3361,11 @@ export const SingleCanvasApp: React.FC = () => {
               handleUnifiedSubmit(composerText);
             }}
           >
+            {/* Composer orb stays a vivid frozen badge so strictly ONE large Hero/Companion orb runs RAF */}
             <TwinParticleOrb
               variant="cobalt"
               size={isMobileViewport ? 28 : 32}
-              state={
-                activeDrawer || contactModalOpen || isAnyMissionBusy
-                  ? 'frozen'
-                  : composerFocused || composerText.trim().length > 0
-                    ? 'listening'
-                    : 'idle'
-              }
+              state={matchingConfig.matchingPaused ? 'hibernating' : 'frozen'}
               className="lc4-composer-orb"
             />
 
@@ -2803,6 +3429,11 @@ export const SingleCanvasApp: React.FC = () => {
               className="lc4-muse-input"
               value={composerText}
               onChange={(e) => setComposerText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                  e.preventDefault();
+                }
+              }}
               onFocus={() => setComposerFocused(true)}
               onBlur={() => setComposerFocused(false)}
               placeholder={
@@ -2876,9 +3507,38 @@ export const SingleCanvasApp: React.FC = () => {
           </div>
         )}
 
-        {/* Fixed-Anchor Rising 3D Cobalt Dot-Matrix Globe (Zero horizontal jump!) */}
-        <GlobeHorizon submerged={canvasPhase === 'stream'} />
+        {/* Fixed-Anchor Rising 3D Cobalt Dot-Matrix Globe (Single RAF paused when overlay open!) */}
+        <GlobeHorizon
+          submerged={canvasPhase === 'stream'}
+          paused={Boolean(onboardingModal.open || activeDrawer || contactModalOpen)}
+          matchingPaused={matchingConfig.matchingPaused}
+        />
       </main>
+
+      {/* ── Muse × Boardy 3-Step First-Run Awakening & Recalibration Guide ── */}
+      {onboardingModal.open && (
+        <OnboardingFlow
+          open={onboardingModal.open}
+          mode={onboardingModal.mode}
+          initialTwinName={twinName}
+          initialDisplayName={userProfile?.displayName || draftProfile?.displayName || ''}
+          initialEmail={userProfile?.email || draftProfile?.email || ''}
+          initialBio={userIntro || draftProfile?.userBio || ''}
+          initialLinkedinUrl={linkedinUrl}
+          initialScenario={matchingConfig.targetScenario}
+          initialTargetSummary={matchingConfig.targetSummary}
+          initialCriteriaTags={matchingConfig.targetCriteria.tags}
+          initialToneStyle={memory.toneStyle || 'direct'}
+          initialBoundaries={customNeverRules}
+          initialWeeklyCap={matchingConfig.weeklyCap}
+          initialApprovalPolicy={matchingConfig.approvalPolicy}
+          hasLinkedEmail={Boolean(userProfile?.email || draftProfile?.email)}
+          hasLinkedPhone={Boolean(userProfile?.phoneVerified)}
+          onComplete={handleCompleteOnboarding}
+          onSkip={handleSkipOnboarding}
+          onNotify={(msg) => showToast(msg)}
+        />
+      )}
 
       {/* ── Single-Step Just-In-Time Boardy Contact Bind Modal ── */}
       {contactModalOpen && (
@@ -2915,7 +3575,16 @@ export const SingleCanvasApp: React.FC = () => {
               </button>
             </div>
 
-            <form className="lc4-modal-body" noValidate onSubmit={handleContactSubmit}>
+            <form
+              className="lc4-modal-body"
+              noValidate
+              onSubmit={handleContactSubmit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                  e.preventDefault();
+                }
+              }}
+            >
               <h2 className="lc4-modal-title">
                 {pendingApproval ? '双方同意后，引荐信发到哪里？' : '更新你的联络方式'}
               </h2>
@@ -3098,11 +3767,102 @@ export const SingleCanvasApp: React.FC = () => {
         </div>
       )}
 
-      {/* ── Slide-Over Drawers ── */}
+      {/* ── Slide-Over Drawers (Strictly Single Mutually Exclusive Drawer) ── */}
+      <MatchingSettingsDrawer
+        open={activeDrawer === 'matching'}
+        initialAnchor={matchingAnchor}
+        config={matchingConfig}
+        neverRules={memory.boundaries.never}
+        intros={introRecords}
+        linkedEmail={userProfile?.email || draftProfile?.email}
+        maskedPhone={userProfile?.maskedPhone}
+        connectedChannels={connectedChannels}
+        onClose={() => setActiveDrawer(null)}
+        onUpdateConfig={handleUpdateMatchingConfig}
+        onAddNeverRule={(rule) => {
+          const res = persistMemoryRule(rule, 'boundary');
+          if (res.status === 'duplicate') {
+            showToast('这条排除项已经在底线里了');
+            return false;
+          }
+          showToast('已加入绝对排除底线');
+          return true;
+        }}
+        onRemoveNeverRule={(r) => handleRemoveNeverRule(r)}
+        onOpenConnect={() => setActiveDrawer('connect')}
+        onOpenOnboardingRecalibrate={() => setOnboardingModal({ open: true, mode: 'recalibrate' })}
+        onJumpToIntroMsg={(rec) => {
+          if (rec.msgId && messages.some((m) => m.id === rec.msgId)) {
+            enterStreamPhase();
+            window.setTimeout(() => {
+              document
+                .getElementById(`lc4-msg-${rec.msgId}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 80);
+          } else {
+            showToast('该历史记录的会话已归档');
+          }
+        }}
+        onWithdrawIntro={(rec) => {
+          const target = messages.find((m) => m.id === rec.msgId && m.mission);
+          if (target?.mission) {
+            handleWithdrawWaitingMission(target.id, target.mission);
+          } else {
+            setIntroRecords((prev) => {
+              const next = upsertIntroRecord(prev, {
+                id: rec.id,
+                missionId: rec.missionId,
+                status: 'withdrawn',
+              });
+              writeIntroRecords(next);
+              return next;
+            });
+            showToast('已撤回该条邀约');
+          }
+        }}
+        onRefreshIntroStatus={(rec) => {
+          const target = messages.find((m) => m.id === rec.msgId && m.mission);
+          if (target?.mission) {
+            void handleRefreshWaitingStatus(target.id, target.mission, false);
+          }
+        }}
+        onFeedbackIntro={(rec, fb) => {
+          if (rec.qualityFeedback === fb) return;
+          const target = messages.find((m) => m.id === rec.msgId && m.mission);
+          if (target?.mission) {
+            handleFeedbackConfirmed(target.id, target.mission, fb);
+          } else {
+            setIntroRecords((prev) => {
+              const next = upsertIntroRecord(prev, {
+                id: rec.id,
+                missionId: rec.missionId,
+                qualityFeedback: fb,
+              });
+              writeIntroRecords(next);
+              return next;
+            });
+            showToast(fb === 'spot_on' ? '已记录：很对口' : '已微调后续筛人标准');
+          }
+        }}
+        onCopyText={handleCopyText}
+        onStartFindFromConfig={() => {
+          const prompt =
+            matchingConfig.targetSummary.trim() ||
+            (matchingConfig.targetScenario
+              ? `帮我找${CATEGORY_SHORT_LABELS[matchingConfig.targetScenario]}`
+              : '帮我找一位最匹配的圈外决策人');
+          if (matchingConfig.matchingPaused) {
+            handleUpdateMatchingConfig({ matchingPaused: false, pauseUntil: null });
+          }
+          void dispatchNewMission(prompt, prompt);
+        }}
+      />
+
       <MemoryDrawer
         open={activeDrawer === 'memory'}
         twinName={twinName}
         userIntro={userIntro}
+        targetSummary={matchingConfig.targetSummary}
         memory={memory}
         highlightRule={highlightRule}
         focusGuardrails={focusGuardrails}
@@ -3121,12 +3881,15 @@ export const SingleCanvasApp: React.FC = () => {
         }}
         onRemovePreference={(p) => handleRemovePreference(p)}
         onRemoveNeverRule={(r) => handleRemoveNeverRule(r)}
+        onOpenRecalibrate={() => setOnboardingModal({ open: true, mode: 'recalibrate' })}
+        onExportBackup={handleExportMemoryBackup}
+        onResetConversation={resetCanvasSession}
       />
 
       <ConnectDrawer
         open={activeDrawer === 'connect'}
         connectedChannels={connectedChannels}
-        linkedEmail={userProfile?.email}
+        linkedEmail={userProfile?.email || draftProfile?.email}
         maskedPhone={userProfile?.maskedPhone}
         linkedinUrl={linkedinUrl}
         sessionToken={userProfile?.sessionToken}
@@ -3134,9 +3897,15 @@ export const SingleCanvasApp: React.FC = () => {
         onClose={() => setActiveDrawer(null)}
         onToggleChannel={handleToggleChannel}
         onSaveLinkedinUrl={handleSaveLinkedinUrl}
+        onApplyAiProfile={handleApplyAiProfile}
         onOpenBindContact={openBindModalDirect}
+        onOpenRecalibrate={() => setOnboardingModal({ open: true, mode: 'recalibrate' })}
+        onLogout={handleLogoutReset}
         onChangeMcpClient={setMcpClient}
-        onCopyText={handleCopyText}
+        onCopyText={(val, msg) => {
+          if (!val) showToast(msg);
+          else void handleCopyText(val, msg);
+        }}
       />
 
       {toast && (

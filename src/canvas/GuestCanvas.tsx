@@ -236,6 +236,15 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                 </div>
               ))}
             </div>
+            <div className="lc4-guest-convert-bar">
+              <span>也想让专属分身替你跨圈层先聊 4 轮、只引荐真决策人？</span>
+              <a
+                className="lc4-guest-convert-link"
+                href={`${typeof window !== 'undefined' ? window.location.pathname : '/studio'}?onboarding=1`}
+              >
+                1 分钟唤醒我的分身 →
+              </a>
+            </div>
             {onExitPreview && (
               <button type="button" className="lc4-cta-obsidian" onClick={onExitPreview}>
                 返回主画布
@@ -337,6 +346,11 @@ export const GuestCanvas: React.FC<GuestCanvasProps> = ({
                     value={qaInput}
                     maxLength={200}
                     onChange={(e) => setQaInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                        e.preventDefault();
+                      }
+                    }}
                     placeholder="输入你想先确认的问题"
                     aria-label="向对方分身提问"
                     disabled={asking}

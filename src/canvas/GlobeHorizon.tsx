@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 
 export interface GlobeHorizonProps {
   submerged?: boolean;
+  paused?: boolean;
+  matchingPaused?: boolean;
 }
 
 interface GlobeCity {
@@ -104,21 +106,29 @@ function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
 const SPHERE_POINTS = buildFibonacciSphere(2100);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
-export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({ submerged = false }) => {
+export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
+  submerged = false,
+  paused = false,
+  matchingPaused = false,
+}) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const elapsedRef = useRef(0);
   const [feedIdx, setFeedIdx] = useState(0);
-  const [rafPaused, setRafPaused] = useState(submerged);
+  const [rafPaused, setRafPaused] = useState(submerged || paused);
 
   useEffect(() => {
+    if (paused) {
+      setRafPaused(true);
+      return undefined;
+    }
     if (submerged) {
       const id = window.setTimeout(() => setRafPaused(true), 420);
       return () => window.clearTimeout(id);
     }
     setRafPaused(false);
     return undefined;
-  }, [submerged]);
+  }, [submerged, paused]);
 
   useEffect(() => {
     if (rafPaused) return;
@@ -415,11 +425,17 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({ submerged = false })
     >
       <canvas ref={canvasRef} className="lc4-globe-canvas" aria-hidden="true" />
       <div className="lc4-globe-micro-anchor">
-        <div key={feedIdx} className="lc4-globe-micro-line" role="status" aria-live="polite">
-          <i className="lc4-globe-live-dot" aria-hidden="true" />
-          <span className="lc4-globe-live-time">{currentItem.time}</span>
-          <span className="lc4-globe-live-sep" aria-hidden="true">·</span>
-          <span className="lc4-globe-live-text">{currentItem.text}</span>
+        <div key={matchingPaused ? 'paused' : feedIdx} className="lc4-globe-micro-line" role="status" aria-live="polite">
+          <i className={`lc4-globe-live-dot ${matchingPaused ? 'is-amber' : ''}`} aria-hidden="true" />
+          {matchingPaused ? (
+            <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
+          ) : (
+            <>
+              <span className="lc4-globe-live-time">{currentItem.time}</span>
+              <span className="lc4-globe-live-sep" aria-hidden="true">·</span>
+              <span className="lc4-globe-live-text">{currentItem.text}</span>
+            </>
+          )}
         </div>
       </div>
     </div>
