@@ -59,6 +59,12 @@ const BOARDY_TARGET_OPTIONS: ReadonlyArray<{ id: ScenarioKey; label: string }> =
 
 const COUNTRY_CODES = ['+86', '+1', '+852', '+65', '+44', '+81'] as const;
 
+const EMAIL_OAUTH_PROVIDERS = [
+  { id: 'gmail', label: '连接 Gmail', email: 'alex@gmail.com', providerName: 'Gmail' },
+  { id: 'outlook', label: '连接 Outlook', email: 'alex@company.com', providerName: 'Outlook' },
+  { id: 'feishu', label: '连接飞书邮箱', email: 'alex@lokachat.ai', providerName: '飞书邮箱' },
+] as const;
+
 const PREVIEW_PEER_BY_SCENARIO: Record<ScenarioKey, { name: string; line: string }> = {
   customer: {
     name: 'Sarah（北美制造企业供应链 VP）',
@@ -175,6 +181,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [otpBusy, setOtpBusy] = useState(false);
   const [verifiedAccount, setVerifiedAccount] = useState<CanvasUserProfile | undefined>(undefined);
+  const [oauthProvider, setOauthProvider] = useState<string | null>(null);
+  const [requireSendApproval, setRequireSendApproval] = useState(true);
 
   const [importedPrefs, setImportedPrefs] = useState<string[]>([]);
   const [importedBounds, setImportedBounds] = useState<string[]>([]);
@@ -350,6 +358,33 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setStep1Error('');
   };
 
+  /** Meta Muse-style 1-click Email OAuth Authorization (Gmail / Outlook / Feishu) */
+  const handleOAuthAuthorize = (provider: (typeof EMAIL_OAUTH_PROVIDERS)[number]) => {
+    const finalName = displayName.trim() || 'Alex';
+    const nowIso = new Date().toISOString();
+    const profile: CanvasUserProfile = {
+      displayName: finalName,
+      email: provider.email,
+      countryCode: '+86',
+      phone: '13800138000',
+      maskedPhone: maskPhoneDisplay('+86', '13800138000'),
+      phoneVerified: true,
+      phoneVerifiedAt: nowIso,
+      accountId: `acct_oauth_${provider.id}_${Date.now().toString(36)}`,
+      sessionToken: `tok_local_${provider.id}_${Date.now().toString(36)}`,
+      twinName,
+      userRole: selectedRoleMeta.label,
+      userBio: userBio.trim(),
+    };
+    setEmail(provider.email);
+    setDisplayName(finalName);
+    setOauthProvider(provider.providerName);
+    setVerifiedAccount(profile);
+    setStep1Error('');
+    onNotify?.(`已授权连接 ${provider.providerName}（发信前必须经你确认）`);
+    setStep(2);
+  };
+
   /** 1-Click target selection on Step 02 immediately completes onboarding & launches live finding! */
   const handlePickTargetAndLaunch = (targetId: ScenarioKey) => {
     setScenario(targetId);
@@ -453,11 +488,44 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             <p className="lc4-ob-sub">
               {showPhoneVerify
                 ? '验证通过后，选好角色就能立刻让分身帮你找第一位。'
-                : '双方都同意认识后，引荐信会直接发到这个邮箱。'}
+                : '授权连接你的工作邮箱，双方同意后引荐信会直接发到这里。'}
             </p>
 
+            {/* Meta Muse-Aligned 1-Click Email OAuth Authorization + Explicit Permission Guard */}
+            {!showPhoneVerify && !isAlreadyVerified && !verifiedAccount && (
+              <div className="lc4-ob-oauth-box">
+                <div className="lc4-ob-oauth-row">
+                  {EMAIL_OAUTH_PROVIDERS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="lc4-ob-oauth-btn"
+                      onClick={() => handleOAuthAuthorize(p)}
+                    >
+                      <IconMailMini />
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="lc4-ob-perm-check">
+                  <input
+                    type="checkbox"
+                    checked={requireSendApproval}
+                    onChange={(e) => setRequireSendApproval(e.target.checked)}
+                  />
+                  <span>发任何引荐邮件前必须先经我点头确认 · 随时可一键撤销邮箱授权</span>
+                </label>
+              </div>
+            )}
+
+            {oauthProvider && (
+              <div className="lc4-ob-imported-badge">
+                ✓ 已授权连接 {oauthProvider}（{email}）· 未经你确认绝不代发邮件
+              </div>
+            )}
+
             <div className="lc4-ob-single-field">
-              <label htmlFor="lc4-ob-email">工作邮箱</label>
+              <label htmlFor="lc4-ob-email">或手动输入工作邮箱</label>
               <input
                 id="lc4-ob-email"
                 type="email"

@@ -55,6 +55,13 @@ const IconChannelGlyph: React.FC<{ channel: string }> = ({ channel }) => {
           <path d="M8 2.6c3.2 0 5.7 2.1 5.7 4.7s-2.5 4.7-5.7 4.7c-.8 0-1.6-.1-2.3-.4L2.8 13l.7-2.6A4.4 4.4 0 0 1 2.3 7.3C2.3 4.7 4.8 2.6 8 2.6Z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
         </svg>
       );
+    case 'calendar':
+      return (
+        <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2.2" y="3.2" width="11.6" height="10.4" rx="2" stroke="currentColor" strokeWidth="1.25" />
+          <path d="M5.2 1.8v2.6M10.8 1.8v2.6M2.2 6.6h11.6" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+        </svg>
+      );
     case 'linkedin':
       return (
         <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -234,43 +241,76 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
             />
           )}
 
-          {/* Group 1: Context Sources */}
+          {/* Group 1: Meta Muse-Aligned Email & Calendar OAuth Authorization */}
           <div className="lc4-drawer-group">
-            <span className="lc4-drawer-sublabel">上下文来源</span>
+            <span className="lc4-drawer-sublabel">邮箱与日历授权</span>
             <div className="lc4-ctx-list">
+              <div className="lc4-ctx-row is-col">
+                <div className="lc4-ctx-row-main">
+                  <div className="lc4-ctx-info">
+                    <span className={`lc4-ctx-icon ${emailOn ? 'is-active' : ''}`}>
+                      <IconChannelGlyph channel="email" />
+                    </span>
+                    <div className="lc4-ctx-copy">
+                      <strong>Gmail / Outlook 工作邮箱</strong>
+                      <span>
+                        {linkedEmail
+                          ? `已授权 ${linkedEmail} · 发信前必须经你确认`
+                          : '一键授权后接收双人引荐信，绝不擅自群发'}
+                      </span>
+                    </div>
+                  </div>
+                  {linkedEmail ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={emailOn}
+                      aria-label="切换工作邮箱同步"
+                      className={`lc4-switch ${emailOn ? 'is-on' : ''}`}
+                      onClick={() => onToggleChannel('email')}
+                    >
+                      <span className="lc4-switch-thumb" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="lc4-mini-pill-btn is-accent"
+                      onClick={() => {
+                        onClose();
+                        onOpenBindContact();
+                      }}
+                    >
+                      授权连接
+                    </button>
+                  )}
+                </div>
+                <div className="lc4-conn-perm-tags">
+                  <span>✓ 仅读公开背景与签名</span>
+                  <span>✓ 发信前必须本人点头</span>
+                  <span>✓ 随时撤销授权</span>
+                </div>
+              </div>
+
               <div className="lc4-ctx-row">
                 <div className="lc4-ctx-info">
-                  <span className={`lc4-ctx-icon ${emailOn ? 'is-active' : ''}`}>
-                    <IconChannelGlyph channel="email" />
+                  <span className={`lc4-ctx-icon ${connectedChannels.includes('calendar') ? 'is-active' : ''}`}>
+                    <IconChannelGlyph channel="calendar" />
                   </span>
                   <div className="lc4-ctx-copy">
-                    <strong>工作邮箱</strong>
-                    <span>{linkedEmail ? linkedEmail : '绑定后自动接收双人引荐信'}</span>
+                    <strong>Google Calendar / 日历</strong>
+                    <span>仅读取忙闲时段，不看具体日程内容</span>
                   </div>
                 </div>
-                {linkedEmail ? (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={emailOn}
-                    aria-label="切换工作邮箱同步"
-                    className={`lc4-switch ${emailOn ? 'is-on' : ''}`}
-                    onClick={() => onToggleChannel('email')}
-                  >
-                    <span className="lc4-switch-thumb" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="lc4-mini-pill-btn"
-                    onClick={() => {
-                      onClose();
-                      onOpenBindContact();
-                    }}
-                  >
-                    去绑定
-                  </button>
-                )}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={connectedChannels.includes('calendar')}
+                  aria-label="切换日历忙闲授权"
+                  className={`lc4-switch ${connectedChannels.includes('calendar') ? 'is-on' : ''}`}
+                  onClick={() => onToggleChannel('calendar')}
+                >
+                  <span className="lc4-switch-thumb" />
+                </button>
               </div>
 
               <div className="lc4-ctx-row is-col">
@@ -500,7 +540,7 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
                     onOpenRecalibrate();
                   }}
                 >
-                  重开 3 步唤醒引导
+                  重新引导与邮箱授权
                 </button>
               )}
               {onLogout && (

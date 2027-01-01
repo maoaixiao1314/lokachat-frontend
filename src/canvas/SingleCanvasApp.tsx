@@ -130,11 +130,21 @@ const CATEGORY_SHORT_LABELS: Record<ScenarioKey, string> = {
   expert: '行业专家',
 };
 
-const HERO_PLACEHOLDERS = [
-  '想找谁？比如北美硬科技领投人、未挂简历的 AI 创始 CTO…',
-  '也可以直接教分身：记住只看能直接拍板的决策人…',
-  '或设一条底线：以后绝不提前报估值和底价…',
-  '想认识有采购窗口的企业买方，或一线量产操盘手…',
+const HERO_TYPEWRITER_TARGETS = [
+  '一位投过硬科技量产的领投合伙人',
+  '一位今年有试点预算的制造企业 VP',
+  '一位未挂简历的 AI 推理架构师',
+  '一位擅长 0 到 1 商业化的联合创始人',
+  '一位带过百万台硬件交付的一线负责人',
+] as const;
+
+const HERO_TRUST_AVATARS = [
+  { char: '陈', bg: '#E0E7FF', ink: '#3730A3' },
+  { char: 'S', bg: '#DCFCE7', ink: '#166534' },
+  { char: '林', bg: '#FEF3C7', ink: '#92400E' },
+  { char: 'M', bg: '#EDE9FE', ink: '#5B21B6' },
+  { char: '周', bg: '#E0F2FE', ink: '#075985' },
+  { char: 'E', bg: '#FCE7F3', ink: '#9D174D' },
 ] as const;
 
 const DEFAULT_SUGGESTIONS: ReadonlyArray<{
@@ -505,7 +515,8 @@ export const SingleCanvasApp: React.FC = () => {
   /* ── Topbar & Overlays (Single Priority Stack) ── */
   const [scrolled, setScrolled] = useState(false);
   const [homeScrolledPastHero, setHomeScrolledPastHero] = useState(false);
-  const [activeHomeSection, setActiveHomeSection] = useState<'twin' | 'boardy' | 'mcp'>('twin');
+  const [activeHomeSection, setActiveHomeSection] = useState<'world' | 'boardy' | 'twin' | 'mcp'>('world');
+  const [heroTypedText, setHeroTypedText] = useState<string>(HERO_TYPEWRITER_TARGETS[0]);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
   const [highlightRule, setHighlightRule] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -788,21 +799,24 @@ export const SingleCanvasApp: React.FC = () => {
     };
   }, []);
 
-  /* ── Scroll Shadow, Home Anchor Spy, Placeholder Rotation & OTP Countdown ── */
+  /* ── Scroll Shadow, Home Anchor Spy, Boardy Hero Typewriter & OTP Countdown ── */
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY;
       setScrolled(y > 8);
-      setHomeScrolledPastHero(y > 420);
-      if (y > 420) {
+      setHomeScrolledPastHero(y > 460);
+      if (y > 460) {
         const mcpEl = document.getElementById('home-mcp');
+        const twinEl = document.getElementById('home-twin');
         const boardyEl = document.getElementById('home-boardy');
-        if (mcpEl && mcpEl.getBoundingClientRect().top <= 160) {
+        if (mcpEl && mcpEl.getBoundingClientRect().top <= 180) {
           setActiveHomeSection('mcp');
-        } else if (boardyEl && boardyEl.getBoundingClientRect().top <= 160) {
+        } else if (twinEl && twinEl.getBoundingClientRect().top <= 180) {
+          setActiveHomeSection('twin');
+        } else if (boardyEl && boardyEl.getBoundingClientRect().top <= 180) {
           setActiveHomeSection('boardy');
         } else {
-          setActiveHomeSection('twin');
+          setActiveHomeSection('world');
         }
       }
     };
@@ -812,10 +826,42 @@ export const SingleCanvasApp: React.FC = () => {
 
   useEffect(() => {
     if (canvasPhase !== 'horizon') return;
-    const id = window.setInterval(() => {
-      setPlaceholderIdx((i) => (i + 1) % HERO_PLACEHOLDERS.length);
-    }, 3800);
-    return () => window.clearInterval(id);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setHeroTypedText(HERO_TYPEWRITER_TARGETS[0]);
+      return;
+    }
+    let idx = 0;
+    let charPos = 0;
+    let deleting = false;
+    let timerId = 0;
+
+    const tick = () => {
+      const full = HERO_TYPEWRITER_TARGETS[idx];
+      if (!deleting) {
+        charPos += 1;
+        setHeroTypedText(full.slice(0, charPos));
+        if (charPos >= full.length) {
+          deleting = true;
+          timerId = window.setTimeout(tick, 1800);
+          return;
+        }
+        timerId = window.setTimeout(tick, 70);
+      } else {
+        charPos -= 1;
+        setHeroTypedText(full.slice(0, Math.max(0, charPos)));
+        if (charPos <= 0) {
+          deleting = false;
+          idx = (idx + 1) % HERO_TYPEWRITER_TARGETS.length;
+          setPlaceholderIdx(idx);
+          timerId = window.setTimeout(tick, 280);
+          return;
+        }
+        timerId = window.setTimeout(tick, 32);
+      }
+    };
+
+    timerId = window.setTimeout(tick, 420);
+    return () => window.clearTimeout(timerId);
   }, [canvasPhase]);
 
   useEffect(() => {
@@ -2782,9 +2828,10 @@ export const SingleCanvasApp: React.FC = () => {
             <div className="lc4-topbar-anchors" aria-label="主页分区跳转">
               {(
                 [
-                  { id: 'twin', target: 'home-twin', label: '分身' },
-                  { id: 'boardy', target: 'home-boardy', label: '引荐' },
-                  { id: 'mcp', target: 'home-mcp', label: '接入 AI' },
+                  { id: 'world', target: 'home-world', label: '全球网络' },
+                  { id: 'boardy', target: 'home-boardy', label: '引荐方式' },
+                  { id: 'twin', target: 'home-twin', label: '个人分身' },
+                  { id: 'mcp', target: 'home-mcp', label: '开放 MCP' },
                 ] as const
               ).map((item) => (
                 <button
@@ -3175,139 +3222,169 @@ export const SingleCanvasApp: React.FC = () => {
           )}
 
           <form
-            className={`lc4-muse-composer ${composerFocused ? 'is-focused' : ''}`}
+            className={`lc4-muse-composer ${canvasPhase === 'horizon' ? 'is-boardy-hero' : ''} ${
+              composerFocused ? 'is-focused' : ''
+            }`}
             onSubmit={(e) => {
               e.preventDefault();
+              if (canvasPhase === 'horizon' && !composerText.trim()) {
+                if (!isVerified) {
+                  setOnboardingModal({ open: true, mode: 'fresh' });
+                } else {
+                  const fallbackTarget = HERO_TYPEWRITER_TARGETS[placeholderIdx % HERO_TYPEWRITER_TARGETS.length];
+                  handleUnifiedSubmit(`帮我认识${fallbackTarget}`);
+                }
+                return;
+              }
               handleUnifiedSubmit(composerText);
             }}
           >
-            {/* Extensible Multi-Capability Slot (Replaces hardcoded 6-category people dropdown!) */}
-            <div className="lc4-skill-anchor" ref={skillAnchorRef}>
-              {activeSkill === 'auto' ? (
-                <button
-                  type="button"
-                  className={`lc4-skill-trigger ${skillPopoverOpen ? 'is-open' : ''}`}
-                  aria-label="选择分身能力"
-                  aria-expanded={skillPopoverOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setSkillPopoverOpen((v) => !v)}
-                >
-                  <IconPlusMini />
-                  {!isMobileViewport && <span>能力</span>}
-                </button>
-              ) : (
-                <span className="lc4-skill-active-chip">
+            {/* Extensible Multi-Capability Slot (Shown in Stream Mode) */}
+            {canvasPhase === 'stream' && (
+              <div className="lc4-skill-anchor" ref={skillAnchorRef}>
+                {activeSkill === 'auto' ? (
                   <button
                     type="button"
-                    className="lc4-skill-chip-label"
+                    className={`lc4-skill-trigger ${skillPopoverOpen ? 'is-open' : ''}`}
+                    aria-label="选择分身能力"
                     aria-expanded={skillPopoverOpen}
                     aria-haspopup="menu"
                     onClick={() => setSkillPopoverOpen((v) => !v)}
                   >
-                    {activeSkillMeta.shortLabel}
+                    <IconPlusMini />
+                    {!isMobileViewport && <span>能力</span>}
                   </button>
-                  <button
-                    type="button"
-                    className="lc4-skill-chip-clear"
-                    aria-label={`取消固定「${activeSkillMeta.shortLabel}」能力`}
-                    onClick={() => {
-                      setActiveSkill('auto');
-                      setSkillPopoverOpen(false);
-                      composerInputRef.current?.focus();
-                    }}
-                  >
-                    <IconClose size={11} />
-                  </button>
-                </span>
-              )}
+                ) : (
+                  <span className="lc4-skill-active-chip">
+                    <button
+                      type="button"
+                      className="lc4-skill-chip-label"
+                      aria-expanded={skillPopoverOpen}
+                      aria-haspopup="menu"
+                      onClick={() => setSkillPopoverOpen((v) => !v)}
+                    >
+                      {activeSkillMeta.shortLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="lc4-skill-chip-clear"
+                      aria-label={`取消固定「${activeSkillMeta.shortLabel}」能力`}
+                      onClick={() => {
+                        setActiveSkill('auto');
+                        setSkillPopoverOpen(false);
+                        composerInputRef.current?.focus();
+                      }}
+                    >
+                      <IconClose size={11} />
+                    </button>
+                  </span>
+                )}
 
-              {skillPopoverOpen && (
-                <div
-                  className={`lc4-skill-popover ${canvasPhase === 'stream' ? 'is-up' : 'is-down'}`}
-                  role="menu"
-                  aria-label="分身能力槽"
-                >
-                  {TWIN_SKILLS.filter((s) => s.status === 'active').map((skill) => {
-                    const selected = activeSkill === skill.id;
-                    return (
-                      <button
+                {skillPopoverOpen && (
+                  <div
+                    className="lc4-skill-popover is-up"
+                    role="menu"
+                    aria-label="分身能力槽"
+                  >
+                    {TWIN_SKILLS.filter((s) => s.status === 'active').map((skill) => {
+                      const selected = activeSkill === skill.id;
+                      return (
+                        <button
+                          key={skill.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          className={`lc4-skill-option ${selected ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setActiveSkill(skill.id);
+                            setSkillPopoverOpen(false);
+                            composerInputRef.current?.focus();
+                          }}
+                        >
+                          <div className="lc4-skill-opt-head">
+                            <strong>{skill.name}</strong>
+                            {selected && <span className="lc4-skill-state-tag is-on">当前</span>}
+                          </div>
+                          <span>{skill.description}</span>
+                        </button>
+                      );
+                    })}
+
+                    <div className="lc4-skill-divider">更多分身能力 · 即将扩展</div>
+
+                    {TWIN_SKILLS.filter((s) => s.status === 'coming_soon').map((skill) => (
+                      <div
                         key={skill.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
-                        className={`lc4-skill-option ${selected ? 'is-active' : ''}`}
-                        onClick={() => {
-                          setActiveSkill(skill.id);
-                          setSkillPopoverOpen(false);
-                          composerInputRef.current?.focus();
-                        }}
+                        className="lc4-skill-option is-upcoming"
+                        aria-disabled="true"
                       >
                         <div className="lc4-skill-opt-head">
                           <strong>{skill.name}</strong>
-                          {selected && <span className="lc4-skill-state-tag is-on">当前</span>}
+                          <span className="lc4-skill-state-tag">即将开放</span>
                         </div>
                         <span>{skill.description}</span>
-                      </button>
-                    );
-                  })}
-
-                  <div className="lc4-skill-divider">更多分身能力 · 即将扩展</div>
-
-                  {TWIN_SKILLS.filter((s) => s.status === 'coming_soon').map((skill) => (
-                    <div
-                      key={skill.id}
-                      className="lc4-skill-option is-upcoming"
-                      aria-disabled="true"
-                    >
-                      <div className="lc4-skill-opt-head">
-                        <strong>{skill.name}</strong>
-                        <span className="lc4-skill-state-tag">即将开放</span>
                       </div>
-                      <span>{skill.description}</span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className={`lc4-composer-input-field ${canvasPhase === 'horizon' ? 'is-boardy-hero' : ''}`}>
+              {canvasPhase === 'horizon' && (
+                <span className="lc4-hero-input-eyebrow" aria-hidden="true">
+                  帮我引荐
+                </span>
               )}
+              <input
+                ref={composerInputRef}
+                type="text"
+                maxLength={200}
+                className="lc4-muse-input"
+                value={composerText}
+                onChange={(e) => setComposerText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                    e.preventDefault();
+                  }
+                }}
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
+                placeholder={
+                  canvasPhase === 'horizon'
+                    ? `${heroTypedText}${composerFocused ? '' : '|'}`
+                    : activeSkill === 'people' && activeSkillMeta.placeholderHint
+                      ? isMobileViewport
+                        ? '描述你想认识哪类人…'
+                        : activeSkillMeta.placeholderHint
+                      : isMobileViewport
+                        ? '换一位、加条件或记一件事…'
+                        : '继续说：换一位、收紧条件、记住一件事，或新找一类人…'
+                }
+                aria-label="对分身说话"
+              />
             </div>
 
-            <input
-              ref={composerInputRef}
-              type="text"
-              maxLength={200}
-              className="lc4-muse-input"
-              value={composerText}
-              onChange={(e) => setComposerText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                  e.preventDefault();
-                }
-              }}
-              onFocus={() => setComposerFocused(true)}
-              onBlur={() => setComposerFocused(false)}
-              placeholder={
-                activeSkill === 'people' && activeSkillMeta.placeholderHint
-                  ? isMobileViewport
-                    ? '描述你想认识哪类人…'
-                    : activeSkillMeta.placeholderHint
-                  : isMobileViewport
-                    ? canvasPhase === 'horizon'
-                      ? '说清想找谁，或记一件事…'
-                      : '换一位、加条件或记一件事…'
-                    : canvasPhase === 'horizon'
-                      ? HERO_PLACEHOLDERS[placeholderIdx]
-                      : '继续说：换一位、收紧条件、记住一件事，或新找一类人…'
-              }
-              aria-label="对分身说话"
-            />
-
-            <button
-              type="submit"
-              className={`lc4-muse-send-btn ${showPendingSentinel ? 'is-subdued' : ''}`}
-              disabled={!composerText.trim()}
-              aria-label="发送给分身"
-            >
-              <IconArrowUp size={15} />
-            </button>
+            {canvasPhase === 'horizon' ? (
+              <button
+                type="submit"
+                className="lc4-hero-intro-cta lc4-sheen-btn"
+              >
+                <span>{composerText.trim() ? '立即帮我找' : '找第一位引荐'}</span>
+                <span className="lc4-hero-cta-circle" aria-hidden="true">
+                  <IconArrowRight size={13} />
+                </span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className={`lc4-muse-send-btn ${showPendingSentinel ? 'is-subdued' : ''}`}
+                disabled={!composerText.trim()}
+                aria-label="发送给分身"
+              >
+                <IconArrowUp size={15} />
+              </button>
+            )}
           </form>
 
           {canvasPhase === 'stream' && !showPendingSentinel && streamHints.length > 0 && (
@@ -3330,20 +3407,25 @@ export const SingleCanvasApp: React.FC = () => {
           )}
         </div>
 
-        {/* Horizon Suggestion Chips & Quiet Resume Link (Only visible in Horizon) */}
+        {/* Boardy-Style Social Proof Avatar Stack + Trust Line (Clean, Zero Clutter!) */}
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-foot-block">
-            <div className="lc4-horizon-sugg-row" aria-label="直接开始">
-              {horizonSuggestions.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  className="lc4-horizon-chip"
-                  onClick={() => void dispatchNewMission(item.utterance, item.prompt)}
-                >
-                  <span>{item.label}</span>
-                </button>
-              ))}
+            <div className="lc4-boardy-proof-stack" aria-label="全球分身网络信任背书">
+              <div className="lc4-proof-avatars" aria-hidden="true">
+                {HERO_TRUST_AVATARS.map((av) => (
+                  <span
+                    key={av.char}
+                    className="lc4-proof-av"
+                    style={{ background: av.bg, color: av.ink }}
+                  >
+                    {av.char}
+                  </span>
+                ))}
+              </div>
+              <p className="lc4-proof-copy">
+                <strong>400,000+</strong> 位创始人、投资人与操盘手在网络中 ·{' '}
+                <strong>465,484</strong> 次双盲引荐
+              </p>
             </div>
 
             {messages.length > 0 && viewHorizonOverride && (
@@ -3359,10 +3441,11 @@ export const SingleCanvasApp: React.FC = () => {
           </div>
         )}
 
-        {/* Rising 3D Meta Muse Blue Continent Globe + First-Fold Dissolve Scroll Cue */}
+        {/* Rising 3D Royal-Indigo Continent Globe + First-Fold Dissolve Scroll Cue */}
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-globe-stage">
             <GlobeHorizon
+              mode="horizon"
               submerged={false}
               paused={Boolean(onboardingModal.open || activeDrawer || contactModalOpen)}
               matchingPaused={matchingConfig.matchingPaused}
@@ -3372,10 +3455,10 @@ export const SingleCanvasApp: React.FC = () => {
                 type="button"
                 className="lc4-scroll-cue"
                 onClick={() =>
-                  document.getElementById('home-twin')?.scrollIntoView({ behavior: 'smooth' })
+                  document.getElementById('home-world')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                了解分身能力 ↓
+                看看全球实时引荐 ↓
               </button>
               <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
               <button

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { TwinParticleOrb } from './TwinParticleOrb';
 
 export interface GlobeHorizonProps {
+  mode?: 'horizon' | 'full';
   submerged?: boolean;
   paused?: boolean;
   matchingPaused?: boolean;
+  showControls?: boolean;
 }
 
 interface GlobeCity {
@@ -186,15 +189,19 @@ const MOBILE_DOTS = buildContinentSphere(5200);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
 export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
+  mode = 'horizon',
   submerged = false,
   paused = false,
   matchingPaused = false,
+  showControls = false,
 }) => {
+  const isFull = mode === 'full';
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pillRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [feedIdx, setFeedIdx] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
   const [rafPaused, setRafPaused] = useState(submerged || paused);
 
   // Persistent physics state across renders
@@ -209,6 +216,9 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
     lastInteractAt: 0,
     elapsed: 0,
   });
+
+  const userPausedRef = useRef(userPaused);
+  userPausedRef.current = userPaused;
 
   useEffect(() => {
     if (paused) {
@@ -261,7 +271,9 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       lastTime = now;
 
       if (!reducedMotion && advance) {
-        ph.elapsed += dt;
+        if (!userPausedRef.current) {
+          ph.elapsed += dt;
+        }
         if (!ph.isDragging) {
           ph.yaw += ph.velYaw;
           ph.pitch += ph.velPitch;
@@ -272,8 +284,8 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           ph.pitch = Math.max(0.1, Math.min(0.52, ph.pitch));
 
           // Smooth auto-spin resumes 1.2s after drag ends
-          if (now - ph.lastInteractAt > 1200) {
-            ph.yaw += 0.045 * dt;
+          if (!userPausedRef.current && now - ph.lastInteractAt > 1200) {
+            ph.yaw += (isFull ? 0.062 : 0.045) * dt;
           }
         }
       }
@@ -284,46 +296,52 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
       ctx.clearRect(0, 0, width, height);
 
-      // Full-bleed horizon dome geometry
-      const radius = isMobile
-        ? width * 0.88
-        : Math.min(width * 0.56, Math.max(480, height * 2.25));
+      // Full sphere (Boardy Introductions around the world) OR Horizon dome
+      const radius = isFull
+        ? Math.min(width, height) * 0.43
+        : isMobile
+          ? width * 0.88
+          : Math.min(width * 0.56, Math.max(480, height * 2.25));
       const cx = width * 0.5;
       const topPadding = Math.min(28, height * 0.095);
-      const cy = radius + topPadding;
+      const cy = isFull ? height * 0.5 : radius + topPadding;
 
       // 1. Dual Rayleigh Atmospheric Scattering Halo (Royal Indigo)
-      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.99, cx, cy, radius * 1.16);
+      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.98, cx, cy, radius * 1.15);
       outerHalo.addColorStop(0, 'rgba(79, 70, 229, 0.16)');
-      outerHalo.addColorStop(0.55, 'rgba(99, 102, 241, 0.07)');
+      outerHalo.addColorStop(0.55, 'rgba(99, 102, 241, 0.06)');
       outerHalo.addColorStop(1, 'rgba(79, 70, 229, 0)');
       ctx.fillStyle = outerHalo;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.16, Math.PI, Math.PI * 2, false);
+      ctx.arc(cx, cy, radius * 1.15, isFull ? 0 : Math.PI, Math.PI * 2, false);
       ctx.fill();
 
       const innerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.05);
-      innerHalo.addColorStop(0, 'rgba(99, 102, 241, 0.38)');
+      innerHalo.addColorStop(0, 'rgba(99, 102, 241, 0.36)');
       innerHalo.addColorStop(1, 'rgba(99, 102, 241, 0)');
       ctx.fillStyle = innerHalo;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.05, Math.PI, Math.PI * 2, false);
+      ctx.arc(cx, cy, radius * 1.05, isFull ? 0 : Math.PI, Math.PI * 2, false);
       ctx.fill();
 
-      // 2. Solid Luminous Royal-Indigo Sphere Dome
+      // 2. Solid Luminous Royal-Indigo Sphere Dome / Full Globe
       ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
-      ctx.lineTo(cx + radius, height + 24);
-      ctx.lineTo(cx - radius, height + 24);
+      if (isFull) {
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2, false);
+      } else {
+        ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
+        ctx.lineTo(cx + radius, height + 24);
+        ctx.lineTo(cx - radius, height + 24);
+      }
       ctx.closePath();
 
       const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.2,
-        cy - radius * 0.88,
+        cx - radius * 0.24,
+        cy - radius * (isFull ? 0.42 : 0.88),
         radius * 0.06,
         cx,
-        cy - radius * 0.12,
+        cy - radius * (isFull ? 0.04 : 0.12),
         radius * 1.08,
       );
       sphereGrad.addColorStop(0, '#818CF8');
@@ -487,7 +505,9 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
         const alpha = smoothstep(0.18, 0.42, rp.z);
         const sx = cx + rp.x * radius;
         const sy = cy - rp.y * radius;
-        const inBounds = sy < height - 74 && sy > 28 && sx > 72 && sx < width - 72;
+        const inBounds = isFull
+          ? sy < height - 28 && sy > 28 && sx > 36 && sx < width - 36
+          : sy < height - 74 && sy > 28 && sx > 72 && sx < width - 72;
 
         if (alpha > 0.02 && inBounds) {
           visibleCities.push({ idx: i, sx, sy, z: rp.z, alpha });
@@ -662,13 +682,19 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={`lc4-globe-horizon ${submerged ? 'is-submerged' : ''} ${dragging ? 'is-dragging' : ''}`}
+      className={`lc4-globe-horizon ${isFull ? 'is-full-sphere' : ''} ${
+        submerged ? 'is-submerged' : ''
+      } ${dragging ? 'is-dragging' : ''}`}
       aria-label="全球分身实时引荐网络（可拖动旋转）"
       aria-hidden={submerged}
     >
-      <canvas ref={canvasRef} className="lc4-globe-canvas" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className={`lc4-globe-canvas ${isFull ? 'is-full-sphere' : ''}`}
+        aria-hidden="true"
+      />
 
-      {/* Crisp 12.5px frosted Chinese DOM city beacons positioned via rAF */}
+      {/* Crisp frosted Chinese DOM city beacons positioned via rAF */}
       <div className="lc4-globe-cities-layer" aria-hidden="true">
         {CITIES.map((city, idx) => (
           <div
@@ -684,24 +710,40 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
         ))}
       </div>
 
-      {/* Frosted porcelain live-intro capsule over the lower globe */}
-      <div className="lc4-globe-micro-anchor">
-        <div
-          key={matchingPaused ? 'paused' : feedIdx}
-          className="lc4-globe-live-pill"
-          role="status"
-          aria-live="polite"
-        >
-          <i className={`lc4-globe-live-dot ${matchingPaused ? 'is-amber' : ''}`} aria-hidden="true" />
-          {matchingPaused ? (
-            <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
-          ) : (
-            <span className="lc4-globe-live-text">
-              刚刚在 <strong>{currentItem.from}</strong> 与 <strong>{currentItem.to}</strong> 之间，{currentItem.detail}。
-            </span>
-          )}
+      {/* Hero horizon live capsule (with TwinParticleOrb avatar, matching Boardy Hero!) */}
+      {!isFull && (
+        <div className="lc4-globe-micro-anchor">
+          <div
+            key={matchingPaused ? 'paused' : feedIdx}
+            className="lc4-globe-live-pill"
+            role="status"
+            aria-live="polite"
+          >
+            <TwinParticleOrb variant="ink" size={22} showRings={false} state="frozen" />
+            {matchingPaused ? (
+              <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
+            ) : (
+              <span className="lc4-globe-live-text">
+                刚刚在 <strong>{currentItem.from}</strong> 与 <strong>{currentItem.to}</strong> 之间，{currentItem.detail}。
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Boardy-style full-sphere footer controls ("拖动探索 · 暂停动画") */}
+      {isFull && showControls && (
+        <div className="lc4-globe-full-controls">
+          <span className="lc4-globe-drag-hint">拖动旋转地球</span>
+          <button
+            type="button"
+            className="lc4-globe-pause-btn"
+            onClick={() => setUserPaused((p) => !p)}
+          >
+            {userPaused ? '▶ 继续旋转' : '⏸ 暂停动画'}
+          </button>
+        </div>
+      )}
     </div>
   );
 };
