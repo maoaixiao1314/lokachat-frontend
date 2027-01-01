@@ -25,7 +25,7 @@ export interface OnboardingResultPayload {
 export interface OnboardingFlowProps {
   open: boolean;
   mode: 'fresh' | 'recalibrate';
-  initialStep?: 1 | 2 | 3;
+  initialStep?: 1 | 2;
   initialTwinName: string;
   initialDisplayName: string;
   initialEmail: string;
@@ -40,7 +40,15 @@ export interface OnboardingFlowProps {
   onNotify?: (msg: string) => void;
 }
 
-const STEP1_SIMPLE_OPTIONS: ReadonlyArray<{ id: ScenarioKey; label: string }> = [
+const USER_ROLE_OPTIONS: ReadonlyArray<{ id: string; label: string; defaultBio: string }> = [
+  { id: 'founder', label: '创始人 / CEO', defaultBio: '科技创业公司创始人，正在推进核心产品与业务拓展' },
+  { id: 'investor', label: '投资人', defaultBio: '早期科技投资合伙人，持续寻找高质量一线创业团队' },
+  { id: 'operator', label: '企业负责人 / VP', defaultBio: '企业业务与供应链负责人，关注新技术落地与合作伙伴' },
+  { id: 'talent', label: '技术专家 / 核心人才', defaultBio: '一线技术与产品专家，开放交流核心架构与联合共创机会' },
+  { id: 'creator', label: '独立开发者 / 顾问', defaultBio: '独立产品创作者与行业顾问，持续链接高匹配合作伙伴' },
+];
+
+const BOARDY_TARGET_OPTIONS: ReadonlyArray<{ id: ScenarioKey; label: string }> = [
   { id: 'customer', label: '客户与企业买方' },
   { id: 'fundraising', label: '投资人（领投 / 天使）' },
   { id: 'talent', label: '核心人才 / 创始 CTO' },
@@ -51,33 +59,30 @@ const STEP1_SIMPLE_OPTIONS: ReadonlyArray<{ id: ScenarioKey; label: string }> = 
 
 const COUNTRY_CODES = ['+86', '+1', '+852', '+65', '+44', '+81'] as const;
 
-const PREVIEW_PEER_BY_SCENARIO: Record<
-  ScenarioKey,
-  { name: string; line: string }
-> = {
+const PREVIEW_PEER_BY_SCENARIO: Record<ScenarioKey, { name: string; line: string }> = {
   customer: {
     name: 'Sarah（北美制造企业供应链 VP）',
-    line: '正在评估北美 3 座总装厂自动化试点，本人直接审批供应商入围。',
+    line: '正在评估今年北美工厂自动化试点，本人直接做采购决策。',
   },
   fundraising: {
     name: 'Sarah（硬科技基金领投合伙人）',
-    line: '专注早期硬科技与 AI 实体团队，单笔 $3M–$6M 可直上投委会。',
+    line: '专注早期硬科技与 AI 实体团队，合伙人本人直接聊。',
   },
   talent: {
     name: 'Alex（前一线实验室推理架构师）',
-    line: '未公开挂简历，深耕低延迟推理引擎，正在评估 0-1 创始 CTO 机会。',
+    line: '没公开挂简历，深耕低延迟推理引擎，在看早期核心技术机会。',
   },
   cofounder: {
     name: 'Elena（两度退出的商业化联创）',
-    line: '擅长从零搭建 B2B 营收与北美大客户体系，寻找技术搭档全职共创。',
+    line: '擅长从 0 到 1 搭建 B2B 营收与北美客户体系，正在找技术搭档。',
   },
   acquisition: {
-    name: 'David（产业集团并购董事总经理）',
-    line: '自有并购现金池可直接交割，近 18 个月有连续垂直软件收购实绩。',
+    name: 'David（产业集团并购负责人）',
+    line: '自有并购现金池，近一年持续看垂直软件与硬科技标的。',
   },
   expert: {
     name: 'Ken（百万台级硬件量产负责人）',
-    line: '刚跨过北美消费硬件量产良率与认证门槛的一线实战操盘手。',
+    line: '刚带团队跨过北美硬件量产与交付门槛的一线操盘手。',
   },
 };
 
@@ -129,33 +134,38 @@ function isLocalProxyUnavailable(res: { fromBackend?: boolean; error?: string })
   );
 }
 
+/**
+ * Exact Boardy 2-Step Onboarding Flow:
+ * Step 01 / 02: Register (Email + progressive phone verification + authentic Inbox preview)
+ * Step 02 / 02: Pick Your Role + 1-Click Who You Want to Meet -> Immediately launches live search!
+ */
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   open,
   mode,
-  initialStep = 1,
+  initialStep,
   initialTwinName,
   initialDisplayName,
   initialEmail,
   initialBio,
   initialLinkedinUrl,
   initialScenario,
-  initialTargetSummary,
   initialWeeklyCap,
   isAlreadyVerified = false,
   onComplete,
   onSkip,
   onNotify,
 }) => {
-  const [step, setStep] = useState<1 | 2 | 3>(initialStep);
-  const [twinName, setTwinName] = useState(initialTwinName || '我的分身');
+  const defaultStep: 1 | 2 = initialStep ?? (isAlreadyVerified && mode === 'recalibrate' ? 2 : 1);
+  const [step, setStep] = useState<1 | 2>(defaultStep);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>('founder');
   const [scenario, setScenario] = useState<ScenarioKey>(initialScenario || 'fundraising');
   const [displayName, setDisplayName] = useState(initialDisplayName || '');
   const [email, setEmail] = useState(initialEmail || '');
   const [userBio, setUserBio] = useState(initialBio || '');
-  const [step2Error, setStep2Error] = useState('');
+  const [step1Error, setStep1Error] = useState('');
   const [showAiImport, setShowAiImport] = useState(false);
 
-  // Seamless inline phone OTP registration inside Step 02 (progressive reveal after email!)
+  // Progressive inline phone verification inside Step 01
   const [showPhoneVerify, setShowPhoneVerify] = useState(false);
   const [countryCode, setCountryCode] = useState<string>('+86');
   const [phone, setPhone] = useState('');
@@ -169,7 +179,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const [importedPrefs, setImportedPrefs] = useState<string[]>([]);
   const [importedBounds, setImportedBounds] = useState<string[]>([]);
   const [importedOk, setImportedOk] = useState(false);
-  const [weeklyCap, setWeeklyCap] = useState<1 | 3 | 5>(initialWeeklyCap || 3);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,9 +191,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   }, [otpCountdown]);
 
   const previewPeer = PREVIEW_PEER_BY_SCENARIO[scenario];
-  const selectedScenarioMeta = useMemo(
-    () => BOARDY_CATEGORIES.find((s) => s.id === scenario) || BOARDY_CATEGORIES[1],
-    [scenario],
+  const selectedRoleMeta = useMemo(
+    () => USER_ROLE_OPTIONS.find((r) => r.id === selectedRoleId) || USER_ROLE_OPTIONS[0],
+    [selectedRoleId],
   );
 
   if (!open) return null;
@@ -193,6 +202,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
   const cleanPhoneDigits = phone.replace(/[^\d]/g, '');
   const isPhoneValid = cleanPhoneDigits.length >= 6 && cleanPhoneDigits.length <= 15;
+  const twinName = initialTwinName || '我的分身';
 
   const handleApplyAiProfile = (imported: ImportedAiProfile) => {
     if (imported.displayName && !displayName.trim()) {
@@ -211,19 +221,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setShowAiImport(false);
   };
 
-  const handlePickScenario = (id: ScenarioKey) => {
-    setScenario(id);
-    setStep(2);
-  };
-
   const handleSendOtp = async () => {
-    setStep2Error('');
+    setStep1Error('');
     if (!isEmailValid) {
-      setStep2Error('请先输入有效的工作邮箱（如 alex@company.com）');
+      setStep1Error('请先输入有效的工作邮箱（如 alex@company.com）');
       return;
     }
     if (!isPhoneValid) {
-      setStep2Error('请输入有效手机号以完成实名验证');
+      setStep1Error('请输入有效手机号以完成注册');
       return;
     }
     setOtpBusy(true);
@@ -235,7 +240,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         setDemoOtp(res.devCode || '');
         window.setTimeout(() => otpInputRef.current?.focus(), 60);
       } else if (res.fromBackend && !isLocalProxyUnavailable(res)) {
-        setStep2Error(res.error || '发送验证码失败，请稍后重试');
+        setStep1Error(res.error || '发送验证码失败，请稍后重试');
       } else {
         setOtpSent(true);
         setOtpCountdown(60);
@@ -243,44 +248,41 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         window.setTimeout(() => otpInputRef.current?.focus(), 60);
       }
     } catch {
-      setStep2Error('网络异常，请重试发送验证码');
+      setStep1Error('网络异常，请重试发送验证码');
     } finally {
       setOtpBusy(false);
     }
   };
 
-  const handleContinueFromStep2 = async (e: React.FormEvent) => {
+  const handleContinueFromStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     if (otpBusy) return;
-    setStep2Error('');
+    setStep1Error('');
 
-    // Allow browsing without email if left completely empty
     if (!cleanEmail) {
-      setStep(3);
+      setStep1Error('请输入工作邮箱，或点右上角「一键演示注册」快速体验');
       return;
     }
     if (!isEmailValid) {
-      setStep2Error('请输入有效的工作邮箱格式（如 alex@company.com），或留空先体验');
+      setStep1Error('请输入有效的工作邮箱格式（如 alex@company.com）');
       return;
     }
     if (!displayName.trim()) {
       setDisplayName(cleanEmail.split('@')[0]);
     }
 
-    // If already verified (recalibrate mode or previously verified in this flow), advance cleanly
     if (isAlreadyVerified || verifiedAccount?.phoneVerified) {
-      setStep(3);
+      setStep(2);
       return;
     }
 
-    // Progressive step inside Step 02: reveal 1-line phone registration smoothly
     if (!showPhoneVerify) {
       setShowPhoneVerify(true);
       return;
     }
 
     if (!isPhoneValid) {
-      setStep2Error('请输入有效手机号完成注册，或点击下方「暂不验证」先体验');
+      setStep1Error('请输入有效手机号完成注册，或点击下方「暂不验证」直接选角色');
       return;
     }
     if (!otpSent) {
@@ -289,7 +291,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     const cleanCode = otpCode.trim();
     if (cleanCode.length !== 6) {
-      setStep2Error('请输入 6 位数字验证码');
+      setStep1Error('请输入 6 位数字验证码');
       return;
     }
 
@@ -309,7 +311,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         sessionToken = `tok_local_${Date.now().toString(36)}`;
         verifiedAt = new Date().toISOString();
       } else {
-        setStep2Error(res.fromBackend && res.error ? res.error : '验证码不匹配，请核对 6 位数字');
+        setStep1Error(res.fromBackend && res.error ? res.error : '验证码不匹配，请核对 6 位数字');
         return;
       }
 
@@ -324,19 +326,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         phoneVerifiedAt: verifiedAt,
         accountId,
         sessionToken,
-        twinName: twinName.trim() || '我的分身',
-        userRole: userBio.trim(),
+        twinName,
+        userRole: selectedRoleMeta.label,
         userBio: userBio.trim(),
       };
       setVerifiedAccount(profile);
-      onNotify?.('账号注册验证成功');
-      setStep(3);
+      onNotify?.('注册成功，选择你的角色立即开始找人');
+      setStep(2);
     } finally {
       setOtpBusy(false);
     }
   };
 
-  const handleQuickDemoFill = () => {
+  const handleQuickDemoRegister = () => {
     const code = String(100000 + Math.floor(Math.random() * 899999));
     setEmail('alex@lokachat.ai');
     setDisplayName('Alex');
@@ -345,52 +347,49 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setOtpSent(true);
     setDemoOtp(code);
     setOtpCode(code);
-    setStep2Error('');
+    setStep1Error('');
   };
 
-  const handleFinish = () => {
-    const finalBio =
-      userBio.trim() ||
-      (verifiedAccount ? 'AI 硬件创始人，正在推进北美试产与 A 轮融资' : '');
-    const combinedTarget =
-      mode === 'recalibrate' && initialTargetSummary.trim()
-        ? initialTargetSummary.trim()
-        : selectedScenarioMeta.prompt;
+  /** 1-Click target selection on Step 02 immediately completes onboarding & launches live finding! */
+  const handlePickTargetAndLaunch = (targetId: ScenarioKey) => {
+    setScenario(targetId);
+    const cat = BOARDY_CATEGORIES.find((s) => s.id === targetId) || BOARDY_CATEGORIES[1];
+    const finalBio = userBio.trim() || selectedRoleMeta.defaultBio;
+    const finalName = displayName.trim() || (cleanEmail ? cleanEmail.split('@')[0] : '');
 
     const finalProfile: CanvasUserProfile | undefined = verifiedAccount
       ? {
           ...verifiedAccount,
-          twinName: twinName.trim() || '我的分身',
-          userRole: finalBio,
+          displayName: finalName || verifiedAccount.displayName,
+          userRole: selectedRoleMeta.label,
           userBio: finalBio,
         }
       : undefined;
 
     onComplete({
-      twinName: twinName.trim() || '我的分身',
-      targetScenario: scenario,
-      targetSummary: combinedTarget,
-      displayName: displayName.trim() || (cleanEmail ? cleanEmail.split('@')[0] : ''),
+      twinName,
+      targetScenario: targetId,
+      targetSummary: cat.prompt,
+      displayName: finalName,
       email: cleanEmail,
       userBio: finalBio,
       linkedinUrl: initialLinkedinUrl || '',
       boundaries: importedBounds,
       preferences: importedPrefs,
-      weeklyCap,
+      weeklyCap: initialWeeklyCap || 3,
       verifiedProfile: finalProfile,
     });
   };
 
   const derivedName =
     displayName.trim() || (cleanEmail.includes('@') ? cleanEmail.split('@')[0] : '你');
-  const previewBioShort = userBio.trim() || '正在推进关键业务窗口，希望结识高匹配度决策人。';
 
   return (
     <div
       className="lc4-onboard-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={mode === 'recalibrate' ? '重新引导分身' : '注册并唤醒你的分身'}
+      aria-label="注册并开始找人"
       onClick={onSkip}
     >
       <div
@@ -399,14 +398,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         className="lc4-onboard-card lc4-ob-boardy"
         onClick={(e) => e.stopPropagation()}
       >
-        {step > 1 && (
-          <div className="lc4-ob-top-bar-track" aria-hidden="true">
-            <div
-              className="lc4-ob-top-bar-fill"
-              style={{ width: step === 2 ? '66.6%' : '100%' }}
-            />
-          </div>
-        )}
+        <div className="lc4-ob-top-bar-track" aria-hidden="true">
+          <div
+            className="lc4-ob-top-bar-fill"
+            style={{ width: step === 1 ? '50%' : '100%' }}
+          />
+        </div>
 
         <div className="lc4-ob-minimal-head">
           <div className="lc4-ob-brand-lockup">
@@ -415,70 +412,48 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               size={34}
               showRings={false}
               state="idle"
-              ariaLabel="你的专属分身"
+              ariaLabel="你的个人 AI 分身"
             />
             <div className="lc4-ob-brand-text">
               <strong>LOKACHAT</strong>
-              <span>你的专属 AI 分身</span>
+              <span>你的个人 AI 分身</span>
             </div>
           </div>
 
           <div className="lc4-ob-head-right">
-            <span className="lc4-ob-step-num">0{step} / 03</span>
+            <span className="lc4-ob-step-num">0{step} / 02</span>
             <button
               type="button"
               className="lc4-ob-close-x"
               onClick={onSkip}
-              aria-label="关闭引导"
+              aria-label="先逛逛主页"
             >
               <IconClose />
             </button>
           </div>
         </div>
 
-        {/* ── STEP 01/03: Exact Boardy 1-Click 6-Row Selector ── */}
+        {/* ── STEP 01 / 02: Register First (Boardy Email + Progressive Phone OTP + Inbox Preview) ── */}
         {step === 1 && (
-          <div className="lc4-ob-pane">
-            <h2 className="lc4-ob-title">你想先认识哪类人？</h2>
-            <p className="lc4-ob-sub">选择你当下最想连接的圈层，点选立即继续。</p>
-
-            <div className="lc4-ob-simple-list" role="list" aria-label="选择想认识的人">
-              {STEP1_SIMPLE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`lc4-ob-simple-row ${scenario === opt.id ? 'is-remembered' : ''}`}
-                  onClick={() => handlePickScenario(opt.id)}
-                >
-                  <span>{opt.label}</span>
-                  <IconChevronRight />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── STEP 02/03: Boardy 1-Field Email + Progressive Phone OTP Registration + Inbox Preview ── */}
-        {step === 2 && (
-          <form className="lc4-ob-pane" onSubmit={(e) => void handleContinueFromStep2(e)} noValidate>
+          <form className="lc4-ob-pane" onSubmit={(e) => void handleContinueFromStep1(e)} noValidate>
             <div className="lc4-ob-title-row">
               <h2 className="lc4-ob-title">
-                {showPhoneVerify ? '验证手机号完成注册' : '你的工作邮箱？'}
+                {showPhoneVerify ? '验证手机号完成注册' : '先留下你的邮箱'}
               </h2>
               {!isAlreadyVerified && !verifiedAccount && (
                 <button
                   type="button"
                   className="lc4-ob-demo-fill"
-                  onClick={handleQuickDemoFill}
+                  onClick={handleQuickDemoRegister}
                 >
-                  一键填入演示账号
+                  一键演示注册
                 </button>
               )}
             </div>
             <p className="lc4-ob-sub">
               {showPhoneVerify
-                ? '完成实名核验后，批准引荐时无需再次注册，直接发出双盲请求。'
-                : '双方独立同意后，正式双人暖引荐信会直接发到这里。'}
+                ? '验证通过后，选好角色就能立刻让分身帮你找第一位。'
+                : '双方都同意认识后，引荐信会直接发到这个邮箱。'}
             </p>
 
             <div className="lc4-ob-single-field">
@@ -491,7 +466,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  if (step2Error) setStep2Error('');
+                  if (step1Error) setStep1Error('');
                 }}
                 placeholder="alex@company.com"
               />
@@ -528,7 +503,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         setPhone(e.target.value.replace(/[^\d\s-]/g, ''));
                         setOtpSent(false);
                         setOtpCode('');
-                        if (step2Error) setStep2Error('');
+                        if (step1Error) setStep1Error('');
                       }}
                       placeholder="138 0013 8000"
                     />
@@ -562,18 +537,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       value={otpCode}
                       onChange={(e) => {
                         setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
-                        if (step2Error) setStep2Error('');
+                        if (step1Error) setStep1Error('');
                       }}
                       placeholder="输入 6 位数字"
                     />
                     {demoOtp && (
                       <div className="lc4-demo-hint">
-                        <span>演示环境快捷码：</span>
+                        <span>演示快捷码：</span>
                         <button
                           type="button"
                           onClick={() => {
                             setOtpCode(demoOtp);
-                            setStep2Error('');
+                            setStep1Error('');
                           }}
                         >
                           {demoOtp} · 点击填入
@@ -585,23 +560,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </>
             )}
 
-            {step2Error && <p className="lc4-field-err">{step2Error}</p>}
+            {step1Error && <p className="lc4-field-err">{step1Error}</p>}
 
             <button type="submit" className="lc4-muse-primary-btn is-full" disabled={otpBusy}>
               {otpBusy
                 ? '验证中…'
-                : !cleanEmail
-                  ? '先跳过邮箱，继续'
-                  : showPhoneVerify && !otpSent
-                    ? '获取验证码并继续'
-                    : showPhoneVerify && otpSent
-                      ? '验证并完成注册'
-                      : '继续'}
+                : showPhoneVerify && !otpSent
+                  ? '获取验证码并继续'
+                  : showPhoneVerify && otpSent
+                    ? '完成注册，去选角色 →'
+                    : '继续'}
             </button>
 
-            {/* Authentic Boardy Inbox Warm Intro Preview Card */}
             {!showPhoneVerify && (
-              <div className="lc4-ob-inbox-card" aria-label="双人暖引荐信预览">
+              <div className="lc4-ob-inbox-card" aria-label="双人引荐信预览">
                 <div className="lc4-ob-inbox-bar">
                   <IconMailMini />
                   <span>Inbox</span>
@@ -613,7 +585,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <div className="lc4-ob-inbox-sender">
                     <TwinParticleOrb variant="ink" size={26} showRings={false} state="frozen" />
                     <div className="lc4-ob-inbox-meta">
-                      <strong>{twinName.trim() || '我的分身'}</strong>
+                      <strong>{twinName}</strong>
                       <span>发给 {previewPeer.name.split('（')[0]}, 我</span>
                     </div>
                     <time>9:41 AM</time>
@@ -623,7 +595,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       {derivedName}，认识一下 {previewPeer.name}。{previewPeer.line}
                     </p>
                     <p>
-                      {previewPeer.name.split('（')[0]}，认识一下 {derivedName}。{previewBioShort}
+                      {previewPeer.name.split('（')[0]}，认识一下 {derivedName}。你们正在看同一个方向。
                     </p>
                   </div>
                 </div>
@@ -631,36 +603,82 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             )}
 
             <div className="lc4-ob-quiet-foot">
+              <button type="button" className="lc4-ob-back-link" onClick={onSkip}>
+                先逛逛主页
+              </button>
               <button
                 type="button"
                 className="lc4-ob-back-link"
-                onClick={() => {
-                  if (showPhoneVerify) setShowPhoneVerify(false);
-                  else setStep(1);
-                }}
+                onClick={() => setStep(2)}
               >
-                返回
+                {showPhoneVerify ? '暂不验证，直接选角色 →' : '暂不注册，先体验 →'}
               </button>
-              {showPhoneVerify ? (
-                <button
-                  type="button"
-                  className="lc4-ob-back-link"
-                  onClick={() => setStep(3)}
-                >
-                  暂不验证，先体验
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="lc4-ob-back-link"
-                  onClick={() => setShowAiImport((v) => !v)}
-                >
-                  {showAiImport ? '收起 AI 导入' : '从 Claude / Codex / ChatGPT 导入'}
-                </button>
-              )}
+            </div>
+          </form>
+        )}
+
+        {/* ── STEP 02 / 02: Pick Your Role + Boardy 1-Click Who To Meet -> Launch Immediately! ── */}
+        {step === 2 && (
+          <div className="lc4-ob-pane">
+            <h2 className="lc4-ob-title">你是谁，想先认识哪类人？</h2>
+            <p className="lc4-ob-sub">选好你的角色，再点一下想认识的人，分身立刻帮你开始找。</p>
+
+            <div className="lc4-ob-role-block">
+              <span className="lc4-ob-field-lbl">我的角色</span>
+              <div className="lc4-ob-role-pills" role="radiogroup" aria-label="选择你的角色">
+                {USER_ROLE_OPTIONS.map((role) => (
+                  <button
+                    key={role.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedRoleId === role.id}
+                    className={`lc4-ob-role-pill ${selectedRoleId === role.id ? 'is-active' : ''}`}
+                    onClick={() => setSelectedRoleId(role.id)}
+                  >
+                    {role.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {showAiImport && !showPhoneVerify && (
+            <div className="lc4-ob-simple-list" role="list" aria-label="选择想先认识的人">
+              {BOARDY_TARGET_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`lc4-ob-simple-row ${scenario === opt.id ? 'is-remembered' : ''}`}
+                  onClick={() => handlePickTargetAndLaunch(opt.id)}
+                >
+                  <span>{opt.label}</span>
+                  <IconChevronRight />
+                </button>
+              ))}
+            </div>
+
+            {importedOk && (
+              <div className="lc4-ob-imported-badge">
+                ✓ 已导入你的 AI 背景，点上方任意一类人立即开始找
+              </div>
+            )}
+
+            <div className="lc4-ob-quiet-foot">
+              <button
+                type="button"
+                className="lc4-ob-back-link"
+                onClick={() => setStep(1)}
+              >
+                返回上一步
+              </button>
+              <button
+                type="button"
+                className="lc4-ob-back-link"
+                onClick={() => setShowAiImport((v) => !v)}
+              >
+                {showAiImport ? '收起 AI 导入' : '从 Claude / Codex / ChatGPT 导入背景'}
+              </button>
+            </div>
+
+            {showAiImport && (
               <div className="lc4-ob-inline-import">
                 <AIProfileImporter
                   compact
@@ -669,101 +687,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 />
               </div>
             )}
-          </form>
-        )}
-
-        {/* ── STEP 03/03: Muse Twin Awakening + 1-Click Claude/Codex/ChatGPT Profile Import ── */}
-        {step === 3 && (
-          <div className="lc4-ob-pane">
-            <div className="lc4-ob-awake-orb">
-              <TwinParticleOrb
-                variant="ink"
-                size={62}
-                showRings
-                state="awakening"
-                ariaLabel="准备唤醒你的分身"
-              />
-            </div>
-
-            <h2 className="lc4-ob-title is-centered">唤醒你的专属分身</h2>
-            <p className="lc4-ob-sub is-centered">
-              可直接发指令给 Claude / Codex / ChatGPT 一键导入你的信息，或手动填一句。
-            </p>
-
-            {/* Front-and-center 1-click AI Instruction Importer (Claude / Codex / ChatGPT) */}
-            <AIProfileImporter
-              compact
-              onApplyProfile={handleApplyAiProfile}
-              onNotify={onNotify}
-            />
-
-            {importedOk && (
-              <div className="lc4-ob-imported-badge">
-                ✓ 已导入你的背景{importedPrefs.length + importedBounds.length > 0 ? `与 ${importedPrefs.length + importedBounds.length} 条记忆规则` : ''}
-              </div>
-            )}
-
-            <div className="lc4-ob-single-field">
-              <label htmlFor="lc4-ob-twin-name">分身名字</label>
-              <input
-                id="lc4-ob-twin-name"
-                type="text"
-                maxLength={24}
-                className="lc4-ob-big-input"
-                value={twinName}
-                onChange={(e) => setTwinName(e.target.value)}
-                placeholder="我的分身"
-              />
-            </div>
-
-            <div className="lc4-ob-single-field">
-              <label htmlFor="lc4-ob-bio">一句话介绍你正在做什么</label>
-              <input
-                id="lc4-ob-bio"
-                type="text"
-                maxLength={120}
-                className="lc4-ob-big-input"
-                value={userBio}
-                onChange={(e) => setUserBio(e.target.value)}
-                placeholder="如：AI 硬件创始人，正在推进北美试产与 A 轮"
-              />
-            </div>
-
-            <div className="lc4-ob-single-field">
-              <span className="lc4-ob-field-lbl">每周最多引荐</span>
-              <div className="lc4-seg-3" role="radiogroup" aria-label="每周引荐上限">
-                {([1, 3, 5] as const).map((cap) => (
-                  <button
-                    key={cap}
-                    type="button"
-                    role="radio"
-                    aria-checked={weeklyCap === cap}
-                    className={`lc4-seg-btn ${weeklyCap === cap ? 'is-active' : ''}`}
-                    onClick={() => setWeeklyCap(cap)}
-                  >
-                    {cap} 位/周
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="lc4-muse-primary-btn is-full"
-              onClick={handleFinish}
-            >
-              {mode === 'recalibrate' ? '保存并开始找人' : '唤醒分身，找第 1 位 →'}
-            </button>
-
-            <div className="lc4-ob-quiet-foot is-center">
-              <button
-                type="button"
-                className="lc4-ob-back-link"
-                onClick={() => setStep(2)}
-              >
-                返回
-              </button>
-            </div>
           </div>
         )}
       </div>

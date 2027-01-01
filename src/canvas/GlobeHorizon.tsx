@@ -292,25 +292,25 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       const topPadding = Math.min(28, height * 0.095);
       const cy = radius + topPadding;
 
-      // 1. Dual Rayleigh Atmospheric Scattering Halo (1.0-1.05R & 1.04-1.18R)
+      // 1. Dual Rayleigh Atmospheric Scattering Halo (Royal Indigo)
       const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.99, cx, cy, radius * 1.16);
-      outerHalo.addColorStop(0, 'rgba(0, 100, 224, 0.14)');
-      outerHalo.addColorStop(0.55, 'rgba(59, 130, 246, 0.06)');
-      outerHalo.addColorStop(1, 'rgba(0, 100, 224, 0)');
+      outerHalo.addColorStop(0, 'rgba(79, 70, 229, 0.16)');
+      outerHalo.addColorStop(0.55, 'rgba(99, 102, 241, 0.07)');
+      outerHalo.addColorStop(1, 'rgba(79, 70, 229, 0)');
       ctx.fillStyle = outerHalo;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 1.16, Math.PI, Math.PI * 2, false);
       ctx.fill();
 
       const innerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.05);
-      innerHalo.addColorStop(0, 'rgba(59, 130, 246, 0.36)');
-      innerHalo.addColorStop(1, 'rgba(59, 130, 246, 0)');
+      innerHalo.addColorStop(0, 'rgba(99, 102, 241, 0.38)');
+      innerHalo.addColorStop(1, 'rgba(99, 102, 241, 0)');
       ctx.fillStyle = innerHalo;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 1.05, Math.PI, Math.PI * 2, false);
       ctx.fill();
 
-      // 2. Solid Luminous Meta-Blue Sphere Dome
+      // 2. Solid Luminous Royal-Indigo Sphere Dome
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
@@ -326,18 +326,18 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
         cy - radius * 0.12,
         radius * 1.08,
       );
-      sphereGrad.addColorStop(0, '#5FA8FF');
-      sphereGrad.addColorStop(0.26, '#1E74F2');
-      sphereGrad.addColorStop(0.62, '#0064E0');
-      sphereGrad.addColorStop(1, '#0B2A6F');
+      sphereGrad.addColorStop(0, '#818CF8');
+      sphereGrad.addColorStop(0.26, '#6366F1');
+      sphereGrad.addColorStop(0.62, '#4338CA');
+      sphereGrad.addColorStop(1, '#1E1B4B');
       ctx.fillStyle = sphereGrad;
       ctx.fill();
       ctx.clip();
 
-      // Fresnel rim sheen (replaces hard 1.25px white stroke!)
+      // Fresnel rim sheen
       const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.84, cx, cy, radius * 1.005);
       fresnel.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      fresnel.addColorStop(0.72, 'rgba(191, 219, 254, 0.22)');
+      fresnel.addColorStop(0.72, 'rgba(199, 210, 254, 0.24)');
       fresnel.addColorStop(0.95, 'rgba(255, 255, 255, 0.56)');
       fresnel.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
       ctx.fillStyle = fresnel;
@@ -392,7 +392,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           }
         } else {
           ctx.globalAlpha = 0.08 + depth * 0.07;
-          ctx.fillStyle = '#DBEAFE';
+          ctx.fillStyle = '#E0E7FF';
           ctx.fillRect(sx - 0.6, sy - 0.6, 1.3, 1.3);
         }
       }
@@ -456,7 +456,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
             const alpha = Math.pow(prog, 1.4) * 0.88;
             ctx.strokeStyle = prog > 0.72
               ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
-              : `rgba(96, 165, 250, ${alpha.toFixed(3)})`;
+              : `rgba(165, 180, 252, ${alpha.toFixed(3)})`;
             ctx.lineWidth = 1.4 + prog * 1.0;
             ctx.lineCap = 'round';
             ctx.beginPath();
@@ -469,7 +469,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           if (hp && hp.visible && hp.z > 0) {
             const glow = ctx.createRadialGradient(hp.x, hp.y, 0.5, hp.x, hp.y, 9);
             glow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-            glow.addColorStop(0.45, 'rgba(147, 197, 253, 0.55)');
+            glow.addColorStop(0.45, 'rgba(199, 210, 254, 0.6)');
             glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
             ctx.fillStyle = glow;
             ctx.beginPath();

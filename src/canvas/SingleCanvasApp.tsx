@@ -498,7 +498,7 @@ export const SingleCanvasApp: React.FC = () => {
     }
     const isBrandNew =
       bootedFreshDemo ||
-      (existingOb.status === 'not_started' && !existingUser && existingMsgs.length === 0);
+      (!existingUser && existingOb.status !== 'completed' && existingMsgs.length === 0);
     return { open: isBrandNew, mode: 'fresh' };
   });
 
@@ -2910,14 +2910,10 @@ export const SingleCanvasApp: React.FC = () => {
                 type="button"
                 className="lc4-top-cta-pill"
                 onClick={() => {
-                  if (onboardingState.status !== 'completed') {
-                    setOnboardingModal({ open: true, mode: 'fresh' });
-                  } else {
-                    openBindModalDirect();
-                  }
+                  setOnboardingModal({ open: true, mode: 'fresh' });
                 }}
               >
-                {onboardingState.status !== 'completed' ? '唤醒分身' : '完善联络'}
+                开始使用
               </button>
             )}
           </nav>
@@ -3379,17 +3375,17 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-twin')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                了解它怎么工作 ↓
+                了解分身能力 ↓
               </button>
               <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
               <button
                 type="button"
                 className="lc4-scroll-cue is-accent"
-                onClick={() =>
-                  document.getElementById('home-mcp')?.scrollIntoView({ behavior: 'smooth' })
-                }
+                onClick={() => {
+                  setOnboardingModal({ open: true, mode: isVerified ? 'recalibrate' : 'fresh' });
+                }}
               >
-                用常用 AI 调用 →
+                {isVerified ? '切换角色与找人方向 →' : '注册并找第一位 →'}
               </button>
             </div>
           </div>

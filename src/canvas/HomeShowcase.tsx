@@ -31,7 +31,7 @@ export interface HomeShowcaseProps {
 }
 
 const MUSE_FEATURES: ReadonlyArray<{
-  id: 'memory' | 'privacy' | 'import' | 'skills';
+  id: 'memory' | 'import' | 'skills';
   title: string;
   body: string;
   backLabel: string;
@@ -43,13 +43,6 @@ const MUSE_FEATURES: ReadonlyArray<{
     body: '像跟身边的助手说话一样，随口提一句「只见能直接做决定的人」或「先别提估值」。它会自然记下来，随时可以改，也可以忘掉。',
     backLabel: '分身记忆 · 随时可改',
     backMeta: '每次代聊都会遵守',
-  },
-  {
-    id: 'privacy',
-    title: '每一步，都由你点头',
-    body: '在把你的真实姓名、公司或邮箱告诉别人之前，分身会先确认对方真的合适。任何重要动作，都会先问过你。',
-    backLabel: '隐私保护 · 默认开启',
-    backMeta: '未经同意绝不公开',
   },
   {
     id: 'import',
@@ -361,14 +354,13 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   onApplyAiProfile,
   onCopyText,
   onNotify,
-  onScrollToTop,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const museStageRef = useRef<HTMLDivElement | null>(null);
   const arenaStageRef = useRef<HTMLDivElement | null>(null);
 
-  useSpringVars(museStageRef, { maxRx: 3.5, maxRy: 4.0 });
-  useSpringVars(arenaStageRef, { maxRx: 2.8, maxRy: 3.2 });
+  useSpringVars(museStageRef, { maxRx: 3.2, maxRy: 3.6 });
+  useSpringVars(arenaStageRef, { maxRx: 2.5, maxRy: 3.0 });
 
   const [activeMuseIdx, setActiveMuseIdx] = useState(0);
   const [memoryRules, setMemoryRules] = useState<boolean[]>([true, true, false, false]);
@@ -391,78 +383,40 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   const [streamPhase, setStreamPhase] = useState<'typing' | 'tool' | 'reply'>('reply');
   const [typedLen, setTypedLen] = useState(999);
   const [copiedConfigFlash, setCopiedConfigFlash] = useState(false);
-
   const [ctaHover, setCtaHover] = useState(false);
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const reveals = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'));
-    const kinetics = Array.from(root.querySelectorAll<HTMLElement>('[data-kinetic]'));
-
     if (
       typeof window === 'undefined' ||
       typeof IntersectionObserver === 'undefined' ||
       prefersReducedMotion()
     ) {
-      reveals.forEach((el) => el.classList.add('is-inview'));
-      kinetics.forEach((el) => el.style.setProperty('--scroll-p', '0.5'));
+      reveals.forEach((el) => el.setAttribute('data-inview', 'true'));
       return;
     }
 
     const revealObs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-inview');
+          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
+            entry.target.setAttribute('data-inview', 'true');
             revealObs.unobserve(entry.target);
           }
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' },
+      { threshold: 0.01, rootMargin: '140px 0px 140px 0px' },
     );
-    reveals.forEach((el) => revealObs.observe(el));
-
-    const visibleKinetics = new Set<HTMLElement>();
-    const kineticObs = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const el = entry.target as HTMLElement;
-          if (entry.isIntersecting) visibleKinetics.add(el);
-          else visibleKinetics.delete(el);
-        }
-      },
-      { rootMargin: '120px 0px' },
-    );
-    kinetics.forEach((el) => kineticObs.observe(el));
-
-    let rafId = 0;
-    const updateScrollVars = () => {
-      rafId = 0;
-      const vh = window.innerHeight || 900;
-      visibleKinetics.forEach((el) => {
-        const rect = el.getBoundingClientRect();
-        const raw = (vh - rect.top) / (vh + rect.height);
-        const clamped = Math.max(0, Math.min(1, raw));
-        el.style.setProperty('--scroll-p', clamped.toFixed(4));
-      });
-    };
-
-    const onScroll = () => {
-      if (!rafId && visibleKinetics.size > 0) {
-        rafId = window.requestAnimationFrame(updateScrollVars);
+    reveals.forEach((el) => {
+      if (el.getBoundingClientRect().top < window.innerHeight + 120) {
+        el.setAttribute('data-inview', 'true');
+      } else {
+        revealObs.observe(el);
       }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    updateScrollVars();
-
-    return () => {
-      revealObs.disconnect();
-      kineticObs.disconnect();
-      window.removeEventListener('scroll', onScroll);
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
+    });
+    return () => revealObs.disconnect();
   }, []);
 
   useEffect(() => {
@@ -593,16 +547,12 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   return (
     <div className="lc4-home-showcase" id="home-overview" ref={rootRef}>
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 1 · META MUSE SPIRIT ("Take the busywork off your plate")
+          BAND 1 · META MUSE "FEATURES" (Left 3 Hairline Accordion + Right Soft Stage)
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-white">
-        <section
-          className="lc4-home-section lc4-muse-section"
-          id="home-twin"
-          data-kinetic
-          aria-labelledby="home-twin-h"
-        >
+        <section className="lc4-home-section lc4-muse-section" id="home-twin" aria-labelledby="home-twin-h">
           <div className="lc4-muse-header lc4-reveal" data-reveal>
+            <span className="lc4-muse-kicker">个人分身</span>
             <h2 id="home-twin-h" className="lc4-h2-editorial">
               把认识前的琐事，交给它。
             </h2>
@@ -613,9 +563,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               <button
                 type="button"
                 className="lc4-muse-primary-btn lc4-sheen-btn"
-                onClick={isVerified ? onOpenMemory : onStartRegister}
+                onClick={onStartRegister}
               >
-                {isVerified ? '看看它记住了什么' : '开始建立我的分身'}
+                {isVerified ? '切换角色或找人方向' : '免费开始使用'}
               </button>
             </div>
           </div>
@@ -634,10 +584,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       role="tab"
                       aria-selected={isOpen}
                       className="lc4-muse-acc-trigger"
-                      onClick={() => {
-                        setActiveMuseIdx(idx);
-                        if (item.id === 'privacy') setPrivacyUnlockedDemo(false);
-                      }}
+                      onClick={() => setActiveMuseIdx(idx)}
                     >
                       <span>{item.title}</span>
                       <span className={`lc4-muse-acc-icon ${isOpen ? 'is-open' : ''}`} aria-hidden="true">
@@ -651,16 +598,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                           <button type="button" className="lc4-muse-circle-link" onClick={onOpenMemory}>
                             <span className="lc4-circle-arrow" aria-hidden="true">›</span>
                             <span>查看分身记住的内容</span>
-                          </button>
-                        )}
-                        {item.id === 'privacy' && (
-                          <button
-                            type="button"
-                            className="lc4-muse-circle-link"
-                            onClick={() => setPrivacyUnlockedDemo((v) => !v)}
-                          >
-                            <span className="lc4-circle-arrow" aria-hidden="true">›</span>
-                            <span>{privacyUnlockedDemo ? '恢复保密预览' : '点这里试试：双方同意后的样子'}</span>
                           </button>
                         )}
                         {item.id === 'import' && (
@@ -682,7 +619,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
             <div className="lc4-muse-stage" ref={museStageRef} aria-live="polite">
               <div className="lc4-stage-ambient-mesh" aria-hidden="true" />
-
               <div className="lc4-stage-back-card" aria-hidden="true">
                 <span className="lc4-back-card-dot" />
                 <div>
@@ -733,91 +669,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         lastAnchorIdx={lastAnchorIdx}
                         lastActionAdd={lastActionAdd}
                       />
-                    </div>
-                  </div>
-                )}
-
-                {activeFeature.id === 'privacy' && (
-                  <div className="lc4-stage-privacy-scene lc4-stage-enter">
-                    <div className={`lc4-floating-shield-chip ${privacyUnlockedDemo ? 'is-unlocked' : ''}`}>
-                      <span className="lc4-shield-dot" aria-hidden="true" />
-                      <span>{privacyUnlockedDemo ? '双方都同意 · 已公开' : '隐私保护中'}</span>
-                    </div>
-
-                    <div
-                      className={`lc4-stage-trust-card ${privacyUnlockedDemo ? 'is-unlocked' : ''}`}
-                    >
-                      <div className="lc4-stage-lock-icon" aria-hidden="true">
-                        {privacyUnlockedDemo ? (
-                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                            <path
-                              d="M5 12.5l4.2 4.2L19 7"
-                              stroke="currentColor"
-                              strokeWidth="2.1"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                        ) : (
-                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                            <path
-                              d="M12 2L4.5 5.2v5.3c0 4.9 3.2 9.4 7.5 10.9 4.3-1.5 7.5-6 7.5-10.9V5.2L12 2Z"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                              strokeLinejoin="round"
-                            />
-                            <rect x="9.5" y="10.5" width="5" height="4.2" rx="1" fill="currentColor" />
-                            <path
-                              d="M10.5 10.5V9.2a1.5 1.5 0 0 1 3 0v1.3"
-                              stroke="currentColor"
-                              strokeWidth="1.5"
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                        )}
-                      </div>
-                      <strong>
-                        {privacyUnlockedDemo ? '双方都说可以见，已为你公开联系方式' : '你们都同意前，身份完全保密'}
-                      </strong>
-
-                      <div className="lc4-stage-trust-rows">
-                        <PrivacyScanCanvas unlocked={privacyUnlockedDemo} />
-
-                        <div className={`lc4-stage-trust-row ${privacyUnlockedDemo ? 'is-revealed' : ''}`}>
-                          <span>姓名与公司</span>
-                          <div className="lc4-frost-slot">
-                            <em className="lc4-real-val">Alex Chen · 硬科技基金</em>
-                            <span className="lc4-frost-bar" aria-hidden="true">
-                              <i>暂时保密</i>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className={`lc4-stage-trust-row is-delay-1 ${privacyUnlockedDemo ? 'is-revealed' : ''}`}>
-                          <span>工作邮箱</span>
-                          <div className="lc4-frost-slot">
-                            <em className="lc4-real-val">alex@hardtech.vc</em>
-                            <span className="lc4-frost-bar" aria-hidden="true">
-                              <i>双方同意后可见</i>
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="lc4-stage-trust-row is-locked-forever">
-                          <span>估值与底价</span>
-                          <em>始终保密，绝不外泄</em>
-                        </div>
-                      </div>
-
-                      <div className="lc4-stage-trust-actions">
-                        <button
-                          type="button"
-                          className={`lc4-stage-blue-btn lc4-sheen-btn ${privacyUnlockedDemo ? 'is-done' : ''}`}
-                          onClick={() => setPrivacyUnlockedDemo((v) => !v)}
-                        >
-                          {privacyUnlockedDemo ? '已发出引荐信 · 点此重置' : '点此模拟：双方都同意见面'}
-                        </button>
-                      </div>
                     </div>
                   </div>
                 )}
@@ -910,58 +761,180 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 2 · BOARDY SPIRIT ("How an intro happens.")
+          BAND 2 · META MUSE "AN AGENT YOU CAN TRUST"
+          Exact Left-Visual / Right-Copy Calm Symmetry
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-tint">
+        <section className="lc4-home-section lc4-trust-section" aria-labelledby="home-trust-h">
+          <div className="lc4-muse-trust-split lc4-reveal" data-reveal>
+            <div className="lc4-muse-trust-visual">
+              <div className="lc4-stage-privacy-scene">
+                <div className={`lc4-floating-shield-chip ${privacyUnlockedDemo ? 'is-unlocked' : ''}`}>
+                  <span className="lc4-shield-dot" aria-hidden="true" />
+                  <span>{privacyUnlockedDemo ? '双方都同意 · 已公开' : '隐私保护中'}</span>
+                </div>
+
+                <div className={`lc4-stage-trust-card ${privacyUnlockedDemo ? 'is-unlocked' : ''}`}>
+                  <div className="lc4-stage-lock-icon" aria-hidden="true">
+                    {privacyUnlockedDemo ? (
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M5 12.5l4.2 4.2L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M12 2L4.5 5.2v5.3c0 4.9 3.2 9.4 7.5 10.9 4.3-1.5 7.5-6 7.5-10.9V5.2L12 2Z"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinejoin="round"
+                        />
+                        <rect x="9.5" y="10.5" width="5" height="4.2" rx="1" fill="currentColor" />
+                        <path
+                          d="M10.5 10.5V9.2a1.5 1.5 0 0 1 3 0v1.3"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    )}
+                  </div>
+                  <strong>
+                    {privacyUnlockedDemo ? '双方都说可以见，已为你公开联系方式' : '你们都同意前，身份完全保密'}
+                  </strong>
+
+                  <div className="lc4-stage-trust-rows">
+                    <PrivacyScanCanvas unlocked={privacyUnlockedDemo} />
+
+                    <div className={`lc4-stage-trust-row ${privacyUnlockedDemo ? 'is-revealed' : ''}`}>
+                      <span>姓名与公司</span>
+                      <div className="lc4-frost-slot">
+                        <em className="lc4-real-val">Alex Chen · 硬科技基金</em>
+                        <span className="lc4-frost-bar" aria-hidden="true">
+                          <i>暂时保密</i>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={`lc4-stage-trust-row is-delay-1 ${privacyUnlockedDemo ? 'is-revealed' : ''}`}>
+                      <span>工作邮箱</span>
+                      <div className="lc4-frost-slot">
+                        <em className="lc4-real-val">alex@hardtech.vc</em>
+                        <span className="lc4-frost-bar" aria-hidden="true">
+                          <i>双方同意后可见</i>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="lc4-stage-trust-row is-locked-forever">
+                      <span>估值与底价</span>
+                      <em>始终保密，绝不外泄</em>
+                    </div>
+                  </div>
+
+                  <div className="lc4-stage-trust-actions">
+                    <button
+                      type="button"
+                      className={`lc4-stage-blue-btn lc4-sheen-btn ${privacyUnlockedDemo ? 'is-done' : ''}`}
+                      onClick={() => setPrivacyUnlockedDemo((v) => !v)}
+                    >
+                      {privacyUnlockedDemo ? '已发出引荐信 · 点此重置' : '点此模拟：双方都同意见面'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lc4-muse-trust-copy">
+              <h2 id="home-trust-h" className="lc4-h2-editorial">
+                值得信任的分身，
+                <br />
+                每一步由你点头。
+              </h2>
+              <p>
+                从第一天起，LokaChat 就为隐私与可控而设计。你的分身只带着脱敏后的需求去帮你找人，绝不会擅自群发简历或暴露你的底价。
+              </p>
+              <p>
+                在发出任何正式引荐信、公开你的姓名和工作邮箱之前，它一定会先回来问过你——双方都愿意，才会彼此看见。
+              </p>
+              <button
+                type="button"
+                className="lc4-muse-circle-link"
+                onClick={() => setPrivacyUnlockedDemo((v) => !v)}
+              >
+                <span className="lc4-circle-arrow" aria-hidden="true">›</span>
+                <span>{privacyUnlockedDemo ? '恢复为保密状态' : '看看双方同意后的样子'}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* ══════════════════════════════════════════════════════════════
+          BAND 3 · META MUSE "IN ACTION" (Header + Right CTA + Full Showcase)
+          ══════════════════════════════════════════════════════════════ */}
+      <div className="lc4-home-band is-white">
         <section
           className="lc4-home-section lc4-arena-section"
           id="home-boardy"
-          data-kinetic
           aria-labelledby="home-boardy-h"
           onMouseEnter={() => setBoardyPaused(true)}
           onMouseLeave={() => setBoardyPaused(false)}
         >
-          <div className="lc4-arena-top-bar lc4-reveal" data-reveal>
-            <div className="lc4-arena-heading">
+          <div className="lc4-muse-action-head lc4-reveal" data-reveal>
+            <div>
+              <span className="lc4-muse-kicker">引荐方式</span>
               <h2 id="home-boardy-h" className="lc4-h2-display">
-                一次引荐，怎么发生。
+                看看一次引荐怎么发生。
               </h2>
               <p>像给一位人脉很广的朋友发消息一样。剩下的，交给我。</p>
             </div>
+            <button
+              type="button"
+              className="lc4-muse-primary-btn lc4-sheen-btn"
+              onClick={onStartRegister}
+            >
+              找第一位引荐
+            </button>
+          </div>
 
-            <div className="lc4-arena-step-tabs" role="tablist" aria-label="引荐三步">
-              {BOARDY_STEPS.map((step, idx) => {
-                const isActive = activeBoardyStep === idx;
-                return (
-                  <button
-                    key={step.num}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`lc4-arena-step-tab ${isActive ? 'is-active' : ''} ${
-                      isActive && !boardyPaused ? 'is-auto' : ''
-                    }`}
-                    onClick={() => {
-                      setBoardyPaused(true);
-                      setActiveBoardyStep(idx);
-                    }}
-                  >
-                    <span className="lc4-arena-step-num">{step.num}</span>
-                    <div>
-                      <strong>{step.title}</strong>
-                      <span>{step.body}</span>
-                    </div>
-                    {isActive && (
-                      <span
-                        className="lc4-step-progress-bar"
-                        key={`${activeBoardyStep}-${boardyPaused ? 'p' : 'a'}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="lc4-arena-step-tabs lc4-reveal" data-reveal role="tablist" aria-label="引荐三步">
+            {BOARDY_STEPS.map((step, idx) => {
+              const isActive = activeBoardyStep === idx;
+              return (
+                <button
+                  key={step.num}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`lc4-arena-step-tab ${isActive ? 'is-active' : ''} ${
+                    isActive && !boardyPaused ? 'is-auto' : ''
+                  }`}
+                  onClick={() => {
+                    setBoardyPaused(true);
+                    setActiveBoardyStep(idx);
+                  }}
+                >
+                  <span className="lc4-arena-step-num">{step.num}</span>
+                  <div>
+                    <strong>{step.title}</strong>
+                    <span>{step.body}</span>
+                  </div>
+                  {isActive && (
+                    <span
+                      className="lc4-step-progress-bar"
+                      key={`${activeBoardyStep}-${boardyPaused ? 'p' : 'a'}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div
@@ -973,7 +946,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
             <div className="lc4-stage-ambient-mesh" aria-hidden="true" />
 
             <div className="lc4-arena-grid">
-              <div className="lc4-arena-glass-card is-dialogue" data-depth="1">
+              <div className="lc4-arena-glass-card is-dialogue">
                 <div className="lc4-arena-card-head">
                   <TwinParticleOrb
                     size={36}
@@ -1132,17 +1105,13 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 3 · BOARDY SPIRIT ("Your AI knows you. I know people.")
+          BAND 4 · OPEN MCP (Meta Muse Clean 2-Column Ecosystem Split)
           ══════════════════════════════════════════════════════════════ */}
-      <div className="lc4-home-band is-white">
-        <section
-          className="lc4-home-section lc4-mcp-section"
-          id="home-mcp"
-          data-kinetic
-          aria-labelledby="home-mcp-h"
-        >
+      <div className="lc4-home-band is-tint">
+        <section className="lc4-home-section lc4-mcp-section" id="home-mcp" aria-labelledby="home-mcp-h">
           <div className="lc4-boardy-split is-ai-bridge lc4-reveal" data-reveal>
             <div className="lc4-boardy-left">
+              <span className="lc4-muse-kicker">开放 MCP</span>
               <h2 id="home-mcp-h" className="lc4-h2-editorial">
                 你的 AI 懂你。
                 <br />
@@ -1400,9 +1369,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 4 · BOARDY SPIRIT ("Message me.")
+          BAND 5 · META MUSE "TRY MUSE" CLOSING BANNER
           ══════════════════════════════════════════════════════════════ */}
-      <div className="lc4-home-band is-tint is-closing-band">
+      <div className="lc4-home-band is-white is-closing-band">
         <section className="lc4-home-closing lc4-reveal" data-reveal aria-label="开始对话">
           <div className="lc4-closing-orbit-stage">
             <FinaleConstellationCanvas ctaHovered={ctaHover} />
@@ -1413,19 +1382,20 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               state={ctaHover ? 'awakening' : 'idle'}
             />
           </div>
+          <span className="lc4-muse-kicker">开始使用</span>
           <h2 className="lc4-h2-display lc4-ink-gradient">
-            {isVerified ? '随时找我介绍。' : '跟我聊聊。'}
+            准备好让分身帮你认识对的人了吗？
           </h2>
-          <p>告诉我你在做什么，以及你最想认识谁。</p>
+          <p>注册后选好你的角色，立刻开始找第一位。</p>
           <div className="lc4-home-closing-actions">
             <button
               type="button"
               className="lc4-muse-primary-btn lc4-sheen-btn lc4-closing-cta"
               onMouseEnter={() => setCtaHover(true)}
               onMouseLeave={() => setCtaHover(false)}
-              onClick={isVerified ? onScrollToTop : onStartRegister}
+              onClick={onStartRegister}
             >
-              {isVerified ? '开始聊聊 →' : '建立我的分身 →'}
+              {isVerified ? '切换角色并找人 →' : '免费开始 →'}
             </button>
           </div>
         </section>
@@ -1433,9 +1403,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
         <footer className="lc4-home-footer">
           <span>LokaChat · 你的个人 AI 分身</span>
           <div className="lc4-home-footer-links">
-            <a href="#home-twin">分身能力</a>
+            <a href="#home-twin">个人分身</a>
             <a href="#home-boardy">引荐方式</a>
-            <a href="#home-mcp">接入常用 AI</a>
+            <a href="#home-mcp">开放 MCP</a>
           </div>
         </footer>
       </div>

@@ -272,7 +272,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         if (!rules[i]) continue;
         for (let j = i + 1; j < pts.length; j += 1) {
           if (!rules[j]) continue;
-          ctx.strokeStyle = 'rgba(0, 100, 224, 0.18)';
+          ctx.strokeStyle = 'rgba(79, 70, 229, 0.2)';
           ctx.beginPath();
           ctx.moveTo(pts[i].x, pts[i].y);
           ctx.lineTo(pts[j].x, pts[j].y);
@@ -286,12 +286,12 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const on = Boolean(rules[i]);
         const pulse = reduced ? 0.5 : (Math.sin(tSec * 2.4 + i * 1.3) + 1) * 0.5;
         if (on) {
-          ctx.fillStyle = `rgba(0, 100, 224, ${(0.1 + pulse * 0.1).toFixed(3)})`;
+          ctx.fillStyle = `rgba(79, 70, 229, ${(0.1 + pulse * 0.1).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(a.x, a.y, 8 + pulse * 2.5, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.fillStyle = i % 2 === 1 ? '#0E7C5B' : '#0064E0';
+          ctx.fillStyle = i % 2 === 1 ? '#0E7C5B' : '#4F46E5';
           ctx.beginPath();
           ctx.arc(a.x, a.y, 3.6, 0, Math.PI * 2);
           ctx.fill();
@@ -318,7 +318,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const alpha = (1 - rp.t) * 0.48;
         ctx.strokeStyle = rp.isGreen
           ? `rgba(14, 124, 91, ${alpha.toFixed(3)})`
-          : `rgba(0, 100, 224, ${alpha.toFixed(3)})`;
+          : `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
@@ -343,7 +343,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const alpha = Math.sin(p.t * Math.PI) * 0.88;
         ctx.fillStyle = p.isGreen
           ? `rgba(14, 124, 91, ${alpha.toFixed(3)})`
-          : `rgba(0, 100, 224, ${alpha.toFixed(3)})`;
+          : `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -457,12 +457,12 @@ export const PrivacyScanCanvas: React.FC<PrivacyScanCanvasProps> = ({ unlocked }
           const p = phase / 0.42;
           const y = p * h;
           const trail = ctx.createLinearGradient(0, Math.max(0, y - 18), 0, y);
-          trail.addColorStop(0, 'rgba(0, 100, 224, 0)');
-          trail.addColorStop(1, 'rgba(0, 100, 224, 0.11)');
+          trail.addColorStop(0, 'rgba(79, 70, 229, 0)');
+          trail.addColorStop(1, 'rgba(79, 70, 229, 0.12)');
           ctx.fillStyle = trail;
           ctx.fillRect(0, Math.max(0, y - 18), w, Math.min(18, y));
 
-          ctx.fillStyle = 'rgba(0, 100, 224, 0.42)';
+          ctx.fillStyle = 'rgba(79, 70, 229, 0.44)';
           ctx.fillRect(0, y, w, 1.5);
         }
       }
@@ -481,9 +481,9 @@ export const PrivacyScanCanvas: React.FC<PrivacyScanCanvasProps> = ({ unlocked }
           continue;
         }
         const mix = 1 - pt.life;
-        const rC = Math.round(0 + mix * 14);
-        const gC = Math.round(100 + mix * 24);
-        const bC = Math.round(224 - mix * 133);
+        const rC = Math.round(79 - mix * 65);
+        const gC = Math.round(70 + mix * 54);
+        const bC = Math.round(229 - mix * 138);
         ctx.fillStyle = `rgba(${rC}, ${gC}, ${bC}, ${(pt.life * 0.82).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
@@ -606,8 +606,8 @@ export const AiConvergenceCanvas: React.FC<AiConvergenceCanvasProps> = ({ active
         ctx.bezierCurveTo(sx, 44, cx, cy - 42, cx, cy);
         if (isOn) {
           const grad = ctx.createLinearGradient(sx, 2, cx, cy);
-          grad.addColorStop(0, 'rgba(0, 100, 224, 0.42)');
-          grad.addColorStop(0.78, 'rgba(0, 100, 224, 0.34)');
+          grad.addColorStop(0, 'rgba(79, 70, 229, 0.44)');
+          grad.addColorStop(0.78, 'rgba(79, 70, 229, 0.34)');
           grad.addColorStop(1, 'rgba(14, 124, 91, 0.52)');
           ctx.strokeStyle = grad;
           ctx.lineWidth = 1.65;
@@ -660,7 +660,7 @@ export const AiConvergenceCanvas: React.FC<AiConvergenceCanvasProps> = ({ active
         const fade = Math.sin(p.t * Math.PI);
         const alpha = fade * (isOn ? 0.92 : 0.36);
 
-        const rgb = p.t > 0.82 ? '14, 124, 91' : p.isInk && !isOn ? '13, 17, 23' : '0, 100, 224';
+        const rgb = p.t > 0.82 ? '14, 124, 91' : p.isInk && !isOn ? '17, 19, 26' : '79, 70, 229';
         // Soft outer halo circle (zero shadowBlur!)
         ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.24).toFixed(3)})`;
         ctx.beginPath();
@@ -766,9 +766,9 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
       const mx = w * 0.5;
 
       // Ambient central aura
-      const auraRgb = curStep === 2 ? '14, 124, 91' : '0, 100, 224';
+      const auraRgb = curStep === 2 ? '14, 124, 91' : '79, 70, 229';
       const aura = ctx.createRadialGradient(mx, cy, 4, mx, cy, w * 0.44);
-      aura.addColorStop(0, `rgba(${auraRgb}, ${curStep === 2 ? '0.14' : '0.10'})`);
+      aura.addColorStop(0, `rgba(${auraRgb}, ${curStep === 2 ? '0.14' : '0.11'})`);
       aura.addColorStop(1, `rgba(${auraRgb}, 0)`);
       ctx.fillStyle = aura;
       ctx.beginPath();
@@ -783,7 +783,7 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
         ctx.strokeStyle =
           curStep === 2
             ? `rgba(14, 124, 91, ${g === 0 ? 0.38 : 0.16})`
-            : `rgba(0, 100, 224, ${g === 0 ? 0.24 : 0.1})`;
+            : `rgba(79, 70, 229, ${g === 0 ? 0.25 : 0.1})`;
         ctx.lineWidth = g === 0 ? 1.5 : 1;
         ctx.stroke();
       }
@@ -793,7 +793,7 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
         for (let k = 0; k < 2; k += 1) {
           const p = ((tSec * 0.62 + k * 0.5) % 1);
           const rad = 18 + p * 68;
-          ctx.strokeStyle = `rgba(0, 100, 224, ${((1 - p) * 0.36).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(79, 70, 229, ${((1 - p) * 0.38).toFixed(3)})`;
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.arc(lx, cy, rad, 0, Math.PI * 2);
@@ -832,7 +832,7 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
 
         const env = Math.sin(m.t * Math.PI);
         const alpha = env * (curStep === 0 && m.dir === -1 ? 0.16 : 0.88);
-        const rgb = curStep === 2 ? '14, 124, 91' : m.dir === -1 && curStep === 1 ? '13, 17, 23' : '0, 100, 224';
+        const rgb = curStep === 2 ? '14, 124, 91' : m.dir === -1 && curStep === 1 ? '17, 19, 26' : '79, 70, 229';
 
         ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.22).toFixed(3)})`;
         ctx.beginPath();
@@ -939,7 +939,7 @@ export const McpBridgeCanvas: React.FC<McpBridgeCanvasProps> = ({ pulseKey }) =>
       ctx.beginPath();
       ctx.moveTo(4, cy);
       ctx.quadraticCurveTo(w * 0.5, cy - 11, w - 4, cy);
-      ctx.strokeStyle = 'rgba(0, 100, 224, 0.2)';
+      ctx.strokeStyle = 'rgba(79, 70, 229, 0.22)';
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
@@ -961,7 +961,7 @@ export const McpBridgeCanvas: React.FC<McpBridgeCanvasProps> = ({ pulseKey }) =>
         const px = omt * omt * 4 + 2 * omt * p.t * (w * 0.5) + p.t * p.t * (w - 4);
         const py = omt * omt * cy + 2 * omt * p.t * (cy - 11) + p.t * p.t * cy;
         const alpha = Math.sin(p.t * Math.PI) * 0.88;
-        ctx.fillStyle = `rgba(0, 100, 224, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -1141,8 +1141,8 @@ export const FinaleConstellationCanvas: React.FC<FinaleConstellationCanvasProps>
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.strokeStyle =
           rIdx === 0
-            ? `rgba(0, 100, 224, ${(0.14 + hoverMix * 0.1).toFixed(3)})`
-            : 'rgba(13, 17, 23, 0.06)';
+            ? `rgba(79, 70, 229, ${(0.15 + hoverMix * 0.1).toFixed(3)})`
+            : 'rgba(17, 19, 26, 0.06)';
         ctx.stroke();
         ctx.restore();
       }
@@ -1199,7 +1199,7 @@ export const FinaleConstellationCanvas: React.FC<FinaleConstellationCanvasProps>
           const dist = Math.hypot(dx, dy);
           if (dist < 66) {
             const alpha = 0.14 * (1 - dist / 66);
-            ctx.strokeStyle = `rgba(0, 100, 224, ${alpha.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(pxArr[i], pyArr[i]);
             ctx.lineTo(pxArr[j], pyArr[j]);
@@ -1214,7 +1214,7 @@ export const FinaleConstellationCanvas: React.FC<FinaleConstellationCanvasProps>
         const sizeScale = 0.72 + zNorm * 0.46;
         const alpha = baseAlphas[i] * (0.52 + zNorm * 0.55);
         const kind = colorKind[i];
-        const rgb = kind === 2 ? '14, 124, 91' : kind === 1 ? '0, 100, 224' : '13, 17, 23';
+        const rgb = kind === 2 ? '14, 124, 91' : kind === 1 ? '79, 70, 229' : '17, 19, 26';
         ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(pxArr[i], pyArr[i], radii[i] * sizeScale, 0, Math.PI * 2);
