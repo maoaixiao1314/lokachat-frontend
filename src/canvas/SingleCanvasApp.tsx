@@ -220,6 +220,31 @@ const COUNTRY_CODES = [
   { code: '+81', label: '+81' },
 ] as const;
 
+/* ── Chrome Auto-Translate / Extension DOM Mutation Guard (React #11538) ── */
+if (typeof Node !== 'undefined' && Node.prototype) {
+  const win = window as unknown as { __lc4DomGuardInstalled?: boolean };
+  if (!win.__lc4DomGuardInstalled) {
+    win.__lc4DomGuardInstalled = true;
+    const origRemoveChild = Node.prototype.removeChild;
+    Node.prototype.removeChild = function <T extends Node>(child: T): T {
+      if (child && child.parentNode !== this) {
+        return child;
+      }
+      return origRemoveChild.call(this, child) as T;
+    };
+    const origInsertBefore = Node.prototype.insertBefore;
+    Node.prototype.insertBefore = function <T extends Node>(
+      newNode: T,
+      referenceNode: Node | null,
+    ): T {
+      if (referenceNode && referenceNode.parentNode !== this) {
+        return newNode;
+      }
+      return origInsertBefore.call(this, newNode, referenceNode) as T;
+    };
+  }
+}
+
 /* ── Helpers ── */
 function nowTime(): string {
   const d = new Date();
@@ -659,6 +684,22 @@ export const SingleCanvasApp: React.FC = () => {
       });
     }
   }, [draftProfile?.email, messages, senderDisplayName, userIntro, userProfile?.email]);
+
+  /* ── Prevent Chrome Auto-Translate from corrupting Chinese UI & React text nodes ── */
+  useEffect(() => {
+    document.documentElement.lang = 'zh-CN';
+    document.documentElement.setAttribute('translate', 'no');
+    document.documentElement.classList.add('notranslate');
+    if (document.title && /Your personal AI/i.test(document.title)) {
+      document.title = 'LokaChat · 你的个人 AI 分身';
+    }
+    if (!document.querySelector('meta[name="google"][content="notranslate"]')) {
+      const meta = document.createElement('meta');
+      meta.name = 'google';
+      meta.content = 'notranslate';
+      document.head.appendChild(meta);
+    }
+  }, []);
 
   /* ── Track visualViewport height (--vv-height) & mobile width ── */
   useEffect(() => {
@@ -2729,7 +2770,7 @@ export const SingleCanvasApp: React.FC = () => {
   /* ── Direct Guest Invitation View (?guest=...) ── */
   if (directGuestParams) {
     return (
-      <div className="lc4-root">
+      <div className="lc4-root notranslate" translate="no">
         <GuestCanvas
           receptionId={directGuestParams.receptionId}
           guestToken={directGuestParams.guestToken}
@@ -2780,7 +2821,7 @@ export const SingleCanvasApp: React.FC = () => {
               : '已就位';
 
   return (
-    <div className={`lc4-root is-${canvasPhase}`}>
+    <div className={`lc4-root notranslate is-${canvasPhase}`} translate="no">
       {/* ── Ultra-Minimal Boardy × Meta Muse Topbar (Zero Visual Noise) ── */}
       <header className={`lc4-topbar ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="lc4-topbar-inner">

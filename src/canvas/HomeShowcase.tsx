@@ -525,7 +525,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   const activeImportSource = IMPORT_SOURCES[importSourceIdx];
   const curWorldItem = WORLD_LIVE_FEED[worldFeedIdx];
 
-  // Slice world live text while preserving Royal Indigo highlights on city names
+  // Slice world live text with stable <span> nodes (never bare fragments — immune to browser DOM mutations!)
   const renderWorldTypedSentence = () => {
     const parts = [
       { text: curWorldItem.prefix, hi: false },
@@ -536,15 +536,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
     ];
     let remaining = worldTypedChars;
     return parts.map((part, idx) => {
-      if (remaining <= 0) return null;
-      const slice = part.text.slice(0, remaining);
-      remaining -= slice.length;
+      const slice = remaining > 0 ? part.text.slice(0, remaining) : '';
+      remaining = Math.max(0, remaining - part.text.length);
       return part.hi ? (
         <strong key={idx} className="lc4-world-city-hi">
           {slice}
         </strong>
       ) : (
-        <React.Fragment key={idx}>{slice}</React.Fragment>
+        <span key={idx}>{slice}</span>
       );
     });
   };
@@ -603,13 +602,13 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 </span>
               </div>
 
-              <div className="lc4-world-live-card" aria-live="polite">
+              <div className="lc4-world-live-card notranslate" translate="no" aria-live="polite">
                 <div className="lc4-world-card-head">
                   <TwinParticleOrb variant="ink" size={26} showRings={false} state="idle" />
                   <strong>LokaChat 分身</strong>
                 </div>
                 <p className="lc4-world-card-text">
-                  {renderWorldTypedSentence()}
+                  <span>{renderWorldTypedSentence()}</span>
                   <i className="lc4-caret" aria-hidden="true" />
                 </p>
               </div>

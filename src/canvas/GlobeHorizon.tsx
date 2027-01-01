@@ -712,7 +712,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
       {/* Hero horizon live capsule (with TwinParticleOrb avatar, matching Boardy Hero!) */}
       {!isFull && (
-        <div className="lc4-globe-micro-anchor">
+        <div className="lc4-globe-micro-anchor notranslate" translate="no">
           <div
             key={matchingPaused ? 'paused' : feedIdx}
             className="lc4-globe-live-pill"
@@ -724,7 +724,11 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
               <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
             ) : (
               <span className="lc4-globe-live-text">
-                刚刚在 <strong>{currentItem.from}</strong> 与 <strong>{currentItem.to}</strong> 之间，{currentItem.detail}。
+                <span>刚刚在 </span>
+                <strong>{currentItem.from}</strong>
+                <span> 与 </span>
+                <strong>{currentItem.to}</strong>
+                <span> 之间，{currentItem.detail}。</span>
               </span>
             )}
           </div>
