@@ -271,6 +271,7 @@ export interface EmailThreadMessageItem {
   senderEmail: string;
   eventTag: string;
   snippet: string;
+  bodyText?: string;
   createdAt: string;
 }
 
@@ -2364,6 +2365,7 @@ function normalizeEmailThread(raw: unknown): EmailThreadSnapshot | null {
       senderEmail: String(item.sender_email || item.senderEmail || ''),
       eventTag: String(item.event_tag || item.eventTag || ''),
       snippet: String(item.snippet || ''),
+      bodyText: typeof item.body_text === 'string' ? item.body_text : typeof item.bodyText === 'string' ? item.bodyText : undefined,
       createdAt: String(item.created_at || item.createdAt || ''),
     };
   });
@@ -4203,6 +4205,120 @@ export async function simulateInboundEmailReply(params: {
     eventTag,
     dialogNotice,
     autoReplySent: false,
+    thread: baseThread,
+    source: 'standalone',
+  };
+}
+
+export interface OwnerEmailReplyResult {
+  ok: boolean;
+  deliveryStatus: string;
+  deliveryProvider: string;
+  thread: EmailThreadSnapshot | null;
+  source: 'backend' | 'standalone';
+}
+
+export async function replyToIntroEmailThread(params: {
+  receptionId?: string;
+  threadId?: string;
+  text: string;
+  moveTwinToBcc?: boolean;
+  ownerName?: string;
+  ownerEmail?: string;
+  peerEmail?: string;
+  subject?: string;
+  currentThread?: EmailThreadSnapshot | null;
+}): Promise<OwnerEmailReplyResult> {
+  const {
+    receptionId,
+    threadId,
+    text,
+    moveTwinToBcc = false,
+    ownerName = '你',
+    ownerEmail = '',
+    peerEmail = '',
+    subject = '双人引荐信',
+    currentThread,
+  } = params;
+
+  const cleanText = text.trim();
+  if (!cleanText) {
+    return {
+      ok: false,
+      deliveryStatus: 'empty',
+      deliveryProvider: 'none',
+      thread: currentThread || null,
+      source: 'standalone',
+    };
+  }
+
+  const endpoint = threadId
+    ? `/api/v1/email/threads/${encodeURIComponent(threadId)}/reply`
+    : receptionId
+      ? `/api/v1/email/threads/by-reception/${encodeURIComponent(receptionId)}/reply`
+      : '';
+
+  if (endpoint) {
+    const res = await callCanvasBackend<Record<string, unknown>>(endpoint, {
+      method: 'POST',
+      body: {
+        text: cleanText,
+        move_twin_to_bcc: moveTwinToBcc,
+      },
+    });
+    if (res.ok && res.data.ok) {
+      return {
+        ok: true,
+        deliveryStatus: String(res.data.delivery_status || 'queued_provider_unconfigured'),
+        deliveryProvider: String(res.data.delivery_provider || 'none'),
+        thread: normalizeEmailThread(res.data.thread),
+        source: 'backend',
+      };
+    }
+  }
+
+  // Standalone static preview fallback
+  const nowIso = new Date().toISOString();
+  const baseThread: EmailThreadSnapshot = currentThread
+    ? { ...currentThread, messages: [...currentThread.messages] }
+    : {
+        threadId: threadId || makeId('thr'),
+        receptionId: receptionId || '',
+        state: 'intro_sent',
+        fromAddress: 'intro@lokachat.ai',
+        replyToAddress: `intro+${threadId || 'demo'}@lokachat.ai`,
+        ownerEmail,
+        peerEmail,
+        subject,
+        deliveryStatus: 'queued_provider_unconfigured',
+        deliveryProvider: 'none',
+        replyCount: 0,
+        lastReplySender: '',
+        lastReplySnippet: '',
+        lastReplyAt: '',
+        messages: [],
+      };
+
+  baseThread.state = moveTwinToBcc ? 'twin_bcc_exited' : 'active_reply_all';
+  baseThread.replyCount += 1;
+  baseThread.lastReplySender = ownerName;
+  baseThread.lastReplySnippet = cleanText.slice(0, 160);
+  baseThread.lastReplyAt = nowIso;
+  baseThread.messages.push({
+    msgId: makeId('em'),
+    direction: 'outbound',
+    senderRole: 'owner',
+    senderEmail: ownerEmail,
+    eventTag: moveTwinToBcc ? 'twin_moved_to_bcc' : 'owner_dialog_reply',
+    snippet: cleanText.slice(0, 220),
+    bodyText: cleanText,
+    createdAt: nowIso,
+  });
+
+  return {
+    ok: true,
+    deliveryStatus: 'queued_provider_unconfigured',
+    deliveryProvider: 'none',
     thread: baseThread,
     source: 'standalone',
   };

@@ -21,6 +21,7 @@ import {
   readLocalCanvasMemory,
   readSafeJson,
   refineCanvasMission,
+  replyToIntroEmailThread,
   respondGuestReception,
   saveCanvasProfile,
   simulateInboundEmailReply,
@@ -1819,14 +1820,19 @@ export const SingleCanvasApp: React.FC = () => {
           busy: false,
         }));
 
-        // Quietly sync email thread progress into the Owner's LokaChat dialog (zero spam in email!)
+        // Quietly sync email thread progress (including peer's actual reply!) into the Owner's LokaChat dialog
         if (res.dialogNotice) {
+          const latestMsg = res.thread?.messages[res.thread.messages.length - 1];
+          const syncedCopy =
+            scenario === 'peer_reply_all' && latestMsg?.snippet
+              ? `${mission.moment.peer.name} 在邮件里回复了你：「${latestMsg.snippet}」——你可以直接在上方卡片或下方对话框回复对方，也可以去邮箱回。`
+              : res.dialogNotice;
           setMessages((prev) => [
             ...prev,
             {
               id: nextId('t'),
               role: 'twin',
-              text: res.dialogNotice,
+              text: syncedCopy,
               timeLabel: nowTime(),
             },
           ]);
@@ -1836,7 +1842,7 @@ export const SingleCanvasApp: React.FC = () => {
             ? '分身已移入密送退场'
             : scenario === 'scheduling_ask'
               ? '已记录邮件内约时间请求'
-              : '已静默同步收件箱 Reply All 动态',
+              : '已同步对方邮件回信到对话框',
         );
       } catch {
         if (epoch === sessionEpochRef.current) {
@@ -1848,6 +1854,68 @@ export const SingleCanvasApp: React.FC = () => {
           inflightOpsRef.current.delete(lockKey);
         }
       }
+    },
+    [senderDisplayName, showToast, updateMissionInMsg, userProfile?.email],
+  );
+
+  /* ── Dual-Track Direct Email Reply (from Inbox Card OR Main Bottom Composer) ── */
+  const handleReplyInEmailThread = useCallback(
+    async (
+      msgId: string,
+      mission: MissionCardState,
+      rawReply: string,
+      fromMainComposer = false,
+    ): Promise<boolean> => {
+      const cleanText = rawReply.trim();
+      if (!cleanText || !mission.moment) return false;
+      const epoch = sessionEpochRef.current;
+
+      const peerEmail = mission.ccIntro?.peerEmail || mission.moment.peer.email || '';
+      const peerName = mission.moment.peer.name;
+      const moveToBcc = /(移入密送|移到密送|放进密送|to\s+bcc)/i.test(cleanText);
+
+      const res = await replyToIntroEmailThread({
+        receptionId: mission.receptionId,
+        threadId: mission.emailThread?.threadId || mission.ccIntro?.threadId,
+        text: cleanText,
+        moveTwinToBcc: moveToBcc,
+        ownerName: mission.confirmedSenderName || senderDisplayName,
+        ownerEmail: mission.confirmedSenderEmail || userProfile?.email || '',
+        peerEmail,
+        subject: mission.ccIntro?.subject || `${senderDisplayName}，认识一下 ${peerName}`,
+        currentThread: mission.emailThread,
+      });
+      if (epoch !== sessionEpochRef.current) return false;
+      if (!res.ok) {
+        showToast('发送回信失败，请重试');
+        return false;
+      }
+
+      updateMissionInMsg(msgId, (cur) => ({
+        ...cur,
+        emailThread: res.thread || cur.emailThread || null,
+      }));
+
+      const sentLive = res.deliveryStatus === 'sent_via_resend' || res.deliveryStatus === 'sent_via_smtp';
+      const deliveryLabel = sentLive
+        ? `已沿同一封引荐邮件发出至 ${peerEmail || peerName}`
+        : `已写入同一邮件线程（接入发信密钥后自动直达 ${peerEmail || peerName} 收件箱）`;
+
+      if (fromMainComposer) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextId('t'),
+            role: 'twin',
+            text: moveToBcc
+              ? `已将你的回复发往 ${peerName} 邮箱，同时分身已移入密送退场。`
+              : `已帮你沿原引荐邮件回复给 ${peerName}：「${cleanText.slice(0, 80)}」。对方在收件箱里会直接收到，回信也会同步到这里。`,
+            timeLabel: nowTime(),
+          },
+        ]);
+      }
+      showToast(deliveryLabel);
+      return true;
     },
     [senderDisplayName, showToast, updateMissionInMsg, userProfile?.email],
   );
@@ -2170,6 +2238,27 @@ export const SingleCanvasApp: React.FC = () => {
       const text = rawText.trim();
       if (!text) return;
       setComposerText('');
+
+      // Dual-Track Natural-Language Email Reply from Main Bottom Composer
+      if (activeMissionEntry?.mission.phase === 'confirmed') {
+        const replyMatch = text.match(
+          /^(?:帮我)?(?:回复(?:对方|他|她|邮件)?|回信(?:给(?:对方|他|她))?|告诉(?:对方|他|她)|转告(?:对方|他|她))[:：\s,，]*(.+)$/,
+        );
+        if (replyMatch && replyMatch[1]?.trim()) {
+          enterStreamPhase();
+          setMessages((prev) => [
+            ...prev,
+            { id: nextId('u'), role: 'user', text, timeLabel: nowTime() },
+          ]);
+          void handleReplyInEmailThread(
+            activeMissionEntry.msgId,
+            activeMissionEntry.mission,
+            replyMatch[1].trim(),
+            true,
+          );
+          return;
+        }
+      }
 
       const routed = routeCanvasIntent(text, {
         hasActiveMission: Boolean(activeMissionEntry && !anchorDismissed),
@@ -3290,6 +3379,9 @@ export const SingleCanvasApp: React.FC = () => {
                             );
                           }}
                           onFeedbackConfirmed={(id, mis, fb) => handleFeedbackConfirmed(id, mis, fb)}
+                          onReplyInEmailThread={(id, mis, txt) =>
+                            handleReplyInEmailThread(id, mis, txt, false)
+                          }
                           onSimulateInboundEmail={(id, mis, sc) =>
                             void handleSimulateInboundEmail(id, mis, sc)
                           }

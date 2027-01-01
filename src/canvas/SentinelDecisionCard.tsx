@@ -68,6 +68,11 @@ export interface SentinelDecisionCardProps {
   onWithdrawWaiting?: (msgId: string, mission: MissionCardState) => void;
   onNextCandidate: (msgId: string, mission: MissionCardState, reason?: string) => void;
   onFeedbackConfirmed?: (msgId: string, mission: MissionCardState, feedback: 'spot_on' | 'off_target') => void;
+  onReplyInEmailThread?: (
+    msgId: string,
+    mission: MissionCardState,
+    text: string,
+  ) => Promise<boolean> | void;
   onSimulateInboundEmail?: (
     msgId: string,
     mission: MissionCardState,
@@ -199,6 +204,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   onWithdrawWaiting,
   onNextCandidate,
   onFeedbackConfirmed,
+  onReplyInEmailThread,
   onSimulateInboundEmail,
   calendarConnected = false,
   onOpenConnectCalendar,
@@ -208,6 +214,8 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [showSkipReasons, setShowSkipReasons] = useState(false);
   const [devPreviewOpen, setDevPreviewOpen] = useState(false);
+  const [inlineReplyDraft, setInlineReplyDraft] = useState('');
+  const [inlineReplySending, setInlineReplySending] = useState(false);
 
   useEffect(() => {
     setDevPreviewOpen(false);
@@ -713,11 +721,28 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
       threadState === 'twin_bcc_exited'
         ? '已将分身移入密送退场 · 后续由你们直接推进'
         : threadState === 'active_reply_all'
-          ? `对方已回复邮件 · 双方正在收件箱直聊（${thread?.replyCount || 1} 条往来）`
+          ? `双方正在同一邮件线程交流 · 已同步 ${thread?.replyCount || 1} 条回信`
           : threadState === 'scheduling_requested'
             ? '已收到邮件约时间请求 · 正在协调双方日历'
             : '双方已同意 · 双人引荐信已直达双方收件箱';
-    const inboundMsgs = (thread?.messages || []).filter((m) => m.direction === 'inbound');
+    const conversationMsgs = (thread?.messages || []).filter(
+      (m) => m.eventTag !== 'dual_cc_intro_sent' && m.eventTag !== 'double_opt_in_invite',
+    );
+
+    const handleInlineReplySubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const text = inlineReplyDraft.trim();
+      if (!text || inlineReplySending || !onReplyInEmailThread) return;
+      setInlineReplySending(true);
+      try {
+        const ok = await onReplyInEmailThread(msgId, mission, text);
+        if (ok !== false) {
+          setInlineReplyDraft('');
+        }
+      } finally {
+        setInlineReplySending(false);
+      }
+    };
 
     return (
       <>
@@ -730,12 +755,12 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               </span>
             </div>
 
-            {/* Authentic Boardy Inbox Card Preview */}
+            {/* Authentic Boardy Inbox Card + Dual-Track Live Thread & Direct Reply */}
             <div className="lc4-boardy-inbox-card">
               <div className="lc4-bic-bar">
                 <span className="lc4-bic-bar-left">
                   <IconMail size={13} />
-                  <span>收件箱</span>
+                  <span>同一邮件线程 · 邮箱与对话框实时同步</span>
                 </span>
                 {peerEmailResolved && (
                   <button
@@ -770,35 +795,66 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                   <p>{introParaOne}</p>
                   <p>{introParaTwo}</p>
                 </div>
+
+                {/* Live Bidirectional Email Messages Synced Directly into Dialog */}
+                {conversationMsgs.length > 0 && (
+                  <div className="lc4-bic-thread-list" aria-label="邮件往来记录">
+                    {conversationMsgs.map((em) => {
+                      const isOwner = em.senderRole === 'owner';
+                      const roleLabel =
+                        em.eventTag === 'twin_moved_to_bcc'
+                          ? '已将分身移入密送'
+                          : em.eventTag === 'scheduling_requested'
+                            ? `${moment.peer.name} · 邮件约时间`
+                            : isOwner
+                              ? `${lockedSenderName}（已发往对方邮箱）`
+                              : `${moment.peer.name} · 邮件回信`;
+                      return (
+                        <div
+                          key={em.msgId}
+                          className={`lc4-bic-thread-msg ${isOwner ? 'is-owner' : 'is-peer'}`}
+                        >
+                          <div className="lc4-bic-tm-meta">
+                            <span>{roleLabel}</span>
+                          </div>
+                          <p className="lc4-bic-tm-body">{em.bodyText || em.snippet}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Dual-Track Direct Reply Input: Reply Right Here OR in Gmail/Outlook */}
+                {onReplyInEmailThread && (
+                  <form className="lc4-bic-reply-form" onSubmit={(e) => void handleInlineReplySubmit(e)}>
+                    <input
+                      type="text"
+                      className="lc4-bic-reply-input"
+                      value={inlineReplyDraft}
+                      maxLength={1000}
+                      disabled={inlineReplySending || mission.busy}
+                      onChange={(e) => setInlineReplyDraft(e.target.value)}
+                      placeholder={`直接回复 ${moment.peer.name}（沿原邮件线程发往对方邮箱）…`}
+                      aria-label={`直接邮件回复 ${moment.peer.name}`}
+                    />
+                    <button
+                      type="submit"
+                      className="lc4-bic-reply-btn"
+                      disabled={!inlineReplyDraft.trim() || inlineReplySending || mission.busy}
+                    >
+                      {inlineReplySending ? '发送中…' : '发邮件回复'}
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
 
-            {/* Synced Real Inbound Inbox Updates (only rendered once real/simulated replies occur) */}
-            {inboundMsgs.length > 0 && (
-              <div className="lc4-boardy-synced-events">
-                {inboundMsgs.slice(-3).map((em) => (
-                  <div key={em.msgId} className="lc4-et-item">
-                    <span className="lc4-et-role">
-                      {em.eventTag === 'twin_moved_to_bcc'
-                        ? '移入密送'
-                        : em.eventTag === 'scheduling_requested'
-                          ? '邮件约时间'
-                          : em.senderRole === 'owner'
-                            ? '你的回信'
-                            : `${moment.peer.name} 回信`}
-                    </span>
-                    <span className="lc4-et-snippet">{em.snippet}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Authentic Boardy Post-Intro 2-Step Guide (Reply All in Inbox + CC to Schedule / BCC to Exit) */}
+            {/* Dual-Track Next Guide (Stay in Dialog OR Use Inbox + CC to Schedule) */}
             <div className="lc4-boardy-next-box">
               <div className="lc4-bnb-row">
                 <div className="lc4-bnb-copy">
-                  <strong>去收件箱直接「回复全部（Reply All）」开聊</strong>
-                  <span>分身在邮件里保持静默绝不插话；聊顺后回复时把分身移入密送（BCC）即可礼貌退场。</span>
+                  <strong>对方零门槛在邮箱回，你留在对话框里也能直回</strong>
+                  <span>对方的每一封回信都会同步到上方卡片；你也可以去收件箱「回复全部」，聊顺后把分身移入密送（BCC）即可退场。</span>
                 </div>
                 {inboxTarget && (
                   <a
@@ -816,7 +872,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               <div className="lc4-bnb-row">
                 <div className="lc4-bnb-copy">
                   <strong>约见面不用发预约链接</strong>
-                  <span>在邮件里保留抄送分身并说一句「帮我们约个时间」，分身自动协调双方日历并发会议邀请。</span>
+                  <span>回复里说一句「帮我们约个时间」，分身自动协调双方日历并发会议邀请。</span>
                 </div>
                 {calendarConnected ? (
                   <span className="lc4-bnb-ready">日历已就绪</span>
