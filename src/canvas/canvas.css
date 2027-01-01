@@ -9690,6 +9690,210 @@ button:hover .lc4-ic:last-child {
   max-width: 600px;
 }
 
+/* Authentic Boardy Post-Intro Email Thread Lifecycle Panel */
+.lc4-email-thread-panel {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lc4-et-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lc4-et-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-cobalt);
+  flex-shrink: 0;
+}
+.lc4-et-dot.is-active_reply_all {
+  background: var(--accent-emerald);
+}
+.lc4-et-dot.is-twin_bcc_exited {
+  background: var(--ink-faint);
+}
+.lc4-et-dot.is-scheduling_requested {
+  background: var(--accent-amber);
+}
+.lc4-et-status {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+.lc4-et-replyto {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-muted);
+  background: var(--bg-inset);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line-soft);
+}
+.lc4-et-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lc4-et-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.lc4-et-role {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  background: var(--bg-inset);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.lc4-et-snippet {
+  color: var(--ink-reading);
+}
+.lc4-et-sim-row {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lc4-et-sim-label {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.lc4-et-sim-btns {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lc4-et-sim-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.lc4-et-sim-btn:hover:not(:disabled) {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: #FFFFFF;
+}
+.lc4-et-sim-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+/* Honest Core Engine & Reserved External API Ports Readiness Panel (ConnectDrawer) */
+.lc4-cap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lc4-cap-mode-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+}
+.lc4-cap-mode-pill.is-live {
+  background: var(--accent-emerald-soft);
+  border-color: rgba(15, 138, 95, 0.24);
+  color: var(--accent-emerald);
+}
+.lc4-cap-core-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.lc4-cap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lc4-cap-row {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #FFFFFF;
+  border: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lc4-cap-row-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lc4-cap-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #C5C7D0;
+  flex-shrink: 0;
+}
+.lc4-cap-dot.is-live {
+  background: var(--accent-emerald);
+}
+.lc4-cap-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+.lc4-cap-state {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.lc4-cap-state.is-live {
+  color: var(--accent-emerald);
+  font-weight: 500;
+}
+.lc4-cap-desc {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+.lc4-cap-env {
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  background: var(--bg-inset);
+  padding: 2px 6px;
+  border-radius: 5px;
+  width: fit-content;
+}
+
 @media (max-width: 680px) {
   .lc4-topbar-anchors {
     display: none;

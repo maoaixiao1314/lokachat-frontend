@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  type EmailThreadSnapshot,
+  type InboundEmailSimScenario,
   type MomentCardData,
   type MutualCcIntro,
   type TwinLoungeRound,
@@ -40,6 +42,7 @@ export interface MissionCardState {
   guestToken?: string;
   receptionVersion?: number;
   ccIntro: MutualCcIntro | null;
+  emailThread?: EmailThreadSnapshot | null;
   confirmedSenderName?: string;
   confirmedSenderEmail?: string;
   confirmedSenderBio?: string;
@@ -65,6 +68,11 @@ export interface SentinelDecisionCardProps {
   onWithdrawWaiting?: (msgId: string, mission: MissionCardState) => void;
   onNextCandidate: (msgId: string, mission: MissionCardState, reason?: string) => void;
   onFeedbackConfirmed?: (msgId: string, mission: MissionCardState, feedback: 'spot_on' | 'off_target') => void;
+  onSimulateInboundEmail?: (
+    msgId: string,
+    mission: MissionCardState,
+    scenario: InboundEmailSimScenario,
+  ) => void;
   onInspectBoundary: (rule?: string) => void;
   onCopyText: (text: string, msg: string) => Promise<boolean> | void;
 }
@@ -189,6 +197,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   onWithdrawWaiting,
   onNextCandidate,
   onFeedbackConfirmed,
+  onSimulateInboundEmail,
   onInspectBoundary,
   onCopyText,
 }) => {
@@ -616,6 +625,19 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                 >
                   {copiedFlag ? '已复制链接 ✓' : '复制确认链接'}
                 </button>
+                {!mission.isDemoSend && (
+                  <>
+                    <span className="lc4-waiting-util-dot" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="lc4-waiting-util-link"
+                      disabled={mission.busy}
+                      onClick={() => onSimulatePeerAccept(msgId, mission)}
+                    >
+                      本地模拟对方同意
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -782,6 +804,87 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                 </a>
               )}
             </div>
+
+            {/* Authentic Boardy Post-Intro Email Thread Lifecycle Tracker */}
+            {(() => {
+              const thread = mission.emailThread;
+              const threadState = thread?.state || 'intro_sent';
+              const stateBadge =
+                threadState === 'twin_bcc_exited'
+                  ? '分身已移入密送（BCC）退场 · 不再打扰私聊'
+                  : threadState === 'active_reply_all'
+                    ? `收件箱直聊进行中 · 已同步 ${thread?.replyCount || 1} 条往来（分身静默不插话）`
+                    : threadState === 'scheduling_requested'
+                      ? '收到邮件内约时间请求 · 已触发日历排期端口'
+                      : '已送达双方收件箱 · 等任一方 Reply All 开聊';
+              const replyToAddr = thread?.replyToAddress || mission.ccIntro?.replyToAddress;
+              const inboundMsgs = (thread?.messages || []).filter((m) => m.direction === 'inbound');
+
+              return (
+                <div className="lc4-email-thread-panel">
+                  <div className="lc4-et-head">
+                    <span className={`lc4-et-dot is-${threadState}`} aria-hidden="true" />
+                    <strong className="lc4-et-status">{stateBadge}</strong>
+                    {replyToAddr && (
+                      <code className="lc4-et-replyto" title="线程同步地址（保持在抄送栏即可静默同步）">
+                        {replyToAddr}
+                      </code>
+                    )}
+                  </div>
+
+                  {inboundMsgs.length > 0 && (
+                    <ul className="lc4-et-timeline">
+                      {inboundMsgs.slice(-3).map((em) => (
+                        <li key={em.msgId} className="lc4-et-item">
+                          <span className="lc4-et-role">
+                            {em.eventTag === 'twin_moved_to_bcc'
+                              ? '移入密送'
+                              : em.eventTag === 'scheduling_requested'
+                                ? '邮件约时间'
+                                : em.senderRole === 'owner'
+                                  ? '你的回信'
+                                  : `${moment.peer.name} 回信`}
+                          </span>
+                          <span className="lc4-et-snippet">{em.snippet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {onSimulateInboundEmail && (
+                    <div className="lc4-et-sim-row">
+                      <span className="lc4-et-sim-label">后续流转验收：</span>
+                      <div className="lc4-et-sim-btns">
+                        <button
+                          type="button"
+                          className="lc4-et-sim-btn"
+                          disabled={mission.busy}
+                          onClick={() => onSimulateInboundEmail(msgId, mission, 'peer_reply_all')}
+                        >
+                          模拟对方 Reply All 回信
+                        </button>
+                        <button
+                          type="button"
+                          className="lc4-et-sim-btn"
+                          disabled={mission.busy}
+                          onClick={() => onSimulateInboundEmail(msgId, mission, 'scheduling_ask')}
+                        >
+                          模拟邮件约时间
+                        </button>
+                        <button
+                          type="button"
+                          className="lc4-et-sim-btn"
+                          disabled={mission.busy || threadState === 'twin_bcc_exited'}
+                          onClick={() => onSimulateInboundEmail(msgId, mission, 'move_to_bcc')}
+                        >
+                          {threadState === 'twin_bcc_exited' ? '分身已退场' : '模拟移入密送退场'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {onFeedbackConfirmed && (
               <div className="lc4-confirmed-feedback">

@@ -12,6 +12,7 @@ import {
   createCanvasReception,
   decideCanvasMoment,
   delegateCanvasMission,
+  fetchCanvasCapabilities,
   fetchCanvasMemory,
   fetchGuestReception,
   HARD_NEVER_GUARDRAILS,
@@ -20,7 +21,13 @@ import {
   readSafeJson,
   refineCanvasMission,
   respondGuestReception,
+  saveCanvasProfile,
+  simulateInboundEmailReply,
+  submitIntroFeedback,
   updateCanvasMemory,
+  withdrawIntroReception,
+  type CanvasCapabilitiesSnapshot,
+  type InboundEmailSimScenario,
   type MomentCardData,
   type MutualCcIntro,
   type ScenarioKey,
@@ -475,6 +482,7 @@ export const SingleCanvasApp: React.FC = () => {
   const [accountOpen, setAccountOpen] = useState(false);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
+  const [capabilities, setCapabilities] = useState<CanvasCapabilitiesSnapshot | null>(null);
   const [toast, setToast] = useState<{ text: string; undoFn?: () => void } | null>(null);
 
   /* ── Just-In-Time Single-Step Contact Bind Form (Auto-prefilled from Step 2 Draft!) ── */
@@ -545,6 +553,28 @@ export const SingleCanvasApp: React.FC = () => {
     privy.privyHydratedProfile?.username,
     privy.privyUserEmail,
   ]);
+
+  /* ── Hydrate Real Backend Capabilities Registry (Honest Built-In + Reserved Ports) ── */
+  useEffect(() => {
+    let alive = true;
+    void fetchCanvasCapabilities().then((snap) => {
+      if (alive) setCapabilities(snap);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeDrawer !== 'connect') return;
+    let alive = true;
+    void fetchCanvasCapabilities().then((snap) => {
+      if (alive) setCapabilities(snap);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeDrawer]);
 
   /* ── Persist messages cleanly & sync Intro Records in-place ── */
   useEffect(() => {
@@ -1553,6 +1583,7 @@ export const SingleCanvasApp: React.FC = () => {
             ...cur,
             phase: 'confirmed',
             ccIntro: resolvedIntro,
+            emailThread: brief.emailThread || cur.emailThread || null,
             confirmedSenderName: lockedName,
             confirmedSenderEmail: lockedEmail,
             confirmedSenderBio: lockedBio,
@@ -1616,10 +1647,10 @@ export const SingleCanvasApp: React.FC = () => {
     };
   }, [handleRefreshWaitingStatus, messages]);
 
-  /* ── Explicit Demo Simulation Trigger (Only when user explicitly clicks in Demo mode!) ── */
+  /* ── Explicit Peer Accept Trigger (Works against Real Backend & Static Demo!) ── */
   const handleSimulatePeerAccept = useCallback(
     async (msgId: string, mission: MissionCardState) => {
-      if (!mission.moment || !mission.isDemoSend) return;
+      if (!mission.moment) return;
       const lockKey = `mission_op_${msgId}`;
       if (inflightOpsRef.current.has(lockKey)) return;
       inflightOpsRef.current.add(lockKey);
@@ -1698,6 +1729,7 @@ export const SingleCanvasApp: React.FC = () => {
           ...cur,
           outreachStep: 3,
           ccIntro: intro,
+          emailThread: resp.emailThread || cur.emailThread || null,
           confirmedSenderName: lockedName,
           confirmedSenderEmail: lockedEmail,
           confirmedSenderBio: lockedBio,
@@ -1719,6 +1751,69 @@ export const SingleCanvasApp: React.FC = () => {
       }
     },
     [scheduleForKey, senderDisplayName, showToast, updateMissionInMsg, userIntro, userProfile?.email],
+  );
+
+  /* ── Authentic Boardy Post-Intro Inbound Email Lifecycle Sync (Reply All / Move to BCC / Scheduling) ── */
+  const handleSimulateInboundEmail = useCallback(
+    async (msgId: string, mission: MissionCardState, scenario: InboundEmailSimScenario) => {
+      if (!mission.moment) return;
+      const lockKey = `inbound_${msgId}`;
+      if (inflightOpsRef.current.has(lockKey)) return;
+      inflightOpsRef.current.add(lockKey);
+      const epoch = sessionEpochRef.current;
+
+      updateMissionInMsg(msgId, (cur) => ({ ...cur, busy: true }));
+      try {
+        const res = await simulateInboundEmailReply({
+          receptionId: mission.receptionId,
+          threadId: mission.emailThread?.threadId || mission.ccIntro?.threadId,
+          scenario,
+          peerName: mission.moment.peer.name,
+          ownerName: mission.confirmedSenderName || senderDisplayName,
+          peerEmail: mission.ccIntro?.peerEmail || mission.moment.peer.email || '',
+          ownerEmail: mission.confirmedSenderEmail || userProfile?.email || '',
+          subject: mission.ccIntro?.subject || `引荐：${mission.moment.peer.name}`,
+          currentThread: mission.emailThread,
+        });
+        if (epoch !== sessionEpochRef.current) return;
+
+        updateMissionInMsg(msgId, (cur) => ({
+          ...cur,
+          emailThread: res.thread || cur.emailThread || null,
+          busy: false,
+        }));
+
+        // Quietly sync email thread progress into the Owner's LokaChat dialog (zero spam in email!)
+        if (res.dialogNotice) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: nextId('t'),
+              role: 'twin',
+              text: res.dialogNotice,
+              timeLabel: nowTime(),
+            },
+          ]);
+        }
+        showToast(
+          scenario === 'move_to_bcc'
+            ? '分身已移入密送退场'
+            : scenario === 'scheduling_ask'
+              ? '已记录邮件内约时间请求'
+              : '已静默同步收件箱 Reply All 动态',
+        );
+      } catch {
+        if (epoch === sessionEpochRef.current) {
+          updateMissionInMsg(msgId, (cur) => ({ ...cur, busy: false }));
+          showToast('同步邮件状态失败，请重试');
+        }
+      } finally {
+        if (epoch === sessionEpochRef.current) {
+          inflightOpsRef.current.delete(lockKey);
+        }
+      }
+    },
+    [senderDisplayName, showToast, updateMissionInMsg, userProfile?.email],
   );
 
   /* ── Just-In-Time Gate on Sentinel Approval ── */
@@ -1802,6 +1897,13 @@ export const SingleCanvasApp: React.FC = () => {
       setMatchingConfig((prev) => {
         const next: CanvasMatchingConfig = { ...prev, ...patch, updatedAt: Date.now() };
         writeMatchingConfig(next);
+        void saveCanvasProfile({
+          weekly_cap: next.weeklyCap,
+          matching_paused: next.matchingPaused,
+          pause_until: next.pauseUntil ? new Date(next.pauseUntil).toISOString() : '',
+          target_scenario: next.targetScenario || '',
+          target_summary: next.targetSummary || '',
+        });
         return next;
       });
       if (syncSummary) {
@@ -1899,6 +2001,20 @@ export const SingleCanvasApp: React.FC = () => {
       setMatchingConfig(nextMatching);
       writeMatchingConfig(nextMatching);
 
+      // Persist bilateral network profile into real SQLite backend
+      void saveCanvasProfile({
+        display_name: payload.displayName,
+        email: payload.email,
+        twin_name: payload.twinName,
+        bio: payload.userBio,
+        linkedin_url: payload.linkedinUrl,
+        target_scenario: payload.targetScenario || '',
+        target_summary: payload.targetSummary,
+        weekly_cap: payload.weeklyCap,
+        matching_paused: false,
+        discoverable: true,
+      });
+
       const nextOb: CanvasOnboardingState = {
         schemaVersion: 1,
         status: 'completed',
@@ -1959,6 +2075,9 @@ export const SingleCanvasApp: React.FC = () => {
   const handleWithdrawWaitingMission = useCallback(
     (msgId: string, mission: MissionCardState) => {
       clearTimersForKey(msgId);
+      if (mission.receptionId) {
+        void withdrawIntroReception(mission.receptionId);
+      }
       updateMissionInMsg(msgId, (cur) => ({ ...cur, phase: 'skipped', busy: false }));
       setIntroRecords((prev) => {
         const next = upsertIntroRecord(prev, {
@@ -1980,6 +2099,9 @@ export const SingleCanvasApp: React.FC = () => {
     (msgId: string, mission: MissionCardState, feedback: 'spot_on' | 'off_target') => {
       if (mission.qualityFeedback === feedback) return;
       updateMissionInMsg(msgId, (cur) => ({ ...cur, qualityFeedback: feedback }));
+      if (mission.receptionId) {
+        void submitIntroFeedback(mission.receptionId, feedback);
+      }
       const roleHint = cleanAnonymousRole(mission.moment?.anonymousRoleLabel, '同类决策人');
       if (feedback === 'spot_on') {
         const rule = `优先推「${roleHint}」这类对口决策人`;
@@ -2588,6 +2710,13 @@ export const SingleCanvasApp: React.FC = () => {
       setUserProfile(nextProfile);
       setTwinName(resolvedTwinName);
       handleSaveUserIntro(finalIntro, true);
+      void saveCanvasProfile({
+        display_name: finalDisplayName,
+        email: cleanEmail,
+        twin_name: resolvedTwinName,
+        bio: finalIntro,
+        discoverable: true,
+      });
       if (!connectedChannels.includes('email')) {
         const nextCh = ['email', ...connectedChannels];
         setConnectedChannels(nextCh);
@@ -2668,7 +2797,7 @@ export const SingleCanvasApp: React.FC = () => {
       return ['再帮我找一位企业买方', '绝不提前报估值和底价', '你现在记住我什么了？'];
     }
     if (activeMissionEntry.mission.phase === 'confirmed') {
-      return ['再找下一位', '换找有预算的企业买方', '以后别推中介'];
+      return ['换找有预算的企业买方', '以后别推中介', '你现在记住我什么了？'];
     }
     if (
       activeMissionEntry.mission.phase === 'sentinel' ||
@@ -3125,6 +3254,9 @@ export const SingleCanvasApp: React.FC = () => {
                             );
                           }}
                           onFeedbackConfirmed={(id, mis, fb) => handleFeedbackConfirmed(id, mis, fb)}
+                          onSimulateInboundEmail={(id, mis, sc) =>
+                            void handleSimulateInboundEmail(id, mis, sc)
+                          }
                           onInspectBoundary={(rule) => openMemoryWithHighlight(rule)}
                           onCopyText={handleCopyText}
                         />
@@ -3777,6 +3909,7 @@ export const SingleCanvasApp: React.FC = () => {
         maskedPhone={userProfile?.maskedPhone}
         linkedinUrl={linkedinUrl}
         sessionToken={userProfile?.sessionToken}
+        capabilities={capabilities}
         mcpClient={mcpClient}
         onClose={() => setActiveDrawer(null)}
         onToggleChannel={handleToggleChannel}

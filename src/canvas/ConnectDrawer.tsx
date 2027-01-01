@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AIProfileImporter, type ImportedAiProfile } from './AIProfileImporter';
-import { getMcpConfigSnippet, getMcpEndpointUrl } from './canvasApi';
+import {
+  type CanvasCapabilitiesSnapshot,
+  getMcpConfigSnippet,
+  getMcpEndpointUrl,
+} from './canvasApi';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface ConnectDrawerProps {
@@ -10,6 +14,7 @@ export interface ConnectDrawerProps {
   maskedPhone?: string;
   linkedinUrl: string;
   sessionToken?: string;
+  capabilities?: CanvasCapabilitiesSnapshot | null;
   mcpClient: 'claude' | 'chatgpt';
   onClose: () => void;
   onToggleChannel: (channelKey: string) => void;
@@ -111,6 +116,7 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
   maskedPhone,
   linkedinUrl,
   sessionToken,
+  capabilities,
   mcpClient,
   onClose,
   onToggleChannel,
@@ -524,6 +530,47 @@ export const ConnectDrawer: React.FC<ConnectDrawerProps> = ({
           </div>
 
           <div className="lc4-drawer-divider" />
+
+          {/* Group 4: Honest Built-In Core & Reserved External API Ports Readiness */}
+          {capabilities && (
+            <>
+              <div className="lc4-drawer-group">
+                <div className="lc4-cap-header">
+                  <span className="lc4-drawer-sublabel">底层引擎与外部接口状态</span>
+                  <span className={`lc4-cap-mode-pill ${capabilities.source === 'backend' ? 'is-live' : ''}`}>
+                    {capabilities.source === 'backend' ? '后端已联通' : '静态预览'}
+                  </span>
+                </div>
+                <div className="lc4-cap-core-bar">
+                  <span>
+                    双边图谱 {capabilities.coreLive.bilateralNetworkMembers} 人 · 实名决策人库{' '}
+                    {capabilities.coreLive.verifiedCorpusCount.toLocaleString()}+
+                  </span>
+                  <span>
+                    {capabilities.coreLive.sqlitePersistence ? 'SQLite 持久化运行中' : '本地离线模式'}
+                  </span>
+                </div>
+                <div className="lc4-cap-list">
+                  {capabilities.ports.map((port) => (
+                    <div key={port.id} className="lc4-cap-row">
+                      <div className="lc4-cap-row-top">
+                        <span className={`lc4-cap-dot ${port.configured ? 'is-live' : ''}`} aria-hidden="true" />
+                        <strong className="lc4-cap-title">{port.title}</strong>
+                        <span className={`lc4-cap-state ${port.configured ? 'is-live' : ''}`}>
+                          {port.configured ? '已接入' : '预留槽位'}
+                        </span>
+                      </div>
+                      <span className="lc4-cap-desc">{port.statusLabel}</span>
+                      {!port.configured && port.envVars.length > 0 && (
+                        <code className="lc4-cap-env">{port.envVars.slice(0, 3).join(' · ')}</code>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="lc4-drawer-divider" />
+            </>
+          )}
 
           {/* Privacy Boundary & Account Sovereignty Footer */}
           <div className="lc4-drawer-group">

@@ -230,6 +230,7 @@ export interface GuestBriefData {
   state: 'invited' | 'viewed' | 'qa_active' | 'qa_circuit_broken' | 'mutual_locked' | 'declined';
   selectedSlot?: ProposedSlot;
   ccIntro?: MutualCcIntro;
+  emailThread?: EmailThreadSnapshot | null;
   version: number;
   suggestedQuestions: [string, string];
   source: 'backend' | 'standalone';
@@ -254,15 +255,110 @@ export interface MutualCcIntro {
   ccRecipients: string;
   peerEmail?: string;
   peerContactChannel?: string;
+  fromAddress?: string;
+  replyToAddress?: string;
+  deliveryStatus?: string;
+  threadId?: string;
   commitmentId: string;
   defaultPromiseText: string;
   defaultPromiseDue: string;
+}
+
+export interface EmailThreadMessageItem {
+  msgId: string;
+  direction: 'outbound' | 'inbound';
+  senderRole: 'twin' | 'owner' | 'peer' | 'participant';
+  senderEmail: string;
+  eventTag: string;
+  snippet: string;
+  createdAt: string;
+}
+
+export interface EmailThreadSnapshot {
+  threadId: string;
+  receptionId: string;
+  state:
+    | 'awaiting_peer_opt_in'
+    | 'intro_sent'
+    | 'active_reply_all'
+    | 'twin_bcc_exited'
+    | 'scheduling_requested'
+    | 'peer_declined'
+    | 'withdrawn';
+  fromAddress: string;
+  replyToAddress: string;
+  ownerEmail: string;
+  peerEmail: string;
+  subject: string;
+  deliveryStatus: string;
+  deliveryProvider: string;
+  replyCount: number;
+  lastReplySender: string;
+  lastReplySnippet: string;
+  lastReplyAt: string;
+  messages: EmailThreadMessageItem[];
+}
+
+export type InboundEmailSimScenario =
+  | 'peer_reply_all'
+  | 'owner_reply_all'
+  | 'move_to_bcc'
+  | 'scheduling_ask';
+
+export interface InboundEmailSimResult {
+  ok: boolean;
+  state: EmailThreadSnapshot['state'];
+  eventTag: string;
+  dialogNotice: string;
+  autoReplySent: boolean;
+  thread: EmailThreadSnapshot | null;
+  source: 'backend' | 'standalone';
+}
+
+export interface ExternalPortStatus {
+  id: string;
+  title: string;
+  configured: boolean;
+  provider: string | null;
+  statusLabel: string;
+  envVars: string[];
+}
+
+export interface CanvasCapabilitiesSnapshot {
+  ok: boolean;
+  source: 'backend' | 'standalone';
+  runtime: string;
+  coreLive: {
+    bilateralNetworkMembers: number;
+    verifiedCorpusCount: number;
+    emailThreadsTracked: number;
+    sqlitePersistence: boolean;
+    mcpEndpoint: string;
+  };
+  ports: ExternalPortStatus[];
+}
+
+export interface CanvasProfilePayload {
+  display_name?: string;
+  email?: string;
+  twin_name?: string;
+  role_label?: string;
+  bio?: string;
+  linkedin_url?: string;
+  target_scenario?: string;
+  target_summary?: string;
+  weekly_cap?: number;
+  matching_paused?: boolean;
+  pause_until?: string;
+  discoverable?: boolean;
+  tone_style?: TwinToneStyle;
 }
 
 export interface GuestRespondResult {
   state: 'mutual_locked' | 'declined';
   optOutGlobal?: boolean;
   ccIntro?: MutualCcIntro;
+  emailThread?: EmailThreadSnapshot | null;
   version: number;
 }
 
@@ -2145,6 +2241,53 @@ export function getStoredReception(receptionId: string): StoredReceptionRecord |
 // ---------- Low-level HTTP helper with clean static/offline fallback ----------
 
 let canvasBackendOffline = false;
+const DEVICE_UID_STORAGE_KEY = 'lokachat_canvas4_device_uid_v1';
+
+function resolveCanvasIdentityHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const extra: Record<string, string> = {};
+  try {
+    const rawProfile = window.localStorage.getItem('lokachat_canvas4_user_profile_v1');
+    if (rawProfile) {
+      const prof = JSON.parse(rawProfile) as Record<string, unknown>;
+      const tok = typeof prof.sessionToken === 'string' ? prof.sessionToken.trim() : '';
+      const aid = typeof prof.accountId === 'string' ? prof.accountId.trim() : '';
+      const email = typeof prof.email === 'string' ? prof.email.trim() : '';
+      if (tok && !tok.startsWith('tok_local_')) {
+        extra.Authorization = `Bearer ${tok}`;
+      }
+      if (aid) {
+        extra['X-Loka-User-Id'] = aid;
+      }
+      if (email) {
+        extra['X-Loka-Owner-Email'] = email;
+      }
+    }
+    if (!extra['X-Loka-User-Id']) {
+      let uid = window.localStorage.getItem(DEVICE_UID_STORAGE_KEY) || '';
+      if (!uid) {
+        uid = `loka_web_${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem(DEVICE_UID_STORAGE_KEY, uid);
+      }
+      extra['X-Loka-User-Id'] = uid;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return extra;
+}
+
+function resolveCanvasPlatformBase(): string {
+  const base = getPlatformBase();
+  if (
+    base === '/api/platform' &&
+    typeof window !== 'undefined' &&
+    /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)
+  ) {
+    return 'http://127.0.0.1:8000';
+  }
+  return base;
+}
 
 async function callCanvasBackend<T>(
   path: string,
@@ -2159,14 +2302,16 @@ async function callCanvasBackend<T>(
     return { ok: false, status: 0, fallback: true };
   }
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 5500);
+  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 6000);
   try {
+    const identityHeaders = resolveCanvasIdentityHeaders();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-Client-Surface': 'web_single_canvas',
+      ...identityHeaders,
       ...(options.headers || {}),
     };
-    const res = await fetch(`${getPlatformBase()}${path}`, {
+    const res = await fetch(`${resolveCanvasPlatformBase()}${path}`, {
       method: options.method || 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -2181,7 +2326,7 @@ async function callCanvasBackend<T>(
     }
     const json = (await res.json()) as Record<string, unknown>;
     if (!res.ok) {
-      if (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504) {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
         canvasBackendOffline = true;
         return { ok: false, status: res.status, fallback: true };
       }
@@ -2199,6 +2344,56 @@ async function callCanvasBackend<T>(
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+function normalizeEmailThread(raw: unknown): EmailThreadSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const threadId = typeof r.thread_id === 'string' ? r.thread_id : typeof r.threadId === 'string' ? r.threadId : '';
+  if (!threadId) return null;
+  const rawMsgs = Array.isArray(r.messages) ? r.messages : [];
+  const messages: EmailThreadMessageItem[] = rawMsgs.map((m, idx) => {
+    const item = (m || {}) as Record<string, unknown>;
+    return {
+      msgId: String(item.msg_id || item.msgId || `em_${idx}`),
+      direction: item.direction === 'inbound' ? 'inbound' : 'outbound',
+      senderRole:
+        item.sender_role === 'owner' || item.sender_role === 'peer' || item.sender_role === 'participant'
+          ? item.sender_role
+          : 'twin',
+      senderEmail: String(item.sender_email || item.senderEmail || ''),
+      eventTag: String(item.event_tag || item.eventTag || ''),
+      snippet: String(item.snippet || ''),
+      createdAt: String(item.created_at || item.createdAt || ''),
+    };
+  });
+  const rawState = String(r.state || 'intro_sent');
+  const validStates = new Set([
+    'awaiting_peer_opt_in',
+    'intro_sent',
+    'active_reply_all',
+    'twin_bcc_exited',
+    'scheduling_requested',
+    'peer_declined',
+    'withdrawn',
+  ]);
+  return {
+    threadId,
+    receptionId: String(r.reception_id || r.receptionId || ''),
+    state: (validStates.has(rawState) ? rawState : 'intro_sent') as EmailThreadSnapshot['state'],
+    fromAddress: String(r.from_address || r.fromAddress || 'intro@lokachat.ai'),
+    replyToAddress: String(r.reply_to_address || r.replyToAddress || ''),
+    ownerEmail: String(r.owner_email || r.ownerEmail || ''),
+    peerEmail: String(r.peer_email || r.peerEmail || ''),
+    subject: String(r.subject || ''),
+    deliveryStatus: String(r.delivery_status || r.deliveryStatus || 'queued_provider_unconfigured'),
+    deliveryProvider: String(r.delivery_provider || r.deliveryProvider || 'none'),
+    replyCount: Number(r.reply_count ?? r.replyCount ?? 0),
+    lastReplySender: String(r.last_reply_sender || r.lastReplySender || ''),
+    lastReplySnippet: String(r.last_reply_snippet || r.lastReplySnippet || ''),
+    lastReplyAt: String(r.last_reply_at || r.lastReplyAt || ''),
+    messages,
+  };
 }
 
 // ---------- Normalizers for Live Backend Responses ----------
@@ -2831,6 +3026,21 @@ export async function delegateCanvasMission(
       ? normalizeMomentFromBackend(rawMoment, missionId, standalone.moment)
       : { ...standalone.moment, missionId };
 
+    const rawFunnel = data.funnel_stats as Record<string, unknown> | undefined;
+    if (rawFunnel && typeof rawFunnel.total_scanned === 'number') {
+      moment.funnelStats = {
+        total: Number(rawFunnel.total_scanned),
+        eliminated: Number(rawFunnel.eliminated ?? Math.max(0, Number(rawFunnel.total_scanned) - 1)),
+        kept: Number(rawFunnel.kept ?? 1),
+        breakdown: Array.isArray(rawFunnel.breakdown)
+          ? rawFunnel.breakdown.map((b) => ({
+              label: String((b as Record<string, unknown>).label || ''),
+              count: Number((b as Record<string, unknown>).count || 0),
+            }))
+          : standalone.moment.funnelStats?.breakdown || [],
+      };
+    }
+
     return {
       missionId,
       taskId,
@@ -2950,13 +3160,19 @@ export async function decideCanvasMoment(params: {
   pivotHint?: string;
 }): Promise<{ state: 'waiting_peer' | 'mutual_locked' | 'closed'; version: number; source: 'backend' | 'standalone' }> {
   const { moment, decision, selectedSlot, pivotHint } = params;
-  const payload = {
+  const idemKey = makeIdempotencyKey();
+  const payload: Record<string, unknown> = {
     moment_id: moment.momentId,
     decision,
-    selected_slots: selectedSlot ? [selectedSlot.iso] : undefined,
-    pivot_hint: pivotHint,
     expected_version: moment.version,
+    idempotency_key: idemKey,
   };
+  if (selectedSlot) {
+    payload.selected_slots = [selectedSlot.iso];
+  }
+  if (pivotHint) {
+    payload.pivot_hint = pivotHint;
+  }
   const assertToken = await issueHumanAssertToken('twin_decide_match', moment.momentId, payload);
 
   const res = await callCanvasBackend<Record<string, unknown>>(
@@ -2966,7 +3182,6 @@ export async function decideCanvasMoment(params: {
       body: {
         ...payload,
         human_assert_token: assertToken,
-        idempotency_key: makeIdempotencyKey(),
       },
     },
   );
@@ -3175,15 +3390,19 @@ export async function fetchGuestReception(receptionId: string, guestToken: strin
       remainingTurns: typeof d.remaining_turns === 'number' ? d.remaining_turns : local?.guestBrief.remainingTurns ?? 3,
       circuitBroken: Boolean(d.circuit_broken),
       state:
-        d.state === 'mutual_locked' ||
-        d.state === 'declined' ||
-        d.state === 'qa_active' ||
-        d.state === 'qa_circuit_broken' ||
-        d.state === 'invited' ||
-        d.state === 'viewed'
-          ? d.state
-          : local?.guestBrief.state || 'viewed',
+        Boolean(d.mutual_consent) || d.state === 'CC_INTRO_SENT' || d.state === 'mutual_locked'
+          ? 'mutual_locked'
+          : d.state === 'DECLINED' || d.state === 'declined' || d.state === 'WITHDRAWN'
+            ? 'declined'
+            : d.state === 'qa_active' || d.state === 'qa_circuit_broken'
+              ? d.state
+              : d.state === 'INVITED' || d.state === 'invited'
+                ? 'invited'
+                : d.state === 'VIEWED' || d.state === 'viewed'
+                  ? 'viewed'
+                  : local?.guestBrief.state || 'viewed',
       ccIntro: (d.cc_intro as MutualCcIntro | undefined) || local?.guestBrief.ccIntro,
+      emailThread: normalizeEmailThread(d.email_thread) || local?.guestBrief.emailThread || null,
       version: toSafeVersion(d.version, local?.guestBrief.version || 1),
       suggestedQuestions: local?.guestBrief.suggestedQuestions || [
         '目前核心交付进展与时间窗口是什么？',
@@ -3386,6 +3605,7 @@ export async function respondGuestReception(params: {
 
   const nextVersion = res.ok ? Number(res.data.version || expectedVersion + 1) : expectedVersion + 1;
   let resolvedCc = fallbackCc;
+  const emailThread = res.ok ? normalizeEmailThread(res.data.email_thread) : null;
   if (res.ok && decision === 'want' && resolvedCc) {
     const realCommitmentId = typeof res.data.commitment_id === 'string' ? res.data.commitment_id : resolvedCc.commitmentId;
     const ccRaw = (res.data.cc_intro || {}) as Record<string, unknown>;
@@ -3394,6 +3614,10 @@ export async function respondGuestReception(params: {
       ...resolvedCc,
       commitmentId: realCommitmentId,
       subject: typeof ccRaw.subject === 'string' && ccRaw.subject ? ccRaw.subject : resolvedCc.subject,
+      fromAddress: typeof ccRaw.from_address === 'string' ? ccRaw.from_address : emailThread?.fromAddress,
+      replyToAddress: typeof ccRaw.reply_to === 'string' ? ccRaw.reply_to : emailThread?.replyToAddress,
+      deliveryStatus: typeof ccRaw.status === 'string' ? ccRaw.status : emailThread?.deliveryStatus,
+      threadId: typeof ccRaw.thread_id === 'string' ? ccRaw.thread_id : emailThread?.threadId,
       neutralOpening:
         typeof ccRaw.neutral_opening === 'string' && ccRaw.neutral_opening
           ? ccRaw.neutral_opening
@@ -3419,11 +3643,13 @@ export async function respondGuestReception(params: {
             ? ccRaw.ccRecipients
             : resolvedCc.ccRecipients,
       peerEmail:
-        typeof ccRaw.peer_email === 'string' && ccRaw.peer_email
-          ? ccRaw.peer_email
-          : typeof ccRaw.peerEmail === 'string' && ccRaw.peerEmail
-            ? ccRaw.peerEmail
-            : resolvedCc.peerEmail,
+        typeof ccRaw.cc === 'string' && ccRaw.cc
+          ? ccRaw.cc
+          : typeof ccRaw.peer_email === 'string' && ccRaw.peer_email
+            ? ccRaw.peer_email
+            : typeof ccRaw.peerEmail === 'string' && ccRaw.peerEmail
+              ? ccRaw.peerEmail
+              : resolvedCc.peerEmail,
       defaultPromiseText:
         typeof hpRaw.promise_text === 'string' && hpRaw.promise_text ? hpRaw.promise_text : resolvedCc.defaultPromiseText,
       defaultPromiseDue:
@@ -3435,6 +3661,7 @@ export async function respondGuestReception(params: {
     local.guestBrief.state = decision === 'want' ? 'mutual_locked' : 'declined';
     local.guestBrief.selectedSlot = decision === 'want' ? slot : undefined;
     local.guestBrief.ccIntro = resolvedCc;
+    local.guestBrief.emailThread = emailThread;
     local.guestBrief.version = nextVersion;
     saveStoredReception(local);
   }
@@ -3443,6 +3670,7 @@ export async function respondGuestReception(params: {
     state: decision === 'want' ? 'mutual_locked' : 'declined',
     optOutGlobal: Boolean(optOutFuture),
     ccIntro: resolvedCc,
+    emailThread,
     version: nextVersion,
   };
 }
@@ -3457,14 +3685,18 @@ export async function confirmCanvasCommitment(params: {
   peerForReuse?: PeerPublicCard;
 }): Promise<CommitmentResult> {
   const { commitmentId, stage, promiseText, dueAt, fulfilled, expectedVersion, peerForReuse } = params;
-  const payload = {
+  const idemKey = makeIdempotencyKey();
+  const payload: Record<string, unknown> = {
     commitment_id: commitmentId,
     stage,
     promise_text: promiseText,
     due_at: dueAt,
-    fulfilled,
     expected_version: expectedVersion,
+    idempotency_key: idemKey,
   };
+  if (fulfilled !== undefined) {
+    payload.fulfilled = fulfilled;
+  }
   const assertToken = await issueHumanAssertToken('twin_confirm_fulfillment', commitmentId, payload);
 
   const res = await callCanvasBackend<Record<string, unknown>>(
@@ -3474,7 +3706,6 @@ export async function confirmCanvasCommitment(params: {
       body: {
         ...payload,
         human_assert_token: assertToken,
-        idempotency_key: makeIdempotencyKey(),
       },
     },
   );
@@ -3700,4 +3931,279 @@ export function getMcpConfigSnippet(
     null,
     2,
   );
+}
+
+// ---------- Real Production Boardy Endpoints (Capabilities, Profile, Feedback, Inbound Email) ----------
+
+const DEFAULT_FALLBACK_CAPABILITIES: CanvasCapabilitiesSnapshot = {
+  ok: true,
+  source: 'standalone',
+  runtime: 'static',
+  coreLive: {
+    bilateralNetworkMembers: 0,
+    verifiedCorpusCount: 2180,
+    emailThreadsTracked: 0,
+    sqlitePersistence: false,
+    mcpEndpoint: '/mcp/v1',
+  },
+  ports: [
+    {
+      id: 'email_outbound',
+      title: '分身居中发信（双人暖引荐）',
+      configured: false,
+      provider: null,
+      statusLabel: '待接入发信密钥（预留 .env 槽位）',
+      envVars: ['RESEND_API_KEY', 'EMAIL_FROM', 'SMTP_HOST'],
+    },
+    {
+      id: 'email_inbound',
+      title: '入站邮件回信同步（Reply All / 密送退场）',
+      configured: false,
+      provider: null,
+      statusLabel: '已预留 /api/v1/email/inbound（待绑定域名 MX）',
+      envVars: ['EMAIL_INBOUND_DOMAIN', 'EMAIL_INBOUND_WEBHOOK_SECRET'],
+    },
+    {
+      id: 'llm',
+      title: '实时大模型 4 轮分身核验',
+      configured: false,
+      provider: null,
+      statusLabel: '待接入大模型密钥（当前使用实据锚定核验）',
+      envVars: ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'],
+    },
+    {
+      id: 'people_search',
+      title: '圈外实时联网找人扩展',
+      configured: false,
+      provider: null,
+      statusLabel: '待接入搜索密钥（当前使用双边图谱 + 2,180+ 库）',
+      envVars: ['TAVILY_API_KEY', 'EXA_API_KEY', 'SERPER_API_KEY'],
+    },
+    {
+      id: 'calendar',
+      title: '邮件内自动协调会议时段',
+      configured: false,
+      provider: null,
+      statusLabel: '已预留日历槽位（回复邮件约时间自动触发）',
+      envVars: ['GOOGLE_CALENDAR_CLIENT_ID', 'GOOGLE_CALENDAR_CLIENT_SECRET'],
+    },
+    {
+      id: 'google_oauth',
+      title: 'Google 一键登录与邮箱校验',
+      configured: false,
+      provider: null,
+      statusLabel: '待接入 OAuth（当前支持邮箱直登建档）',
+      envVars: ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'],
+    },
+  ],
+};
+
+export async function fetchCanvasCapabilities(): Promise<CanvasCapabilitiesSnapshot> {
+  const res = await callCanvasBackend<Record<string, unknown>>('/api/v1/canvas/capabilities', {
+    method: 'GET',
+  });
+  if (!res.ok) return DEFAULT_FALLBACK_CAPABILITIES;
+  const d = res.data;
+  const core = (d.core_live || {}) as Record<string, unknown>;
+  const rawPorts = Array.isArray(d.ports) ? d.ports : [];
+  return {
+    ok: true,
+    source: 'backend',
+    runtime: String(d.runtime || 'development'),
+    coreLive: {
+      bilateralNetworkMembers: Number(core.bilateral_network_members ?? 0),
+      verifiedCorpusCount: Number(core.verified_corpus_count ?? 2180),
+      emailThreadsTracked: Number(core.email_threads_tracked ?? 0),
+      sqlitePersistence: Boolean(core.sqlite_persistence ?? true),
+      mcpEndpoint: String(core.mcp_endpoint || '/mcp/v1'),
+    },
+    ports: rawPorts.map((p) => {
+      const item = (p || {}) as Record<string, unknown>;
+      return {
+        id: String(item.id || ''),
+        title: String(item.title || ''),
+        configured: Boolean(item.configured),
+        provider: typeof item.provider === 'string' ? item.provider : null,
+        statusLabel: String(item.status_label || ''),
+        envVars: Array.isArray(item.env_vars) ? item.env_vars.map(String) : [],
+      };
+    }),
+  };
+}
+
+export async function saveCanvasProfile(patch: CanvasProfilePayload): Promise<boolean> {
+  const res = await callCanvasBackend<Record<string, unknown>>('/api/v1/canvas/profile', {
+    method: 'POST',
+    body: patch,
+  });
+  return res.ok;
+}
+
+export async function submitIntroFeedback(
+  receptionId: string,
+  feedback: 'spot_on' | 'off_target',
+  note = '',
+): Promise<boolean> {
+  if (!receptionId) return false;
+  const res = await callCanvasBackend<Record<string, unknown>>(
+    `/api/v1/canvas/intros/${encodeURIComponent(receptionId)}/feedback`,
+    {
+      method: 'POST',
+      body: { feedback, note },
+    },
+  );
+  return res.ok;
+}
+
+export async function withdrawIntroReception(receptionId: string): Promise<boolean> {
+  if (!receptionId) return false;
+  const res = await callCanvasBackend<Record<string, unknown>>(
+    `/api/v1/canvas/intros/${encodeURIComponent(receptionId)}/withdraw`,
+    { method: 'POST' },
+  );
+  return res.ok;
+}
+
+export async function fetchEmailThreadByReception(
+  receptionId: string,
+): Promise<EmailThreadSnapshot | null> {
+  if (!receptionId) return null;
+  const res = await callCanvasBackend<Record<string, unknown>>(
+    `/api/v1/email/threads/by-reception/${encodeURIComponent(receptionId)}`,
+    { method: 'GET' },
+  );
+  if (!res.ok) return null;
+  return normalizeEmailThread(res.data.thread);
+}
+
+export async function simulateInboundEmailReply(params: {
+  receptionId?: string;
+  threadId?: string;
+  scenario: InboundEmailSimScenario;
+  peerName?: string;
+  ownerName?: string;
+  peerEmail?: string;
+  ownerEmail?: string;
+  subject?: string;
+  currentThread?: EmailThreadSnapshot | null;
+}): Promise<InboundEmailSimResult> {
+  const {
+    receptionId,
+    threadId,
+    scenario,
+    peerName = '对方',
+    ownerName = '你',
+    peerEmail = '',
+    ownerEmail = '',
+    subject = '双人引荐信',
+    currentThread,
+  } = params;
+
+  if (receptionId || threadId) {
+    const res = await callCanvasBackend<Record<string, unknown>>('/api/v1/email/inbound/simulate', {
+      method: 'POST',
+      body: {
+        reception_id: receptionId,
+        thread_id: threadId,
+        scenario,
+      },
+    });
+    if (res.ok && res.data.ok) {
+      const normalized = normalizeEmailThread(res.data.thread);
+      return {
+        ok: true,
+        state: (normalized?.state || String(res.data.state || 'active_reply_all')) as EmailThreadSnapshot['state'],
+        eventTag: String(res.data.event_tag || scenario),
+        dialogNotice: String(res.data.dialog_notice || '已同步最新收件箱状态。'),
+        autoReplySent: Boolean(res.data.auto_reply_sent),
+        thread: normalized,
+        source: 'backend',
+      };
+    }
+  }
+
+  // Honest standalone static fallback so GitHub Pages preview demonstrates the exact same lifecycle
+  const nowIso = new Date().toISOString();
+  const baseThread: EmailThreadSnapshot = currentThread
+    ? { ...currentThread, messages: [...currentThread.messages] }
+    : {
+        threadId: threadId || makeId('thr'),
+        receptionId: receptionId || '',
+        state: 'intro_sent',
+        fromAddress: 'intro@lokachat.ai',
+        replyToAddress: `intro+${threadId || 'demo'}@lokachat.ai`,
+        ownerEmail,
+        peerEmail,
+        subject,
+        deliveryStatus: 'queued_provider_unconfigured',
+        deliveryProvider: 'none',
+        replyCount: 0,
+        lastReplySender: '',
+        lastReplySnippet: '',
+        lastReplyAt: '',
+        messages: [
+          {
+            msgId: makeId('em'),
+            direction: 'outbound',
+            senderRole: 'twin',
+            senderEmail: 'intro@lokachat.ai',
+            eventTag: 'dual_cc_intro_sent',
+            snippet: '分身已发出双人引荐信并同时抄送双方收件箱。',
+            createdAt: nowIso,
+          },
+        ],
+      };
+
+  let nextState: EmailThreadSnapshot['state'] = 'active_reply_all';
+  let eventTag = 'human_reply_all';
+  let senderRole: EmailThreadMessageItem['senderRole'] = 'peer';
+  let senderLabel = peerName;
+  let snippet = '很高兴认识！刚看了你们的进展很对口，这周四下午或周五上午我都方便，直接邮件里对一下时间吧。';
+  let dialogNotice = `${peerName} 已在收件箱「回复全部」，你们正在邮件里直接交流（分身保持静默，不插话）。`;
+
+  if (scenario === 'move_to_bcc') {
+    nextState = 'twin_bcc_exited';
+    eventTag = 'twin_moved_to_bcc';
+    senderRole = 'owner';
+    senderLabel = ownerName;
+    snippet = '感谢分身牵线，先把你移入密送（BCC），后面我们两位直接邮件推进！';
+    dialogNotice = '你已将分身移入密送（BCC），分身已礼貌退场，不再打扰你们的私下邮件沟通。';
+  } else if (scenario === 'scheduling_ask') {
+    nextState = 'scheduling_requested';
+    eventTag = 'scheduling_requested';
+    senderRole = 'peer';
+    senderLabel = peerName;
+    snippet = '方向很契合，请帮我们约个时间，这周四或周五挑一个 20 分钟窗口发会议邀请。';
+    dialogNotice = '收到邮件里的约时间请求（接入 GOOGLE_CALENDAR_CLIENT_ID 后分身将自动读日历并代发会议邀请）。';
+  } else if (scenario === 'owner_reply_all') {
+    senderRole = 'owner';
+    senderLabel = ownerName;
+    snippet = '感谢引荐！我先把脱敏进展发你，周四下午 3 点我们可以直接聊 20 分钟。';
+    dialogNotice = `你已在收件箱「回复全部」，已同步记录最新邮件进度。`;
+  }
+
+  baseThread.state = nextState;
+  baseThread.replyCount += 1;
+  baseThread.lastReplySender = senderLabel;
+  baseThread.lastReplySnippet = snippet;
+  baseThread.lastReplyAt = nowIso;
+  baseThread.messages.push({
+    msgId: makeId('em'),
+    direction: 'inbound',
+    senderRole,
+    senderEmail: senderRole === 'owner' ? ownerEmail : peerEmail,
+    eventTag,
+    snippet,
+    createdAt: nowIso,
+  });
+
+  return {
+    ok: true,
+    state: nextState,
+    eventTag,
+    dialogNotice,
+    autoReplySent: false,
+    thread: baseThread,
+    source: 'standalone',
+  };
 }
