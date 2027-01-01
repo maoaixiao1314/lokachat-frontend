@@ -3,6 +3,7 @@ import { sendAuthCode, verifyAuthCode } from '../api/platform';
 import { usePrivyBridge } from '../tv/PrivyStudioBridge';
 import { AIProfileImporter, type ImportedAiProfile } from './AIProfileImporter';
 import { BOARDY_CATEGORIES, type ScenarioKey } from './canvasApi';
+import { IconArrowRight, IconBrandGoogle, IconClose, IconLock } from './CanvasIcons';
 import { type CofounderMatrix } from './canvasStorage';
 import { type CanvasUserProfile } from './RegistrationGate';
 import { TwinParticleOrb } from './TwinParticleOrb';
@@ -62,38 +63,6 @@ const TARGET_PILL_OPTIONS: ReadonlyArray<{ id: ScenarioKey; label: string; place
 ];
 
 const WEEKLY_CAPS: ReadonlyArray<1 | 3 | 5> = [1, 3, 5];
-
-const IconClose: React.FC = () => (
-  <svg width={15} height={15} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
-const IconGoogle: React.FC = () => (
-  <svg width={16} height={16} viewBox="0 0 18 18" fill="none" aria-hidden="true">
-    <path
-      d="M16.51 9.18c0-.57-.05-1.12-.15-1.64H9v3.1h4.21a3.6 3.6 0 0 1-1.56 2.36v1.96h2.52c1.48-1.36 2.34-3.36 2.34-5.78Z"
-      fill="#4285F4"
-    />
-    <path
-      d="M9 16.82c2.11 0 3.88-.7 5.17-1.86l-2.52-1.96c-.7.47-1.6.75-2.65.75-2.04 0-3.77-1.38-4.38-3.23H2.01v2.02A7.82 7.82 0 0 0 9 16.82Z"
-      fill="#34A853"
-    />
-    <path
-      d="M4.62 10.52a4.7 4.7 0 0 1 0-3.04V5.46H2.01a7.82 7.82 0 0 0 0 7.08l2.61-2.02Z"
-      fill="#FBBC05"
-    />
-    <path
-      d="M9 4.25c1.15 0 2.18.4 2.99 1.17l2.24-2.24A7.5 7.5 0 0 0 9 1.18a7.82 7.82 0 0 0-6.99 4.28l2.61 2.02C5.23 5.63 6.96 4.25 9 4.25Z"
-      fill="#EA4335"
-    />
-  </svg>
-);
 
 function isLocalFallbackAllowed(res: { fromBackend?: boolean; error?: string }): boolean {
   if (!res.fromBackend) return true;
@@ -432,7 +401,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               onClick={handleGoogleContinue}
               disabled={authBusy}
             >
-              <IconGoogle />
+              <IconBrandGoogle size={16} />
               <span>用 Google 继续</span>
             </button>
 
@@ -506,17 +475,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
             {step1Error && <p className="lc4-field-err">{step1Error}</p>}
 
-            <button type="submit" className="lc4-muse-primary-btn is-full" disabled={authBusy}>
-              {authBusy ? '请稍候…' : otpSent ? '验证并继续 →' : '发送验证码'}
+            <button type="submit" className="lc4-muse-primary-btn is-full lc4-inline-ic" disabled={authBusy}>
+              <span>{authBusy ? '请稍候…' : otpSent ? '验证并继续' : '发送验证码'}</span>
+              {!authBusy && otpSent && <IconArrowRight size={14} />}
             </button>
 
             <div className="lc4-ob-quiet-foot is-end">
               <button
                 type="button"
-                className="lc4-ob-back-link"
+                className="lc4-ob-back-link lc4-inline-ic"
                 onClick={() => goStep(2)}
               >
-                跳过，先体验 →
+                <span>跳过，先体验</span>
+                <IconArrowRight size={12} />
               </button>
             </div>
           </form>
@@ -609,16 +580,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
                 <button
                   type="button"
-                  className="lc4-muse-primary-btn is-full"
+                  className="lc4-muse-primary-btn is-full lc4-inline-ic"
                   onClick={() => goStep(3)}
                 >
-                  下一步 →
+                  <span>下一步</span>
+                  <IconArrowRight size={14} />
                 </button>
               </div>
             ) : (
               <AIProfileImporter
                 variant="embedded"
-                submitLabel="识别并导入，继续 →"
+                submitLabel="识别并导入，继续"
                 onApplyProfile={handleApplyAiProfile}
                 onNotify={onNotify}
               />
@@ -638,10 +610,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               )}
               <button
                 type="button"
-                className="lc4-ob-back-link"
+                className="lc4-ob-back-link lc4-inline-ic"
                 onClick={() => goStep(3)}
               >
-                跳过此步 →
+                <span>跳过此步</span>
+                <IconArrowRight size={12} />
               </button>
             </div>
           </div>
@@ -702,16 +675,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </div>
             </div>
 
-            <p className="lc4-ob-privacy-note">
-              双方都点头同意前，你的姓名与邮箱不会对外公开。
+            <p className="lc4-ob-privacy-note lc4-inline-ic">
+              <IconLock size={12} />
+              <span>双方都点头同意前，你的姓名与邮箱不会对外公开。</span>
             </p>
 
             <button
               type="button"
-              className="lc4-muse-primary-btn is-full"
+              className="lc4-muse-primary-btn is-full lc4-inline-ic"
               onClick={handleFinishStep3}
             >
-              开始找第一位 →
+              <span>开始找第一位</span>
+              <IconArrowRight size={14} />
             </button>
 
             <div className="lc4-ob-quiet-foot">

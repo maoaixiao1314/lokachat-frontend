@@ -272,7 +272,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         if (!rules[i]) continue;
         for (let j = i + 1; j < pts.length; j += 1) {
           if (!rules[j]) continue;
-          ctx.strokeStyle = 'rgba(79, 70, 229, 0.2)';
+          ctx.strokeStyle = 'rgba(20, 21, 24, 0.2)';
           ctx.beginPath();
           ctx.moveTo(pts[i].x, pts[i].y);
           ctx.lineTo(pts[j].x, pts[j].y);
@@ -286,12 +286,12 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const on = Boolean(rules[i]);
         const pulse = reduced ? 0.5 : (Math.sin(tSec * 2.4 + i * 1.3) + 1) * 0.5;
         if (on) {
-          ctx.fillStyle = `rgba(79, 70, 229, ${(0.1 + pulse * 0.1).toFixed(3)})`;
+          ctx.fillStyle = `rgba(20, 21, 24, ${(0.1 + pulse * 0.1).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(a.x, a.y, 8 + pulse * 2.5, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.fillStyle = i % 2 === 1 ? '#0E7C5B' : '#4F46E5';
+          ctx.fillStyle = i % 2 === 1 ? '#0E7C5B' : '#1D4ED8';
           ctx.beginPath();
           ctx.arc(a.x, a.y, 3.6, 0, Math.PI * 2);
           ctx.fill();
@@ -318,7 +318,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const alpha = (1 - rp.t) * 0.48;
         ctx.strokeStyle = rp.isGreen
           ? `rgba(14, 124, 91, ${alpha.toFixed(3)})`
-          : `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
+          : `rgba(20, 21, 24, ${alpha.toFixed(3)})`;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
@@ -343,7 +343,7 @@ export const MemoryLatticeCanvas: React.FC<MemoryLatticeCanvasProps> = ({
         const alpha = Math.sin(p.t * Math.PI) * 0.88;
         ctx.fillStyle = p.isGreen
           ? `rgba(14, 124, 91, ${alpha.toFixed(3)})`
-          : `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
+          : `rgba(20, 21, 24, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -457,12 +457,12 @@ export const PrivacyScanCanvas: React.FC<PrivacyScanCanvasProps> = ({ unlocked }
           const p = phase / 0.42;
           const y = p * h;
           const trail = ctx.createLinearGradient(0, Math.max(0, y - 18), 0, y);
-          trail.addColorStop(0, 'rgba(79, 70, 229, 0)');
-          trail.addColorStop(1, 'rgba(79, 70, 229, 0.12)');
+          trail.addColorStop(0, 'rgba(20, 21, 24, 0)');
+          trail.addColorStop(1, 'rgba(20, 21, 24, 0.12)');
           ctx.fillStyle = trail;
           ctx.fillRect(0, Math.max(0, y - 18), w, Math.min(18, y));
 
-          ctx.fillStyle = 'rgba(79, 70, 229, 0.44)';
+          ctx.fillStyle = 'rgba(20, 21, 24, 0.44)';
           ctx.fillRect(0, y, w, 1.5);
         }
       }
@@ -606,8 +606,8 @@ export const AiConvergenceCanvas: React.FC<AiConvergenceCanvasProps> = ({ active
         ctx.bezierCurveTo(sx, 44, cx, cy - 42, cx, cy);
         if (isOn) {
           const grad = ctx.createLinearGradient(sx, 2, cx, cy);
-          grad.addColorStop(0, 'rgba(79, 70, 229, 0.44)');
-          grad.addColorStop(0.78, 'rgba(79, 70, 229, 0.34)');
+          grad.addColorStop(0, 'rgba(20, 21, 24, 0.44)');
+          grad.addColorStop(0.78, 'rgba(20, 21, 24, 0.34)');
           grad.addColorStop(1, 'rgba(14, 124, 91, 0.52)');
           ctx.strokeStyle = grad;
           ctx.lineWidth = 1.65;
@@ -783,7 +783,7 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
         ctx.strokeStyle =
           curStep === 2
             ? `rgba(14, 124, 91, ${g === 0 ? 0.38 : 0.16})`
-            : `rgba(79, 70, 229, ${g === 0 ? 0.25 : 0.1})`;
+            : `rgba(20, 21, 24, ${g === 0 ? 0.25 : 0.1})`;
         ctx.lineWidth = g === 0 ? 1.5 : 1;
         ctx.stroke();
       }
@@ -793,7 +793,7 @@ export const DualTwinFieldCanvas: React.FC<DualTwinFieldCanvasProps> = ({ step }
         for (let k = 0; k < 2; k += 1) {
           const p = ((tSec * 0.62 + k * 0.5) % 1);
           const rad = 18 + p * 68;
-          ctx.strokeStyle = `rgba(79, 70, 229, ${((1 - p) * 0.38).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(20, 21, 24, ${((1 - p) * 0.38).toFixed(3)})`;
           ctx.lineWidth = 1.4;
           ctx.beginPath();
           ctx.arc(lx, cy, rad, 0, Math.PI * 2);
@@ -939,7 +939,7 @@ export const McpBridgeCanvas: React.FC<McpBridgeCanvasProps> = ({ pulseKey }) =>
       ctx.beginPath();
       ctx.moveTo(4, cy);
       ctx.quadraticCurveTo(w * 0.5, cy - 11, w - 4, cy);
-      ctx.strokeStyle = 'rgba(79, 70, 229, 0.22)';
+      ctx.strokeStyle = 'rgba(20, 21, 24, 0.22)';
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
@@ -961,7 +961,7 @@ export const McpBridgeCanvas: React.FC<McpBridgeCanvasProps> = ({ pulseKey }) =>
         const px = omt * omt * 4 + 2 * omt * p.t * (w * 0.5) + p.t * p.t * (w - 4);
         const py = omt * omt * cy + 2 * omt * p.t * (cy - 11) + p.t * p.t * cy;
         const alpha = Math.sin(p.t * Math.PI) * 0.88;
-        ctx.fillStyle = `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(20, 21, 24, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px, py, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -1141,7 +1141,7 @@ export const FinaleConstellationCanvas: React.FC<FinaleConstellationCanvasProps>
         ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
         ctx.strokeStyle =
           rIdx === 0
-            ? `rgba(79, 70, 229, ${(0.15 + hoverMix * 0.1).toFixed(3)})`
+            ? `rgba(20, 21, 24, ${(0.15 + hoverMix * 0.1).toFixed(3)})`
             : 'rgba(17, 19, 26, 0.06)';
         ctx.stroke();
         ctx.restore();
@@ -1199,7 +1199,7 @@ export const FinaleConstellationCanvas: React.FC<FinaleConstellationCanvasProps>
           const dist = Math.hypot(dx, dy);
           if (dist < 66) {
             const alpha = 0.14 * (1 - dist / 66);
-            ctx.strokeStyle = `rgba(79, 70, 229, ${alpha.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(20, 21, 24, ${alpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(pxArr[i], pyArr[i]);
             ctx.lineTo(pxArr[j], pyArr[j]);

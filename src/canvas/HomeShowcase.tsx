@@ -1,5 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMcpEndpointUrl, type ScenarioKey } from './canvasApi';
+import {
+  IconArrowRight,
+  IconArrowUp,
+  IconBrandChatGPT,
+  IconBrandClaude,
+  IconBrandCodex,
+  IconBrandCursor,
+  IconCalendar,
+  IconCheck,
+  IconChevronRight,
+  IconCopy,
+  IconLock,
+  IconMail,
+  IconMinus,
+  IconPlus,
+  IconShieldCheck,
+  IconUnlock,
+  IconUser,
+} from './CanvasIcons';
 import { TwinParticleOrb } from './TwinParticleOrb';
 
 export type HomeMcpPlatform = 'claude' | 'codex' | 'chatgpt' | 'cursor';
@@ -141,7 +160,14 @@ const PLATFORM_ORDER: readonly HomeMcpPlatform[] = ['claude', 'codex', 'chatgpt'
 
 const MCP_META: Record<
   HomeMcpPlatform,
-  { label: string; hint: string; draftGreeting: string; draftBody: string; draftHighlight: string }
+  {
+    label: string;
+    hint: string;
+    draftGreeting: string;
+    draftBody: string;
+    draftHighlight: string;
+    renderIcon: (size?: number) => React.ReactNode;
+  }
 > = {
   claude: {
     label: 'Claude',
@@ -149,6 +175,7 @@ const MCP_META: Record<
     draftGreeting: '你好 LokaChat，我是 Claude，受用户委托发来画像：',
     draftBody: '他正在打造面向工业场景的 AI 硬件，已完成种子轮并进入量产试产阶段。',
     draftHighlight: '硬科技量产领投合伙人',
+    renderIcon: (size = 14) => <IconBrandClaude size={size} />,
   },
   codex: {
     label: 'Codex',
@@ -156,6 +183,7 @@ const MCP_META: Record<
     draftGreeting: '你好 LokaChat，我是 Codex，已结合本地仓库整理完画像：',
     draftBody: '团队正在推进具身智能灵巧手量产，核心控制系统已闭环。',
     draftHighlight: '北美制造企业供应链 VP',
+    renderIcon: (size = 14) => <IconBrandCodex size={size} />,
   },
   chatgpt: {
     label: 'ChatGPT',
@@ -163,6 +191,7 @@ const MCP_META: Record<
     draftGreeting: '你好 LokaChat，我是 ChatGPT，代表用户同步近期目标：',
     draftBody: '他正在从 0 到 1 商业化一款企业级 AI 工作流产品，寻求核心伙伴。',
     draftHighlight: '擅长商业化的联合创始人',
+    renderIcon: (size = 14) => <IconBrandChatGPT size={size} />,
   },
   cursor: {
     label: 'Cursor',
@@ -170,6 +199,7 @@ const MCP_META: Record<
     draftGreeting: '你好 LokaChat，我是 Cursor，已读取项目结构与开发里程碑：',
     draftBody: '产品刚完成 Beta 内测，准备拓展首批北美付费标杆客户。',
     draftHighlight: '自带试点预算的终端企业买方',
+    renderIcon: (size = 14) => <IconBrandCursor size={size} />,
   },
 };
 
@@ -187,99 +217,47 @@ function buildMcpSnippet(platform: HomeMcpPlatform, endpoint: string, token?: st
   return `Endpoint: ${endpoint}\nAuthorization: Bearer ${tk}`;
 }
 
-/* Crisp 1.6px Architectural Vector Icons (ZERO ugly Unicode glyphs!) */
-const ShieldOutlineSvg: React.FC<{ size?: number }> = ({ size = 18 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" />
-    <path d="m9.5 12.2 1.8 1.8 3.6-3.8" />
-  </svg>
-);
-
-const LockOutlineSvg: React.FC<{ size?: number }> = ({ size = 14 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-  </svg>
-);
-
-const MailOutlineSvg: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="5" width="18" height="14" rx="2.5" />
-    <path d="m4 7 8 6 8-6" />
-  </svg>
-);
-
-/* Clean Custom Monochrome/Brand Vector Badges for Closing Arc (Boardy-inspired polish!) */
-const ArcEcosystemBadges: ReadonlyArray<{
+const ARC_ECOSYSTEM_BADGES: ReadonlyArray<{
   id: string;
   label: string;
-  color: string;
+  brandColor: string;
   renderSvg: () => React.ReactNode;
 }> = [
   {
     id: 'chatgpt',
     label: 'ChatGPT',
-    color: '#11131A',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 4.5a4 4 0 0 1 3.46 2l2.12 3.68a4 4 0 0 1-1.46 5.46l-3.68 2.12a4 4 0 0 1-5.46-1.46L4.86 12.6a4 4 0 0 1 1.46-5.46L10 5.02A4 4 0 0 1 12 4.5Z" />
-        <circle cx="12" cy="12" r="2.2" />
-      </svg>
-    ),
+    brandColor: '#141518',
+    renderSvg: () => <IconBrandChatGPT size={20} />,
   },
   {
     id: 'claude',
     label: 'Claude',
-    color: '#C96442',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-        <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" />
-      </svg>
-    ),
+    brandColor: '#C96442',
+    renderSvg: () => <IconBrandClaude size={20} />,
   },
   {
     id: 'codex',
     label: 'Codex',
-    color: '#4F46E5',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="m7 8 4 4-4 4" />
-        <path d="M13 16h4" />
-      </svg>
-    ),
+    brandColor: '#1D4ED8',
+    renderSvg: () => <IconBrandCodex size={20} />,
   },
   {
     id: 'cursor',
     label: 'Cursor',
-    color: '#11131A',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 3 20 7.5v9L12 21 4 16.5v-9L12 3Z" />
-        <path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" />
-      </svg>
-    ),
+    brandColor: '#141518',
+    renderSvg: () => <IconBrandCursor size={20} />,
   },
   {
     id: 'mail',
     label: '工作邮箱',
-    color: '#DC2626',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="5" width="18" height="14" rx="2.5" />
-        <path d="m4 7 8 6 8-6" />
-      </svg>
-    ),
+    brandColor: '#B91C1C',
+    renderSvg: () => <IconMail size={20} />,
   },
   {
     id: 'calendar',
     label: '日程协同',
-    color: '#0E7C5B',
-    renderSvg: () => (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="4" y="5" width="16" height="15" rx="2.5" />
-        <path d="M8 3v4M16 3v4M4 10h16" />
-      </svg>
-    ),
+    brandColor: '#0F766E',
+    renderSvg: () => <IconCalendar size={20} />,
   },
 ];
 
@@ -295,8 +273,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   onCopyText,
   onScrollToTop,
 }) => {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-
   // Screen 2: Intro process steps + interactive Boardy phone/floating-cards stage
   const [activeStep, setActiveStep] = useState<0 | 1 | 2>(1);
   const [stepPaused, setStepPaused] = useState(false);
@@ -340,33 +316,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
     return () => window.clearInterval(id);
   }, [stepPaused]);
 
-  // Crisp GPU scroll reveals (never hides above-fold or blocks fast scroll)
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'));
-    if (
-      typeof IntersectionObserver === 'undefined' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      nodes.forEach((el) => el.classList.add('is-revealed'));
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-revealed');
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' },
-    );
-    nodes.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
-
   const handleToggleMemoryPill = (label: string, reply: string) => {
     setTwinTab('memory');
     const exists = selectedMemories.includes(label);
@@ -391,7 +340,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   const isUnlockedStep = activeStep === 2;
 
   return (
-    <div ref={rootRef} className="lc4-home-showcase notranslate" translate="no">
+    <div className="lc4-home-showcase notranslate" translate="no">
       {/* ══════════════════════════════════════════════════════════════
           SCREEN 2 · 一次引荐，如何发生（Boardy 手机主视窗 × 双层立体浮卡）
           ══════════════════════════════════════════════════════════════ */}
@@ -401,7 +350,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           id="home-boardy"
           aria-labelledby="home-boardy-h"
         >
-          <div className="lc4-luxury-split lc4-reveal" data-reveal>
+          <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
               <h2 id="home-boardy-h" className="lc4-h2-monument">
                 一次引荐，
@@ -427,14 +376,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         setActiveStep(idx as 0 | 1 | 2);
                       }}
                     >
-                      <span className="lc4-how-step-num">{st.num}</span>
+                      <span className="lc4-how-step-num lc4-num">{st.num}</span>
                       <span className="lc4-how-step-copy">
                         <strong>{st.title}</strong>
                         <span>{st.body}</span>
                       </span>
                       {isActive && (
                         <span
-                          className="lc4-step-progress-bar"
+                          className={`lc4-step-progress-bar ${!stepPaused ? 'is-auto' : ''}`}
                           key={`${activeStep}-${stepPaused ? 'p' : 'a'}`}
                           aria-hidden="true"
                         />
@@ -468,7 +417,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 </div>
 
                 <div className="lc4-boardy-composition" key={activeScenario.id}>
-                  {/* Sculpted Phone Viewport */}
+                  {/* Sculpted Titanium-Edge Phone Viewport */}
                   <div className="lc4-phone-shell" aria-label="分身对话预览">
                     <div className="lc4-phone-notch" aria-hidden="true" />
                     <div className="lc4-phone-head">
@@ -478,9 +427,12 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         showRings={false}
                         state={activeStep === 1 ? 'thinking' : 'idle'}
                       />
-                      <strong>{twinName} ›</strong>
+                      <strong className="lc4-inline-ic">
+                        <span>{twinName}</span>
+                        <IconChevronRight size={12} />
+                      </strong>
                     </div>
-                    <div className="lc4-phone-time">今天 14:18</div>
+                    <div className="lc4-phone-time lc4-num">今天 14:18</div>
                     <div className="lc4-phone-chat">
                       <div className="lc4-phone-msg is-user">{activeScenario.phoneAsk}</div>
                       <div className="lc4-phone-msg is-twin">{activeScenario.phoneReply}</div>
@@ -493,21 +445,28 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     </div>
                     <div className="lc4-phone-composer" aria-hidden="true">
                       <span>说说你想认识谁</span>
-                      <span className="lc4-phone-send">↑</span>
+                      <span className="lc4-phone-send">
+                        <IconArrowUp size={13} />
+                      </span>
                     </div>
                   </div>
 
                   {/* Overlapping Floating Card 1: Your Ask */}
                   <div className={`lc4-float-card is-ask ${activeStep === 0 ? 'is-focused' : ''}`}>
                     <div className="lc4-float-head">
-                      <span className="lc4-float-av is-indigo">我</span>
+                      <span className="lc4-float-av is-obsidian">
+                        <IconUser size={15} />
+                      </span>
                       <div>
                         <strong>你的需求</strong>
-                        <span>今天 14:16</span>
+                        <span className="lc4-num">今天 14:16</span>
                       </div>
                     </div>
                     <p className="lc4-float-copy">{activeScenario.phoneAsk}</p>
-                    <div className="lc4-float-foot">✓ 已发送给分身</div>
+                    <div className="lc4-float-foot lc4-inline-ic">
+                      <IconCheck size={12} />
+                      <span>已发送给分身</span>
+                    </div>
                   </div>
 
                   {/* Overlapping Floating Card 2: Interactive Double-Blind Candidate Card */}
@@ -517,8 +476,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     }`}
                   >
                     <div className="lc4-float-match-top">
-                      <span className={`lc4-float-av ${isUnlockedStep ? 'is-emerald' : 'is-slate'}`}>
-                        {isUnlockedStep ? activeScenario.peerName.slice(0, 1) : '匿'}
+                      <span className={`lc4-float-av ${isUnlockedStep ? 'is-emerald' : 'is-stone'}`}>
+                        {isUnlockedStep ? <IconCheck size={15} /> : <IconLock size={14} />}
                       </span>
                       <div className="lc4-float-match-id">
                         <strong>{isUnlockedStep ? activeScenario.peerName : activeScenario.peerAnon}</strong>
@@ -532,25 +491,27 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     </div>
                     <div className="lc4-float-kv">
                       <span>双盲状态</span>
-                      <strong className={isUnlockedStep ? 'is-emerald-txt' : ''}>
-                        {isUnlockedStep ? activeScenario.peerEmail : '双方独立同意后解锁'}
+                      <strong className={`lc4-inline-ic ${isUnlockedStep ? 'is-emerald-txt' : ''}`}>
+                        {isUnlockedStep ? <IconMail size={12} /> : <IconLock size={12} />}
+                        <span>{isUnlockedStep ? activeScenario.peerEmail : '双方独立同意后解锁'}</span>
                       </strong>
                     </div>
 
                     <div className="lc4-float-actions">
                       <button
                         type="button"
-                        className={`lc4-float-toggle-btn ${isUnlockedStep ? 'is-unlocked' : ''}`}
+                        className={`lc4-float-toggle-btn lc4-inline-ic ${isUnlockedStep ? 'is-unlocked' : ''}`}
                         onClick={() => {
                           setStepPaused(true);
                           setActiveStep((s) => (s === 2 ? 1 : 2));
                         }}
                       >
-                        {isUnlockedStep ? '✓ 双方已同意 · 引荐信已发' : '点击模拟双方同意'}
+                        {isUnlockedStep ? <IconCheck size={12} /> : <IconUnlock size={12} />}
+                        <span>{isUnlockedStep ? '双方已同意 · 引荐信已发' : '模拟双方同意'}</span>
                       </button>
                       <button
                         type="button"
-                        className="lc4-float-go-btn"
+                        className="lc4-float-go-btn lc4-inline-ic"
                         onClick={() =>
                           onStartScenario(
                             activeScenario.id,
@@ -559,7 +520,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                           )
                         }
                       >
-                        帮我找这位 →
+                        <span>帮我找这位</span>
+                        <IconArrowRight size={12} />
                       </button>
                     </div>
                   </div>
@@ -571,7 +533,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SCREEN 3 · 越懂你，越准（Meta Muse 同款柔瓷双层展示舞台）
+          SCREEN 3 · 越懂你，越准（Meta Muse 同款暖瓷双层展示舞台）
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-tint">
         <section
@@ -579,7 +541,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           id="home-twin"
           aria-labelledby="home-twin-h"
         >
-          <div className="lc4-luxury-split lc4-reveal" data-reveal>
+          <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
               <h2 id="home-twin-h" className="lc4-h2-monument">
                 越懂你，越准。
@@ -602,7 +564,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       >
                         <span>{item.title}</span>
                         <span className="lc4-acc-plus" aria-hidden="true">
-                          {isOpen ? '−' : '+'}
+                          {isOpen ? <IconMinus size={16} /> : <IconPlus size={16} />}
                         </span>
                       </button>
                       {isOpen && (
@@ -614,7 +576,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                               className="lc4-acc-link"
                               onClick={onOpenMemory}
                             >
-                              <span className="lc4-acc-link-circle" aria-hidden="true">›</span>
+                              <span className="lc4-acc-link-circle" aria-hidden="true">
+                                <IconChevronRight size={12} />
+                              </span>
                               <span>打开分身记忆抽屉</span>
                             </button>
                           )}
@@ -626,7 +590,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               </div>
             </div>
 
-            {/* Right: Authentic Meta Muse Rounded Cool-Porcelain Dual-Layer Stage */}
+            {/* Right: Authentic Meta Muse Rounded Warm-Porcelain Dual-Layer Stage */}
             <div className="lc4-luxury-right">
               <div className={`lc4-muse-stage-canvas is-focus-${twinTab}`}>
                 {/* Back Right Layered Sheet: Masked Privacy Card & Guardrails */}
@@ -644,7 +608,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 >
                   <div className="lc4-back-sheet-head">
                     <span className="lc4-back-shield-badge">
-                      <ShieldOutlineSvg size={16} />
+                      <IconShieldCheck size={16} />
                     </span>
                     <div>
                       <strong>对外脱敏名片</strong>
@@ -664,14 +628,21 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     <div className="lc4-back-blur-row">
                       <span>底价 / 估值</span>
                       <strong className="lc4-back-lock-tag">
-                        <LockOutlineSvg size={11} /> 拦截保护
+                        <IconLock size={12} />
+                        <span>拦截保护</span>
                       </strong>
                     </div>
                   </div>
 
                   <div className="lc4-back-rules">
-                    <div className="lc4-back-rule-line">✓ 仅展示方向与核验重合点</div>
-                    <div className="lc4-back-rule-line">✓ 双方独立点头才解锁联络</div>
+                    <div className="lc4-back-rule-line lc4-inline-ic">
+                      <IconCheck size={12} />
+                      <span>仅展示方向与核验重合点</span>
+                    </div>
+                    <div className="lc4-back-rule-line lc4-inline-ic">
+                      <IconCheck size={12} />
+                      <span>双方独立点头才解锁联络</span>
+                    </div>
                   </div>
                 </div>
 
@@ -691,11 +662,11 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
                   <div className="lc4-muse-sheet-reply">{lastMemoryReply}</div>
 
-                  {/* Embedded Interactive Memory Card (just like Muse's embedded form card!) */}
+                  {/* Embedded Interactive Memory Card */}
                   <div className="lc4-muse-embed-card">
                     <div className="lc4-muse-embed-head">
                       <span>长期偏好与底线</span>
-                      <strong>{selectedMemories.length} / 3 生效中</strong>
+                      <strong className="lc4-num">{selectedMemories.length} / 3 生效中</strong>
                     </div>
                     <div className="lc4-muse-embed-pills">
                       {MEMORY_PRESETS.map((preset) => {
@@ -708,7 +679,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                             className={`lc4-muse-mem-pill ${on ? 'is-on' : ''}`}
                             onClick={() => handleToggleMemoryPill(preset.label, preset.reply)}
                           >
-                            <span>{on ? '✓' : '+'}</span>
+                            {on ? <IconCheck size={12} /> : <IconPlus size={12} />}
                             <span>{preset.label}</span>
                           </button>
                         );
@@ -728,9 +699,13 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     className="lc4-muse-sheet-composer"
                     onClick={onOpenMemory}
                   >
-                    <span className="lc4-sheet-plus" aria-hidden="true">+</span>
+                    <span className="lc4-sheet-plus" aria-hidden="true">
+                      <IconPlus size={14} />
+                    </span>
                     <span className="lc4-sheet-placeholder">补一句新偏好或底线…</span>
-                    <span className="lc4-sheet-send" aria-hidden="true">↑</span>
+                    <span className="lc4-sheet-send" aria-hidden="true">
+                      <IconArrowUp size={14} />
+                    </span>
                   </button>
                 </div>
               </div>
@@ -740,7 +715,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SCREEN 4 · 你的 AI 懂你，我来找人（Boardy 草稿 × MCP 双视角 + 生态弧线收口）
+          SCREEN 4 · 你的 AI 懂你，我来找人（Boardy 草稿 × 黑曜石 MCP 终端 + 生态弧线收口）
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-white">
         <section
@@ -748,7 +723,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           id="home-mcp"
           aria-labelledby="home-mcp-h"
         >
-          <div className="lc4-luxury-split lc4-reveal" data-reveal>
+          <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
               <h2 id="home-mcp-h" className="lc4-h2-monument">
                 你的 AI 懂你，
@@ -762,7 +737,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               <div className="lc4-clean-steps lc4-mcp-steps">
                 {MCP_STEPS.map((st) => (
                   <div key={st.num} className="lc4-how-step-row is-static">
-                    <span className="lc4-how-step-num">{st.num}</span>
+                    <span className="lc4-how-step-num lc4-num">{st.num}</span>
                     <span className="lc4-how-step-copy">
                       <strong>{st.title}</strong>
                       <span>{st.body}</span>
@@ -774,18 +749,29 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               <div className="lc4-clean-cta-row">
                 <button
                   type="button"
-                  className={`lc4-muse-primary-btn lc4-sheen-btn ${copiedFlash ? 'is-copied-emerald' : ''}`}
+                  className={`lc4-muse-primary-btn lc4-inline-ic ${copiedFlash ? 'is-copied-emerald' : ''}`}
                   onClick={handleMcpCopy}
                 >
-                  {copiedFlash
-                    ? '已复制配置 ✓'
-                    : hasToken
-                      ? `复制 ${MCP_META[mcpTab].label} 配置`
-                      : '登录后获取密钥 →'}
+                  {copiedFlash ? (
+                    <>
+                      <IconCheck size={14} />
+                      <span>已复制配置</span>
+                    </>
+                  ) : hasToken ? (
+                    <>
+                      <IconCopy size={14} />
+                      <span>复制 {MCP_META[mcpTab].label} 配置</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>登录后获取密钥</span>
+                      <IconArrowRight size={14} />
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
-                  className="lc4-clean-secondary-btn"
+                  className="lc4-clean-secondary-btn lc4-inline-ic"
                   onClick={() => {
                     if (isVerified) {
                       onOpenConnect();
@@ -794,7 +780,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     }
                   }}
                 >
-                  导入 AI 画像 →
+                  <span>导入 AI 画像</span>
+                  <IconArrowRight size={14} />
                 </button>
               </div>
             </div>
@@ -814,19 +801,20 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       type="button"
                       role="tab"
                       aria-selected={mcpTab === id}
-                      className={`lc4-platform-pill ${mcpTab === id ? 'is-active' : ''}`}
+                      className={`lc4-platform-pill lc4-inline-ic ${mcpTab === id ? 'is-active' : ''}`}
                       onClick={() => setMcpTab(id)}
                     >
-                      {MCP_META[id].label}
+                      {MCP_META[id].renderIcon(13)}
+                      <span>{MCP_META[id].label}</span>
                     </button>
                   ))}
                 </div>
 
-                {/* Boardy-Crafted Dual-View Card: Human Draft Preview <-> MCP Config */}
+                {/* Boardy-Crafted Dual-View Card: Human Draft Preview <-> Obsidian MCP Terminal */}
                 <div className="lc4-boardy-draft-card">
                   <div className="lc4-draft-card-bar">
                     <span className="lc4-draft-bar-title">
-                      <MailOutlineSvg size={14} />
+                      <IconMail size={14} />
                       <span>给 LokaChat 分身的引荐画像</span>
                     </span>
                     <div className="lc4-draft-mode-switch" role="tablist" aria-label="切换预览模式">
@@ -876,18 +864,19 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
                   <div className="lc4-draft-foot">
                     <span className="lc4-draft-lock">
-                      <LockOutlineSvg size={13} />
+                      <IconLock size={13} />
                       <span>发出前先由你确认</span>
                     </span>
                     <button
                       type="button"
-                      className="lc4-mcp-foot-link"
+                      className="lc4-mcp-foot-link lc4-inline-ic"
                       onClick={() => {
                         if (isVerified) onOpenConnect();
                         else onStartRegister({ step: 1 });
                       }}
                     >
-                      连接与授权设置 ›
+                      <span>连接与授权设置</span>
+                      <IconChevronRight size={12} />
                     </button>
                   </div>
                 </div>
@@ -896,25 +885,39 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           </div>
 
           {/* Iconic Boardy-Style Closing Band with Vector Ecosystem Arc */}
-          <div className="lc4-closing-finale lc4-reveal" data-reveal>
+          <div className="lc4-closing-finale">
             <h3 className="lc4-closing-title">准备好见第一位了吗？</h3>
             <p className="lc4-closing-sub">说清你想见谁，剩下的交给分身。</p>
 
             <div className="lc4-ecosystem-arc" aria-label="支持接入的 AI 与协同工具">
-              <svg className="lc4-arc-track" viewBox="0 0 640 110" fill="none" aria-hidden="true">
+              <svg
+                className="lc4-arc-track"
+                viewBox="0 0 640 126"
+                preserveAspectRatio="none"
+                fill="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="lc4ArcFade" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#141518" stopOpacity="0" />
+                    <stop offset="16%" stopColor="#141518" stopOpacity="0.16" />
+                    <stop offset="84%" stopColor="#141518" stopOpacity="0.16" />
+                    <stop offset="100%" stopColor="#141518" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
                 <path
-                  d="M 42 22 Q 320 124 598 22"
-                  stroke="rgba(17, 19, 26, 0.14)"
+                  d="M 42 26 Q 320 128 598 26"
+                  stroke="url(#lc4ArcFade)"
                   strokeWidth="1.2"
                   strokeDasharray="4 6"
                 />
               </svg>
               <div className="lc4-arc-badges">
-                {ArcEcosystemBadges.map((b, idx) => (
+                {ARC_ECOSYSTEM_BADGES.map((b, idx) => (
                   <span
                     key={b.id}
                     className={`lc4-arc-badge is-pos-${idx}`}
-                    style={{ color: b.color }}
+                    style={{ '--badge-brand': b.brandColor } as React.CSSProperties}
                     title={b.label}
                     aria-label={b.label}
                   >
@@ -926,7 +929,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
             <button
               type="button"
-              className="lc4-muse-primary-btn lc4-closing-cta lc4-sheen-btn"
+              className="lc4-muse-primary-btn lc4-closing-cta lc4-inline-ic"
               onClick={() => {
                 if (isVerified) {
                   onScrollToTop();
@@ -935,7 +938,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 }
               }}
             >
-              {isVerified ? '回到顶部，开始找人 →' : '免费开始 →'}
+              <span>{isVerified ? '回到顶部，开始找人' : '免费开始'}</span>
+              <IconArrowRight size={14} />
             </button>
           </div>
         </section>

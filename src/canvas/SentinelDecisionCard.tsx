@@ -4,6 +4,13 @@ import {
   type MutualCcIntro,
   type TwinLoungeRound,
 } from './canvasApi';
+import {
+  IconArrowRight,
+  IconCheck,
+  IconChevronDown,
+  IconCopy,
+  IconShieldCheck as IconShield,
+} from './CanvasIcons';
 import { TwinParticleOrb } from './TwinParticleOrb';
 
 export interface ChatFeedItem {
@@ -140,53 +147,6 @@ function buildKvRows(moment: MomentCardData): KvRow[] {
     { label: '底线核验', value: shieldValue, tone: 'amber' },
   ];
 }
-
-const IconShield: React.FC<{ size?: number }> = ({ size = 12 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M8 1.8 2.8 4v3.9c0 3.25 2.2 5.6 5.2 6.4 3-.8 5.2-3.15 5.2-6.4V4L8 1.8Z"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    <path d="m5.8 8.1 1.5 1.5 3-3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconCheck: React.FC<{ size?: number }> = ({ size = 12 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="m3.4 8.4 3 3 6.2-6.4" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconArrowRight: React.FC<{ size?: number }> = ({ size = 14 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M3.2 8h9.2M8.8 4.2 12.6 8l-3.8 3.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconChevronDown: React.FC<{ open?: boolean }> = ({ open }) => (
-  <svg
-    width={12}
-    height={12}
-    viewBox="0 0 16 16"
-    fill="none"
-    aria-hidden="true"
-    style={{
-      transform: open ? 'rotate(180deg)' : 'none',
-      transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-    }}
-  >
-    <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconCopy: React.FC = () => (
-  <svg width={12} height={12} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="5.4" y="5.4" width="7.8" height="7.8" rx="1.6" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M10.4 5.4V3.8a1.4 1.4 0 0 0-1.4-1.4H3.8a1.4 1.4 0 0 0-1.4 1.4V9a1.4 1.4 0 0 0 1.4 1.4h1.6" stroke="currentColor" strokeWidth="1.3" />
-  </svg>
-);
 
 const ShieldBlock: React.FC<{
   text: string;

@@ -27,6 +27,18 @@ import {
   type TwinMemorySnapshot,
   type UserBackgroundInput,
 } from './canvasApi';
+import {
+  BrandLokaChatMark,
+  HeroTrustAvatarStack,
+  IconArrowDown,
+  IconArrowRight,
+  IconArrowUp,
+  IconCheck,
+  IconClose,
+  IconMail,
+  IconPlus,
+  IconShieldCheck,
+} from './CanvasIcons';
 import { getTwinSkill, TWIN_SKILLS, type TwinSkillId } from './twinSkills';
 import { type ImportedAiProfile } from './AIProfileImporter';
 import {
@@ -136,15 +148,6 @@ const HERO_PLACEHOLDERS = [
   '未挂简历的 AI 推理架构师',
   '擅长 0 到 1 商业化的联创',
   '交付过百万台硬件的负责人',
-] as const;
-
-const HERO_TRUST_AVATARS = [
-  { char: '陈', bg: '#E0E7FF', ink: '#3730A3' },
-  { char: 'S', bg: '#DCFCE7', ink: '#166534' },
-  { char: '林', bg: '#FEF3C7', ink: '#92400E' },
-  { char: 'M', bg: '#EDE9FE', ink: '#5B21B6' },
-  { char: '周', bg: '#E0F2FE', ink: '#075985' },
-  { char: 'E', bg: '#FCE7F3', ink: '#9D174D' },
 ] as const;
 
 const DEFAULT_SUGGESTIONS: ReadonlyArray<{
@@ -365,79 +368,6 @@ function fallbackExecCopy(text: string): boolean {
     return false;
   }
 }
-
-/* ── Minimal Precision SVG Icons ── */
-const BrandMark: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" aria-hidden="true">
-    <circle cx="7.2" cy="9" r="4.1" stroke="#FFFFFF" strokeWidth="1.5" />
-    <circle cx="10.8" cy="9" r="4.1" stroke="rgba(147,197,253,0.95)" strokeWidth="1.5" />
-  </svg>
-);
-
-const IconPlusMini: React.FC = () => (
-  <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
-  </svg>
-);
-
-const IconArrowUp: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M8 12.6V3.6M4.2 7.2 8 3.4l3.8 3.8" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconArrowRight: React.FC<{ size?: number }> = ({ size = 14 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M3.2 8h9.2M8.8 4.2 12.6 8l-3.8 3.8" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconChevronDown: React.FC<{ open?: boolean }> = ({ open }) => (
-  <svg
-    width={11}
-    height={11}
-    viewBox="0 0 16 16"
-    fill="none"
-    aria-hidden="true"
-    style={{
-      transform: open ? 'rotate(180deg)' : 'none',
-      transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-    }}
-  >
-    <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconClose: React.FC<{ size?: number }> = ({ size = 14 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
-  </svg>
-);
-
-const IconShield: React.FC<{ size?: number }> = ({ size = 12 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M8 1.8 2.8 4v3.9c0 3.25 2.2 5.6 5.2 6.4 3-.8 5.2-3.15 5.2-6.4V4L8 1.8Z"
-      stroke="currentColor"
-      strokeWidth="1.35"
-      strokeLinejoin="round"
-    />
-    <path d="m5.8 8.1 1.5 1.5 3-3.1" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconCheck: React.FC<{ size?: number }> = ({ size = 12 }) => (
-  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="m3.4 8.4 3 3 6.2-6.4" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconMailMini: React.FC = () => (
-  <svg width={12} height={12} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect x="2" y="3.5" width="12" height="9" rx="1.7" stroke="currentColor" strokeWidth="1.35" />
-    <path d="m2.6 4.4 5.4 4 5.4-4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
 
 /* ── Clean Fresh-Start Demo Bootstrap (?fresh=1 or ?demo=1 resets local demo state once) ── */
 function consumeFreshDemoQueryFlag(): boolean {
@@ -2795,7 +2725,7 @@ export const SingleCanvasApp: React.FC = () => {
               aria-label="LokaChat 主画布"
             >
               <span className="lc4-brand-mark" aria-hidden="true">
-                <BrandMark size={15} />
+                <BrandLokaChatMark size={16} tone="onDark" />
               </span>
               <span className="lc4-brand-name">LokaChat</span>
             </button>
@@ -2850,7 +2780,7 @@ export const SingleCanvasApp: React.FC = () => {
                 aria-label="新对话"
                 title="开启新对话"
               >
-                <IconPlusMini />
+                <IconPlus size={14} />
                 <span className="lc4-top-btn-label">新对话</span>
               </button>
             )}
@@ -3099,7 +3029,7 @@ export const SingleCanvasApp: React.FC = () => {
                       {msg.receipt && (
                         <div className={`lc4-muse-receipt-bar is-${msg.receipt.kind} ${msg.receipt.undone ? 'is-undone' : ''}`}>
                           <span className="lc4-muse-receipt-main">
-                            {msg.receipt.kind === 'boundary' ? <IconShield size={12} /> : <IconCheck size={12} />}
+                            {msg.receipt.kind === 'boundary' ? <IconShieldCheck size={12} /> : <IconCheck size={12} />}
                             <span>{msg.receipt.undone ? '已撤销' : msg.receipt.label}</span>
                           </span>
                           {!msg.receipt.undone && (
@@ -3252,7 +3182,7 @@ export const SingleCanvasApp: React.FC = () => {
                     aria-haspopup="menu"
                     onClick={() => setSkillPopoverOpen((v) => !v)}
                   >
-                    <IconPlusMini />
+                    <IconPlus size={15} />
                   </button>
                 ) : (
                   <span className="lc4-skill-active-chip">
@@ -3370,7 +3300,7 @@ export const SingleCanvasApp: React.FC = () => {
             {canvasPhase === 'horizon' ? (
               <button
                 type="submit"
-                className="lc4-hero-intro-cta lc4-sheen-btn"
+                className="lc4-hero-intro-cta lc4-inline-ic"
               >
                 <span>
                   {composerText.trim()
@@ -3379,9 +3309,7 @@ export const SingleCanvasApp: React.FC = () => {
                       ? '试找一位'
                       : '免费开始'}
                 </span>
-                <span className="lc4-hero-cta-circle" aria-hidden="true">
-                  <IconArrowRight size={13} />
-                </span>
+                <IconArrowRight size={14} />
               </button>
             ) : (
               <button
@@ -3390,7 +3318,7 @@ export const SingleCanvasApp: React.FC = () => {
                 disabled={!composerText.trim()}
                 aria-label="发送给分身"
               >
-                <IconArrowUp size={15} />
+                <IconArrowUp size={16} />
               </button>
             )}
           </form>
@@ -3419,19 +3347,9 @@ export const SingleCanvasApp: React.FC = () => {
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-foot-block">
             <div className="lc4-boardy-proof-stack" aria-label="全球分身网络信任背书">
-              <div className="lc4-proof-avatars" aria-hidden="true">
-                {HERO_TRUST_AVATARS.map((av) => (
-                  <span
-                    key={av.char}
-                    className="lc4-proof-av"
-                    style={{ background: av.bg, color: av.ink }}
-                  >
-                    {av.char}
-                  </span>
-                ))}
-              </div>
+              <HeroTrustAvatarStack />
               <p className="lc4-proof-copy">
-                <strong>400,000+</strong> 位创始人与投资人 · 24h 完成 <strong>2,053</strong> 次双盲引荐 · 双方同意前不公开身份
+                <strong className="lc4-num">400,000+</strong> 位创始人与投资人 · 24h 完成 <strong className="lc4-num">2,053</strong> 次双盲引荐 · 双方同意前不公开身份
               </p>
             </div>
 
@@ -3460,17 +3378,18 @@ export const SingleCanvasApp: React.FC = () => {
             <div className="lc4-scroll-cue-bar">
               <button
                 type="button"
-                className="lc4-scroll-cue"
+                className="lc4-scroll-cue lc4-inline-ic"
                 onClick={() =>
                   document.getElementById('home-boardy')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                看引荐流程 ↓
+                <span>看引荐流程</span>
+                <IconArrowDown size={12} />
               </button>
-              <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
+              <span className="lc4-opt-dot" aria-hidden="true" />
               <button
                 type="button"
-                className="lc4-scroll-cue is-accent"
+                className="lc4-scroll-cue is-accent lc4-inline-ic"
                 onClick={() => {
                   setOnboardingModal({
                     open: true,
@@ -3479,7 +3398,8 @@ export const SingleCanvasApp: React.FC = () => {
                   });
                 }}
               >
-                {isVerified ? '修改找人目标 →' : '创建分身 →'}
+                <span>{isVerified ? '修改找人目标' : '创建分身'}</span>
+                <IconArrowRight size={12} />
               </button>
             </div>
           </div>
@@ -3711,7 +3631,7 @@ export const SingleCanvasApp: React.FC = () => {
 
               <div className="lc4-live-intro-preview" aria-label="双人引荐信实时预览">
                 <div className="lc4-lip-head">
-                  <IconMailMini />
+                  <IconMail size={13} />
                   <span>引荐信实时预览</span>
                 </div>
                 <p>

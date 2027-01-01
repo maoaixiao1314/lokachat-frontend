@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { IconArrowRight } from './CanvasIcons';
 import { TwinParticleOrb } from './TwinParticleOrb';
 
 export interface GlobeHorizonProps {
@@ -165,7 +166,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Pre-baked 16x16 crisp luminous continent dot sprite (Boardy-sharp white stippling) */
+/** Pre-baked 16x16 sharp star-chart continent dot sprite */
 function createDotSprite(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const off = document.createElement('canvas');
@@ -173,19 +174,20 @@ function createDotSprite(): HTMLCanvasElement | null {
   off.height = 16;
   const c = off.getContext('2d');
   if (!c) return null;
-  const grad = c.createRadialGradient(8, 8, 2.8, 8, 8, 7.2);
+  const grad = c.createRadialGradient(8, 8, 2.0, 8, 8, 6.2);
   grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  grad.addColorStop(0.68, 'rgba(248, 250, 255, 0.96)');
-  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  grad.addColorStop(0.55, 'rgba(248, 250, 252, 0.94)');
+  grad.addColorStop(0.82, 'rgba(226, 232, 240, 0.35)');
+  grad.addColorStop(1, 'rgba(226, 232, 240, 0)');
   c.fillStyle = grad;
   c.beginPath();
-  c.arc(8, 8, 7.2, 0, Math.PI * 2);
+  c.arc(8, 8, 6.2, 0, Math.PI * 2);
   c.fill();
   return off;
 }
 
-const DESKTOP_DOTS = buildContinentSphere(7800);
-const MOBILE_DOTS = buildContinentSphere(4200);
+const DESKTOP_DOTS = buildContinentSphere(9200);
+const MOBILE_DOTS = buildContinentSphere(4600);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
 export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
@@ -308,17 +310,17 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       const topPadding = Math.min(20, height * 0.06);
       const cy = isFull ? height * 0.5 : radius + topPadding;
 
-      // 1. Clean Subtle Royal-Indigo Atmospheric Rim Halo
-      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.09);
-      outerHalo.addColorStop(0, 'rgba(79, 70, 229, 0.22)');
-      outerHalo.addColorStop(0.5, 'rgba(99, 102, 241, 0.08)');
-      outerHalo.addColorStop(1, 'rgba(79, 70, 229, 0)');
+      // 1. Razor-Thin Neutral Contact Shadow (Zero violet/blue halo bleed onto warm porcelain!)
+      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.992, cx, cy, radius * 1.028);
+      outerHalo.addColorStop(0, 'rgba(15, 23, 42, 0.08)');
+      outerHalo.addColorStop(0.35, 'rgba(30, 41, 59, 0.03)');
+      outerHalo.addColorStop(1, 'rgba(15, 23, 42, 0)');
       ctx.fillStyle = outerHalo;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.09, isFull ? 0 : Math.PI, Math.PI * 2, false);
+      ctx.arc(cx, cy, radius * 1.028, isFull ? 0 : Math.PI, Math.PI * 2, false);
       ctx.fill();
 
-      // 2. Solid Luminous Royal-Indigo Sphere Dome / Full Globe
+      // 2. Architectural Midnight Slate / Obsidian Sculptural Sphere (Zero violet cast!)
       ctx.save();
       ctx.beginPath();
       if (isFull) {
@@ -331,35 +333,37 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       ctx.closePath();
 
       const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.16,
-        cy - radius * (isFull ? 0.42 : 0.86),
-        radius * 0.04,
-        cx,
-        cy - radius * (isFull ? 0.04 : 0.1),
-        radius * 1.06,
+        cx - radius * 0.18,
+        cy - radius * (isFull ? 0.44 : 0.9),
+        radius * 0.02,
+        cx + radius * 0.04,
+        cy - radius * (isFull ? 0.02 : 0.08),
+        radius * 1.04,
       );
-      sphereGrad.addColorStop(0, '#7C86FF');
-      sphereGrad.addColorStop(0.24, '#5B62F6');
-      sphereGrad.addColorStop(0.62, '#4338CA');
-      sphereGrad.addColorStop(1, '#231D72');
+      sphereGrad.addColorStop(0, '#3A4A63');
+      sphereGrad.addColorStop(0.22, '#253349');
+      sphereGrad.addColorStop(0.52, '#172133');
+      sphereGrad.addColorStop(0.82, '#0F172A');
+      sphereGrad.addColorStop(1, '#090E1A');
       ctx.fillStyle = sphereGrad;
       ctx.fill();
       ctx.clip();
 
-      // Crisp Fresnel rim sheen
-      const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.86, cx, cy, radius * 1.003);
-      fresnel.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      fresnel.addColorStop(0.75, 'rgba(224, 231, 255, 0.28)');
-      fresnel.addColorStop(0.96, 'rgba(255, 255, 255, 0.72)');
-      fresnel.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+      // Subtle Ice-Silver Fresnel Refraction + Clean Dark Rim Lock
+      const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.89, cx, cy, radius * 1.001);
+      fresnel.addColorStop(0, 'rgba(186, 210, 240, 0)');
+      fresnel.addColorStop(0.72, 'rgba(186, 210, 240, 0.11)');
+      fresnel.addColorStop(0.93, 'rgba(226, 236, 248, 0.24)');
+      fresnel.addColorStop(0.985, 'rgba(241, 245, 249, 0.10)');
+      fresnel.addColorStop(1, 'rgba(15, 23, 42, 0.35)');
       ctx.fillStyle = fresnel;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle 15-degree latitude/longitude hairline graticule (6% white)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.lineWidth = 0.75;
+      // Subtle Architectural Hairline Graticule
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.045)';
+      ctx.lineWidth = 0.65;
       for (let latDeg = 15; latDeg <= 75; latDeg += 20) {
         ctx.beginPath();
         let started = false;
@@ -393,19 +397,20 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
         const depth = rp.z;
         if (dot.isLand) {
-          const alpha = Math.min(1, 0.46 + depth * 0.58);
-          const sz = (3.4 + depth * 2.5) * (isMobile ? 0.88 : 1);
+          const depthCurve = Math.pow(depth, 0.72);
+          const alpha = Math.min(0.96, 0.2 + depthCurve * 0.76);
+          const sz = (2.2 + depth * 1.9) * (isMobile ? 0.9 : 1);
           if (sprite) {
             ctx.globalAlpha = alpha;
             ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
           } else {
             ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-            ctx.fillRect(sx - 1.2, sy - 1.2, 2.4, 2.4);
+            ctx.fillRect(sx - 1, sy - 1, 2, 2);
           }
         } else {
-          ctx.globalAlpha = 0.09 + depth * 0.07;
-          ctx.fillStyle = '#E0E7FF';
-          ctx.fillRect(sx - 0.65, sy - 0.65, 1.3, 1.3);
+          ctx.globalAlpha = 0.06 + depth * 0.06;
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillRect(sx - 0.55, sy - 0.55, 1.1, 1.1);
         }
       }
       ctx.globalAlpha = 1;
@@ -438,13 +443,13 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
         }
         if (!anyVisible) continue;
 
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 0.9;
         for (let s = 0; s < arcSteps; s += 1) {
           const p0 = arcPts[s];
           const p1 = arcPts[s + 1];
           if (!p0.visible || !p1.visible) continue;
           const avgZ = (p0.z + p1.z) * 0.5;
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(avgZ > 0 ? 0.18 + avgZ * 0.24 : 0.06).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(203, 213, 225, ${(avgZ > 0 ? 0.1 + avgZ * 0.16 : 0.03).toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
@@ -465,11 +470,14 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
             if (!p0.visible || !p1.visible) continue;
             const segT = (s + 0.5) / arcSteps;
             const prog = Math.max(0, Math.min(1, (segT - tailStart) / (headT - tailStart + 0.001)));
-            const alpha = Math.pow(prog, 1.4) * 0.88;
-            ctx.strokeStyle = prog > 0.72
-              ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
-              : `rgba(165, 180, 252, ${alpha.toFixed(3)})`;
-            ctx.lineWidth = 1.4 + prog * 1.0;
+            const alpha = Math.pow(prog, 1.45) * 0.78;
+            ctx.strokeStyle =
+              prog > 0.78
+                ? `rgba(255, 252, 247, ${alpha.toFixed(3)})`
+                : prog > 0.45
+                  ? `rgba(219, 234, 254, ${(alpha * 0.9).toFixed(3)})`
+                  : `rgba(125, 177, 232, ${(alpha * 0.65).toFixed(3)})`;
+            ctx.lineWidth = 0.9 + prog * 1.15;
             ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(p0.x, p0.y);
@@ -479,20 +487,20 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
           const hp = arcPts[Math.min(arcSteps, Math.round(headT * arcSteps))];
           if (hp && hp.visible && hp.z > 0) {
-            const glow = ctx.createRadialGradient(hp.x, hp.y, 0.5, hp.x, hp.y, 9);
+            const glow = ctx.createRadialGradient(hp.x, hp.y, 0.5, hp.x, hp.y, 7.5);
             glow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-            glow.addColorStop(0.45, 'rgba(199, 210, 254, 0.6)');
-            glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            glow.addColorStop(0.38, 'rgba(186, 220, 255, 0.48)');
+            glow.addColorStop(1, 'rgba(147, 197, 253, 0)');
             ctx.fillStyle = glow;
             ctx.beginPath();
-            ctx.arc(hp.x, hp.y, 9, 0, Math.PI * 2);
+            ctx.arc(hp.x, hp.y, 7.5, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
         }
       }
 
-      // 5. City Double-Ring Pulses on Canvas + Frosted DOM Chinese Pills (Zero React setState!)
+      // 5. City Double-Ring Pulses on Canvas + Frosted Warm-Porcelain DOM Pills
       const visibleCities: Array<{ idx: number; sx: number; sy: number; z: number; alpha: number }> = [];
       for (let i = 0; i < CITY_VECTORS.length; i += 1) {
         const rp = rotatePoint(CITY_VECTORS[i], yaw, pitch);
@@ -506,18 +514,29 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
         if (alpha > 0.02 && inBounds) {
           visibleCities.push({ idx: i, sx, sy, z: rp.z, alpha });
           const pulse = reducedMotion ? 0.5 : (elapsedSec * 0.56 + i * 0.37) % 1;
-          const isEmeraldPulse = i % 3 === 0;
-          const ringRgb = isEmeraldPulse ? '16, 185, 129' : '255, 255, 255';
 
-          ctx.strokeStyle = `rgba(${ringRgb}, ${((1 - pulse) * 0.48 * alpha).toFixed(3)})`;
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = `rgba(226, 238, 255, ${((1 - pulse) * 0.42 * alpha).toFixed(3)})`;
+          ctx.lineWidth = 1.0;
           ctx.beginPath();
-          ctx.arc(sx, sy, 4 + pulse * 14, 0, Math.PI * 2);
+          ctx.arc(sx, sy, 3.5 + pulse * 12.5, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(3)})`;
+          ctx.fillStyle = `rgba(186, 220, 255, ${(0.2 * alpha).toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+          ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (i % 3 === 0) {
+            ctx.strokeStyle = `rgba(52, 211, 153, ${(0.34 * alpha).toFixed(3)})`;
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.96 * alpha).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -719,9 +738,10 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
             ) : (
               <span className="lc4-globe-live-text">
                 <strong>{currentItem.from}</strong>
-                <span> → </span>
+                <IconArrowRight size={12} className="lc4-globe-arrow" />
                 <strong>{currentItem.to}</strong>
-                <span> · {currentItem.detail}</span>
+                <span className="lc4-opt-dot" aria-hidden="true" />
+                <span>{currentItem.detail}</span>
               </span>
             )}
           </div>
