@@ -6,9 +6,11 @@ import {
 } from './canvasApi';
 import {
   IconArrowRight,
+  IconArrowUpRight,
   IconCheck,
   IconChevronDown,
   IconCopy,
+  IconMail,
   IconShieldCheck as IconShield,
 } from './CanvasIcons';
 import { TwinParticleOrb } from './TwinParticleOrb';
@@ -630,7 +632,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
           <div className="lc4-slim-fill" style={{ width: `${outreachPct}%` }} />
         </div>
         <div className="lc4-muse-outreach-inner">
-          <div className="lc4-muse-outreach-title">正在生成正式双人引荐信</div>
+          <div className="lc4-muse-outreach-title">正在由分身居中发出双人引荐信</div>
           <ul className="lc4-outreach-steps is-compact">
             <li className="is-done">
               <span className="lc4-os-icon"><IconCheck size={11} /></span>
@@ -640,13 +642,13 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               <span className="lc4-os-icon">
                 {mission.outreachStep >= 2 ? <IconCheck size={11} /> : <i />}
               </span>
-              <span>双方均已同意本次引荐</span>
+              <span>双方均已独立同意本次引荐</span>
             </li>
             <li className={mission.outreachStep >= 3 ? 'is-done' : mission.outreachStep === 2 ? 'is-active' : ''}>
               <span className="lc4-os-icon">
                 {mission.outreachStep >= 3 ? <IconCheck size={11} /> : <i />}
               </span>
-              <span>正在解锁真实姓名与邮箱</span>
+              <span>正在向双方收件箱同时发信并抄送彼此</span>
             </li>
           </ul>
         </div>
@@ -654,7 +656,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
     );
   }
 
-  /* Stage 5: Immutable Boardy Double Opt-In Warm Intro Email (Locked Sender Snapshot!) */
+  /* Stage 5: Authentic Boardy Double Opt-In Warm Intro Sent Receipt (No mailto cold-email, no Tinder "Next" bar!) */
   if (mission.phase === 'confirmed' && moment && mission.ccIntro) {
     const peerEmailResolved = resolvePeerEmail(moment, mission.ccIntro);
     const lockedSenderName = mission.confirmedSenderName || senderDisplayName;
@@ -669,118 +671,146 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
       : moment.prepTopics
         ? [moment.prepTopics[0].title, moment.prepTopics[1].title]
         : ['目前最关键的合作切入点是什么？', '未来 6 个月最看重的里程碑是什么？'];
-    const mailtoBody = `${moment.peer.name} 你好，\r\n\r\n我是 ${lockedSenderName}（${lockedSenderBio}），刚刚通过双方分身完成双盲引荐。期待直接围绕以下两点交流：\r\n1. ${topics[0]}\r\n2. ${topics[1]}\r\n\r\n祝好，\r\n${lockedSenderName}`;
-    // RFC 6068 compliant mailto: preserve '@' via encodeURI
-    const mailtoHref = peerEmailResolved
-      ? `mailto:${encodeURI(peerEmailResolved)}?subject=${encodeURIComponent(
-          introSubject,
-        )}&body=${encodeURIComponent(mailtoBody)}`
-      : '';
+
+    const resolveInboxUrl = (email?: string): { url: string; label: string } | null => {
+      const domain = (email || '').trim().toLowerCase().split('@')[1] || '';
+      if (domain === 'gmail.com' || domain === 'googlemail.com') {
+        return { url: 'https://mail.google.com/mail/u/0/#inbox', label: '前往 Gmail 查收' };
+      }
+      if (domain === 'outlook.com' || domain === 'hotmail.com' || domain === 'live.com') {
+        return { url: 'https://outlook.live.com/mail/', label: '前往 Outlook 查收' };
+      }
+      if (domain === 'icloud.com' || domain === 'me.com') {
+        return { url: 'https://www.icloud.com/mail/', label: '前往 iCloud 邮箱' };
+      }
+      if (domain === 'qq.com') {
+        return { url: 'https://mail.qq.com/', label: '前往 QQ 邮箱查收' };
+      }
+      if (domain === '163.com') {
+        return { url: 'https://mail.163.com/', label: '前往网易邮箱查收' };
+      }
+      return null;
+    };
+    const inboxTarget = resolveInboxUrl(lockedSenderEmail);
 
     return (
-      <div className="lc4-muse-task-card">
-        <div className="lc4-muse-confirmed">
-          <div className="lc4-letter-top">
-            <span className="lc4-emerald-badge">
-              <IconCheck size={12} />
-              <span>
-                {mission.isDemoSend
-                  ? '演示预览 · 双人引荐信草稿已就绪'
-                  : '双方已同意 · 正式双人引荐信已发出'}
-              </span>
-            </span>
-          </div>
-
-          <dl className="lc4-email-meta-sheet">
-            <div className="lc4-em-row">
-              <dt>抄送双方</dt>
-              <dd className="lc4-lkv-inline">
-                <span className="lc4-em-recipients">
-                  <strong>{lockedSenderEmail ? `${lockedSenderName} (${lockedSenderEmail})` : lockedSenderName}</strong>
-                  <span className="lc4-em-sep">与</span>
-                  <span className="lc4-mono-val">
-                    {peerEmailResolved || '待对方解锁邮箱'}
-                  </span>
+      <>
+        <div className="lc4-muse-task-card">
+          <div className="lc4-muse-confirmed">
+            <div className="lc4-letter-top">
+              <span className="lc4-emerald-badge">
+                <IconCheck size={12} />
+                <span>
+                  {mission.isDemoSend
+                    ? '双方已同意 · 双人引荐信已发出（演示回执）'
+                    : '双方已同意 · 已向双方收件箱发出双人引荐信'}
                 </span>
-                {peerEmailResolved && (
-                  <button
-                    type="button"
-                    className={`lc4-mini-pill-btn ${copiedFlag ? 'is-accent' : ''}`}
-                    onClick={() => void triggerCopy(peerEmailResolved, '已复制对方邮箱')}
-                  >
-                    {copiedFlag ? <IconCheck size={12} /> : <IconCopy />}
-                    <span>{copiedFlag ? '已复制' : '复制邮箱'}</span>
-                  </button>
-                )}
-              </dd>
+              </span>
             </div>
-            <div className="lc4-em-row">
-              <dt>主题</dt>
-              <dd className="lc4-em-subject">{introSubject}</dd>
+
+            <dl className="lc4-email-meta-sheet">
+              <div className="lc4-em-row">
+                <dt>发件人</dt>
+                <dd className="lc4-em-from">
+                  <strong>{twinName}</strong>
+                  <span className="lc4-mono-val">&lt;intro@lokachat.ai&gt;</span>
+                </dd>
+              </div>
+              <div className="lc4-em-row">
+                <dt>同时抄送</dt>
+                <dd className="lc4-lkv-inline">
+                  <span className="lc4-em-recipients">
+                    <strong>{lockedSenderEmail ? `${lockedSenderName} (${lockedSenderEmail})` : lockedSenderName}</strong>
+                    <span className="lc4-em-sep">与</span>
+                    <span className="lc4-mono-val">
+                      {peerEmailResolved || '待对方解锁邮箱'}
+                    </span>
+                  </span>
+                  {peerEmailResolved && (
+                    <button
+                      type="button"
+                      className={`lc4-mini-pill-btn ${copiedFlag ? 'is-accent' : ''}`}
+                      onClick={() => void triggerCopy(peerEmailResolved, '已复制对方邮箱')}
+                    >
+                      {copiedFlag ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                      <span>{copiedFlag ? '已复制' : '复制对方邮箱'}</span>
+                    </button>
+                  )}
+                </dd>
+              </div>
+              <div className="lc4-em-row">
+                <dt>主题</dt>
+                <dd className="lc4-em-subject">{introSubject}</dd>
+              </div>
+            </dl>
+
+            <div className="lc4-email-body">
+              <p>{introParaOne}</p>
+              <p>{introParaTwo}</p>
             </div>
-          </dl>
 
-          <div className="lc4-email-body">
-            <p>{introParaOne}</p>
-            <p>{introParaTwo}</p>
-          </div>
-
-          <div className="lc4-letter-questions">
-            <div className="lc4-lq-label">建议开场 2 个话题</div>
-            <div className="lc4-lq-list">
-              {topics.map((q, idx) => (
-                <div key={idx} className="lc4-lq-row">
-                  <span className="lc4-step-num">0{idx + 1}</span>
-                  <span>{q}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="lc4-muse-sentinel-actions">
-            <button
-              type="button"
-              className="lc4-muse-skip-btn"
-              disabled={mission.busy}
-              onClick={() => onNextCandidate(msgId, mission)}
-            >
-              再找下一位
-            </button>
-            {peerEmailResolved ? (
-              <a className="lc4-muse-primary-outline-btn lc4-muse-approve-btn lc4-mailto-link" href={mailtoHref}>
-                <span>打开邮件直接开聊</span>
-                <IconArrowRight size={14} />
-              </a>
-            ) : (
-              <button type="button" className="lc4-muse-skip-btn lc4-muse-approve-btn" disabled>
-                待对方解锁邮箱
-              </button>
-            )}
-          </div>
-
-          {onFeedbackConfirmed && (
-            <div className="lc4-confirmed-feedback">
-              <span>这次引荐是否对口？</span>
-              <div className="lc4-confirmed-fb-btns">
-                <button
-                  type="button"
-                  className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'spot_on' ? 'is-selected' : ''}`}
-                  onClick={() => onFeedbackConfirmed(msgId, mission, 'spot_on')}
-                >
-                  {mission.qualityFeedback === 'spot_on' ? '已记录：很对口' : '很对口，多推这类'}
-                </button>
-                <button
-                  type="button"
-                  className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'off_target' ? 'is-selected' : ''}`}
-                  onClick={() => onFeedbackConfirmed(msgId, mission, 'off_target')}
-                >
-                  {mission.qualityFeedback === 'off_target' ? '已记录：微调标准' : '偏了，微调标准'}
-                </button>
+            <div className="lc4-letter-questions">
+              <div className="lc4-lq-label">信中附带 2 个开场话题</div>
+              <div className="lc4-lq-list">
+                {topics.map((q, idx) => (
+                  <div key={idx} className="lc4-lq-row">
+                    <span className="lc4-step-num lc4-num">0{idx + 1}</span>
+                    <span>{q}</span>
+                  </div>
+                ))}
               </div>
             </div>
-          )}
+
+            <div className="lc4-inbox-delivery-note" role="status">
+              <div className="lc4-inbox-note-main">
+                <IconMail size={14} />
+                <span>
+                  {mission.isDemoSend
+                    ? '正式环境下分身会直接把这封信送进你们俩的收件箱，在邮件里「回复全部」即可直接开聊。'
+                    : '这封引荐信已送达你们两位的收件箱，在邮件里直接「回复全部（Reply All）」即可自然开聊。'}
+                </span>
+              </div>
+              {inboxTarget && (
+                <a
+                  className="lc4-inbox-open-link lc4-inline-ic"
+                  href={inboxTarget.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>{inboxTarget.label}</span>
+                  <IconArrowUpRight size={12} />
+                </a>
+              )}
+            </div>
+
+            {onFeedbackConfirmed && (
+              <div className="lc4-confirmed-feedback">
+                <span>这次引荐是否对口？</span>
+                <div className="lc4-confirmed-fb-btns">
+                  <button
+                    type="button"
+                    className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'spot_on' ? 'is-selected' : ''}`}
+                    onClick={() => onFeedbackConfirmed(msgId, mission, 'spot_on')}
+                  >
+                    {mission.qualityFeedback === 'spot_on' ? '已记录：很对口' : '很对口，多推这类'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'off_target' ? 'is-selected' : ''}`}
+                    onClick={() => onFeedbackConfirmed(msgId, mission, 'off_target')}
+                  >
+                    {mission.qualityFeedback === 'off_target' ? '已记录：微调标准' : '偏了，微调标准'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+
+        <p className="lc4-confirmed-closing-prose">
+          引荐信已由我发出并抄送你和 {moment.peer.name}，去收件箱直接「回复全部」就能顺畅开聊。想继续找下一位，直接在下方告诉我即可。
+        </p>
+      </>
     );
   }
 

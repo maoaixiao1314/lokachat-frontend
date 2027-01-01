@@ -9635,6 +9635,61 @@ button:hover .lc4-ic:last-child {
   background: linear-gradient(180deg, #2E3037 0%, #202227 100%);
 }
 
+/* Authentic Boardy "Twin Sent Intro to Both Inboxes" Delivery Note & Calm Closing Prose */
+.lc4-em-from {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lc4-em-from strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.lc4-inbox-delivery-note {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.lc4-inbox-note-main {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+.lc4-inbox-note-main .lc4-ic {
+  margin-top: 3px;
+  color: var(--accent-emerald);
+}
+.lc4-inbox-open-link {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-cobalt);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.lc4-inbox-open-link:hover {
+  color: var(--accent-cobalt-hover);
+  text-decoration: underline;
+}
+.lc4-confirmed-closing-prose {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--ink-reading);
+  max-width: 600px;
+}
+
 @media (max-width: 680px) {
   .lc4-topbar-anchors {
     display: none;
