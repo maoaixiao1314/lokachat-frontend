@@ -2783,8 +2783,8 @@ export const SingleCanvasApp: React.FC = () => {
               {(
                 [
                   { id: 'twin', target: 'home-twin', label: '分身' },
-                  { id: 'boardy', target: 'home-boardy', label: '找人' },
-                  { id: 'mcp', target: 'home-mcp', label: 'MCP' },
+                  { id: 'boardy', target: 'home-boardy', label: '引荐' },
+                  { id: 'mcp', target: 'home-mcp', label: '接入 AI' },
                 ] as const
               ).map((item) => (
                 <button
@@ -3376,7 +3376,7 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-twin')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                分身与找人 ↓
+                看看它是怎么帮你的 ↓
               </button>
               <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
               <button
@@ -3386,7 +3386,7 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-mcp')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                开放 MCP →
+                接入常用 AI →
               </button>
             </div>
           </div>
