@@ -600,25 +600,6 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
           </ul>
 
           <div className="lc4-muse-sentinel-actions">
-            {mission.guestUrl && (
-              <>
-                <a
-                  href={mission.guestUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lc4-muse-skip-btn lc4-mailto-link"
-                >
-                  打开对方确认页 ↗
-                </a>
-                <button
-                  type="button"
-                  className="lc4-muse-skip-btn"
-                  onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
-                >
-                  {copiedFlag ? '已复制链接' : '复制确认链接'}
-                </button>
-              </>
-            )}
             {onWithdrawWaiting && (
               <button
                 type="button"
@@ -652,6 +633,30 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               )
             )}
           </div>
+
+          {mission.guestUrl && (
+            <div className="lc4-waiting-util-bar">
+              <span className="lc4-waiting-util-label">对方免注册双盲页</span>
+              <div className="lc4-waiting-util-links">
+                <a
+                  href={mission.guestUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lc4-waiting-util-link"
+                >
+                  新标签打开预览 ↗
+                </a>
+                <span className="lc4-waiting-util-dot" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className="lc4-waiting-util-link"
+                  onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
+                >
+                  {copiedFlag ? '已复制链接 ✓' : '复制确认链接'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );

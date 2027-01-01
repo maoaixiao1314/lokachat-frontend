@@ -1365,6 +1365,7 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
 .lc4-muse-sentinel-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1380,8 +1381,9 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   align-items: center;
   justify-content: center;
   gap: 7px;
+  line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 6px 18px rgba(0, 100, 224, 0.22);
   transition: background 150ms ease;
 }
 .lc4-cobalt-pill:hover:not(:disabled) { background: var(--accent-cobalt-hover); }
@@ -1401,12 +1403,17 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   align-items: center;
   justify-content: center;
   gap: 7px;
+  line-height: 1;
   white-space: nowrap;
+  text-decoration: none;
   transition: opacity 150ms ease;
 }
 .lc4-muse-primary-outline-btn:hover { opacity: 0.9; }
 
-.lc4-muse-approve-btn { flex: 1; }
+.lc4-muse-approve-btn {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 
 .lc4-muse-skip-btn {
   height: 44px;
@@ -1417,7 +1424,13 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   color: var(--ink-secondary);
   font-size: 13.5px;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 1;
   white-space: nowrap;
+  text-decoration: none;
   flex-shrink: 0;
   transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
 }
@@ -1425,6 +1438,42 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   border-color: var(--ink-primary);
   color: var(--ink-primary);
   background: var(--bg-inset);
+}
+
+/* Quiet Secondary Utility Row for Waiting-Peer Guest Link (Zero Button Overflow!) */
+.lc4-waiting-util-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+.lc4-waiting-util-label {
+  color: var(--ink-faint);
+}
+.lc4-waiting-util-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.lc4-waiting-util-link {
+  color: var(--accent-cobalt);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.3;
+  transition: opacity 140ms ease;
+}
+.lc4-waiting-util-link:hover {
+  text-decoration: underline;
+}
+.lc4-waiting-util-dot {
+  color: rgba(13, 17, 23, 0.24);
 }
 
 /* Outreach & Confirmed Boardy Double Opt-In Intro Email */
@@ -3199,7 +3248,7 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   padding: 0 20px;
 }
 
-/* ── AI Profile Importer (ChatGPT / Claude -> Twin DNA) ── */
+/* ── AI Profile Importer (Claude / Codex / ChatGPT -> 1-Click Twin DNA) ── */
 .lc4-ai-import-box {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -3208,6 +3257,69 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.lc4-ai-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lc4-ai-source-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: rgba(13, 17, 23, 0.045);
+}
+.lc4-ai-source-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.lc4-ai-source-pill:hover {
+  color: var(--ink-primary);
+}
+.lc4-ai-source-pill.is-active {
+  background: #FFFFFF;
+  color: var(--ink-primary);
+  box-shadow: 0 1px 3px rgba(13, 17, 23, 0.08);
+}
+.lc4-ai-prompt-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lc4-ai-prompt-preview span {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+.lc4-ai-prompt-preview pre {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid var(--line-soft);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.lc4-ob-imported-badge {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-emerald-bg);
+  border: 1px solid var(--accent-emerald-border);
+  color: var(--accent-emerald);
+  font-size: 12.5px;
+  font-weight: 500;
 }
 .lc4-ai-import-head {
   display: flex;

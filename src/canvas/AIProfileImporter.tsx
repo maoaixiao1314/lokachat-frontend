@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { copyTextWithFallback } from './canvasStorage';
 
+export type AiImportSource = 'claude' | 'codex' | 'chatgpt';
+
 export interface ImportedAiProfile {
   displayName?: string;
   bio: string;
@@ -10,15 +12,47 @@ export interface ImportedAiProfile {
 
 export interface AIProfileImporterProps {
   compact?: boolean;
+  defaultExpanded?: boolean;
   onApplyProfile: (profile: ImportedAiProfile) => void;
   onNotify?: (msg: string) => void;
 }
 
-const AI_INTRO_INSTRUCTION = `请根据我们平时的对话，帮我整理一段给个人分身使用的简洁自我介绍，按下面 4 行格式输出（不要加多余解释）：
+const SOURCE_CONFIG: Record<
+  AiImportSource,
+  {
+    label: string;
+    hint: string;
+    prompt: string;
+  }
+> = {
+  claude: {
+    label: 'Claude',
+    hint: '适合 Claude / Claude Code，直接读取历史记忆与对话',
+    prompt: `请根据你对我的了解和我们平时的对话，帮我整理一份导入 LokaChat 个人分身的精炼画像，严格按下面 4 行格式输出（不要加开场白或多余解释）：
 称呼：
-一句话介绍（我在做什么与核心优势，60 字内）：
-希望结识的人与硬条件：
-沟通底线（绝不提前透露或绝对排除的对象）：`;
+一句话介绍（我在做什么、当前阶段与核心优势，60 字内）：
+希望结识的人与硬条件（用分号分隔）：
+沟通底线（绝不提前透露或绝对排除的对象，用分号分隔）：`,
+  },
+  codex: {
+    label: 'Codex',
+    hint: '适合 Codex / 本地代码 Agent，结合近期项目与 README 自动总结',
+    prompt: `请结合我当前工作区近期做的项目、README、产品方向与技术栈，帮我总结一份导入 LokaChat 个人分身的精炼画像，严格按下面 4 行格式输出（纯文本，不要代码块或多余解释）：
+称呼：
+一句话介绍（我正在做的产品/技术方向与核心筹码，60 字内）：
+希望结识的人与硬条件（如客户/投资人/联创/人才，用分号分隔）：
+沟通底线（保密红线或排除对象，用分号分隔）：`,
+  },
+  chatgpt: {
+    label: 'ChatGPT',
+    hint: '适合 ChatGPT，直接提取你的长期记忆与个人背景',
+    prompt: `请结合你的 Memory 记忆和我们平时的对话，帮我整理一份导入 LokaChat 个人分身的精炼自我介绍，严格按下面 4 行格式输出（不要加多余解释）：
+称呼：
+一句话介绍（我在做什么、阶段与核心优势，60 字内）：
+希望结识的人与硬条件（用分号分隔）：
+沟通底线（绝不提前透露或绝对排除的对象，用分号分隔）：`,
+  },
+};
 
 function extractField(lines: string[], pattern: RegExp): string {
   for (const line of lines) {
@@ -43,7 +77,6 @@ export function parseAiImportedText(raw: string): ImportedAiProfile | null {
   const cleaned = raw.replace(/\r\n/g, '\n').trim();
   if (cleaned.length < 4) return null;
 
-  // Tolerate JSON paste/upload too
   if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
     try {
       const obj = JSON.parse(cleaned) as Record<string, unknown>;
@@ -87,7 +120,7 @@ export function parseAiImportedText(raw: string): ImportedAiProfile | null {
   );
   const prefRaw = extractField(
     lines,
-    /^(?:希望结识的人(?:与硬条件)?|想找|偏好|目标人选)[：:]\s*(.+)$/,
+    /^(?:希望结识的人(?:与硬条件)?(?:（[^）]*）)?|想找|偏好|目标人选)[：:]\s*(.+)$/,
   );
   const boundRaw = extractField(
     lines,
@@ -113,22 +146,27 @@ export function parseAiImportedText(raw: string): ImportedAiProfile | null {
 
 export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
   compact = false,
+  defaultExpanded = false,
   onApplyProfile,
   onNotify,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [source, setSource] = useState<AiImportSource>('claude');
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [copied, setCopied] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [parseError, setParseError] = useState('');
 
+  const activeCfg = SOURCE_CONFIG[source];
+
   const handleCopyInstruction = async () => {
-    const ok = await copyTextWithFallback(AI_INTRO_INSTRUCTION);
+    const ok = await copyTextWithFallback(activeCfg.prompt);
     if (ok) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-      onNotify?.('已复制提问口令，粘贴发给 ChatGPT 或 Claude 即可');
+      setExpanded(true);
+      window.setTimeout(() => setCopied(false), 1800);
+      onNotify?.(`已复制给 ${activeCfg.label} 的指令，发给它后把结果贴回来即可`);
     } else {
-      onNotify?.('请手动复制提问口令');
+      onNotify?.('请手动复制指令内容');
     }
   };
 
@@ -136,20 +174,20 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
     setParseError('');
     const parsed = parseAiImportedText(pasteText);
     if (!parsed) {
-      setParseError('未能识别有效简介，请直接粘贴 AI 生成的自我介绍内容（至少 4 个字）');
+      setParseError('未能识别有效简介，请粘贴 AI 生成的自我介绍内容（至少 4 个字）');
       return;
     }
     onApplyProfile(parsed);
     setExpanded(false);
     setPasteText('');
-    onNotify?.('已从外部 AI 导入你的背景与规则');
+    onNotify?.(`已从 ${activeCfg.label} 一键导入个人画像与偏好`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 200 * 1024) {
-      setParseError('文件过大，请选择 200KB 以内的文本或备份文件');
+      setParseError('文件过大，请选择 200KB 以内的文本或 Markdown 文件');
       return;
     }
     const reader = new FileReader();
@@ -168,8 +206,8 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
     <div className={`lc4-ai-import-box ${compact ? 'is-compact' : ''}`}>
       <div className="lc4-ai-import-head">
         <div className="lc4-ai-import-copy">
-          <strong>让 ChatGPT / Claude 快速介绍你</strong>
-          <span>不用从零手写，直接把你常用 AI 懂你的背景一键同步给分身</span>
+          <strong>发指令给 Claude / Codex / ChatGPT 一键导入</strong>
+          <span>不用手写背景，复制 1 条指令让最懂你的 AI 总结后贴回即可</span>
         </div>
         <button
           type="button"
@@ -181,24 +219,46 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
         </button>
       </div>
 
+      {/* Always-accessible 1-click source pills + copy button when expanded OR compact */}
+      <div className="lc4-ai-source-bar">
+        <div className="lc4-ai-source-tabs" role="tablist" aria-label="选择 AI 助手">
+          {(['claude', 'codex', 'chatgpt'] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={source === id}
+              className={`lc4-ai-source-pill ${source === id ? 'is-active' : ''}`}
+              onClick={() => {
+                setSource(id);
+                setCopied(false);
+              }}
+            >
+              {SOURCE_CONFIG[id].label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`lc4-mini-pill-btn ${copied ? 'is-accent' : ''}`}
+          onClick={() => void handleCopyInstruction()}
+        >
+          {copied ? `已复制 ${activeCfg.label} 指令 ✓` : `复制给 ${activeCfg.label} 的指令`}
+        </button>
+      </div>
+
       {expanded && (
         <div className="lc4-ai-import-body">
-          <div className="lc4-ai-import-step">
-            <span className="lc4-step-num">01</span>
-            <span>把提问口令发给你的 ChatGPT 或 Claude</span>
-            <button
-              type="button"
-              className={`lc4-mini-pill-btn ${copied ? 'is-accent' : ''}`}
-              onClick={() => void handleCopyInstruction()}
-            >
-              {copied ? '已复制口令' : '复制提问口令'}
-            </button>
+          <div className="lc4-ai-prompt-preview" aria-label="即将复制的指令预览">
+            <span>{activeCfg.hint}</span>
+            <pre>{activeCfg.prompt}</pre>
           </div>
 
           <div className="lc4-ai-import-step is-col">
             <div className="lc4-ai-import-step-top">
               <span className="lc4-step-num">02</span>
-              <span>粘贴 AI 回复内容（或导入 .md / .json）</span>
+              <span>粘贴 {activeCfg.label} 回复（或导入 MEMORY.md）</span>
               <label className="lc4-file-upload-link">
                 <span>选文件</span>
                 <input
@@ -218,7 +278,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
                 setPasteText(e.target.value);
                 if (parseError) setParseError('');
               }}
-              placeholder="粘贴 ChatGPT / Claude 生成的自我介绍，我会自动提取简介、偏好与底线…"
+              placeholder={`粘贴 ${activeCfg.label} 生成的 4 行结果，自动提取称呼、简介、偏好与底线…`}
               aria-label="粘贴外部 AI 生成的自我介绍"
             />
             {parseError && <p className="lc4-field-err">{parseError}</p>}
@@ -229,7 +289,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
                 disabled={!pasteText.trim()}
                 onClick={handleApply}
               >
-                识别并填入分身画像
+                识别并一键导入分身
               </button>
             </div>
           </div>

@@ -168,6 +168,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const [importedPrefs, setImportedPrefs] = useState<string[]>([]);
   const [importedBounds, setImportedBounds] = useState<string[]>([]);
+  const [importedOk, setImportedOk] = useState(false);
   const [weeklyCap, setWeeklyCap] = useState<1 | 3 | 5>(initialWeeklyCap || 3);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -206,6 +207,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (imported.boundaries.length > 0) {
       setImportedBounds((prev) => Array.from(new Set([...prev, ...imported.boundaries])).slice(0, 6));
     }
+    setImportedOk(true);
     setShowAiImport(false);
   };
 
@@ -653,7 +655,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   className="lc4-ob-back-link"
                   onClick={() => setShowAiImport((v) => !v)}
                 >
-                  {showAiImport ? '收起 AI 导入' : '从 ChatGPT / Claude 导入背景'}
+                  {showAiImport ? '收起 AI 导入' : '从 Claude / Codex / ChatGPT 导入'}
                 </button>
               )}
             </div>
@@ -670,13 +672,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           </form>
         )}
 
-        {/* ── STEP 03/03: Muse Twin Awakening + Cadence ── */}
+        {/* ── STEP 03/03: Muse Twin Awakening + 1-Click Claude/Codex/ChatGPT Profile Import ── */}
         {step === 3 && (
           <div className="lc4-ob-pane">
             <div className="lc4-ob-awake-orb">
               <TwinParticleOrb
                 variant="ink"
-                size={68}
+                size={62}
                 showRings
                 state="awakening"
                 ariaLabel="准备唤醒你的分身"
@@ -685,8 +687,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
             <h2 className="lc4-ob-title is-centered">唤醒你的专属分身</h2>
             <p className="lc4-ob-sub is-centered">
-              设定分身名字与每周引荐节奏，随时可在对话里一句话调整。
+              可直接发指令给 Claude / Codex / ChatGPT 一键导入你的信息，或手动填一句。
             </p>
+
+            {/* Front-and-center 1-click AI Instruction Importer (Claude / Codex / ChatGPT) */}
+            <AIProfileImporter
+              compact
+              onApplyProfile={handleApplyAiProfile}
+              onNotify={onNotify}
+            />
+
+            {importedOk && (
+              <div className="lc4-ob-imported-badge">
+                ✓ 已导入你的背景{importedPrefs.length + importedBounds.length > 0 ? `与 ${importedPrefs.length + importedBounds.length} 条记忆规则` : ''}
+              </div>
+            )}
 
             <div className="lc4-ob-single-field">
               <label htmlFor="lc4-ob-twin-name">分身名字</label>
