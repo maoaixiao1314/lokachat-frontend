@@ -32,9 +32,9 @@ const ARCS: ReadonlyArray<[number, number, number]> = [
 ];
 
 const LIVE_FEED_ITEMS = [
-  { from: '旧金山', to: '上海', detail: '核验后互换邮箱 · 硬科技领投直连' },
-  { from: '纽约', to: '伦敦', detail: '双分身过招完成 · 双向点头揭牌' },
-  { from: '新加坡', to: '东京', detail: '核验后互换邮箱 · 北美制造买方直连' },
+  { from: '旧金山', to: '上海', detail: '把一位硬科技创始人介绍给了领投合伙人' },
+  { from: '纽约', to: '伦敦', detail: '把一位产品负责人介绍给了连续创业者' },
+  { from: '新加坡', to: '东京', detail: '把一位制造企业买方介绍给了供应链负责人' },
 ] as const;
 
 interface Vec3 {
@@ -697,7 +697,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
             <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
           ) : (
             <span className="lc4-globe-live-text">
-              <strong>{currentItem.from}</strong> ↔ <strong>{currentItem.to}</strong> · {currentItem.detail}
+              刚刚在 <strong>{currentItem.from}</strong> 与 <strong>{currentItem.to}</strong> 之间，{currentItem.detail}。
             </span>
           )}
         </div>

@@ -2973,14 +2973,14 @@ export const SingleCanvasApp: React.FC = () => {
             </button>
 
             <h1 className="lc4-hero-title">
-              <span className="lc4-hero-line-1">匿名破圈，</span>
+              <span className="lc4-hero-line-1">告诉我你想见谁，</span>
               <br />
-              <span className="lc4-hero-line-2">只见对的人。</span>
+              <span className="lc4-hero-line-2">我来帮你介绍。</span>
             </h1>
             <p className="lc4-hero-sub">
               {matchingConfig.matchingPaused
-                ? '分身当前正在静修，随时可恢复自动匹配或直接开口找人。'
-                : '分身先私下过招，双向点头才揭牌。'}
+                ? '分身正在休息，随时可以恢复，或直接告诉我你想认识谁。'
+                : '你的个人 AI 分身。先替你确认合适，双方都愿意再正式引荐。'}
             </p>
           </div>
         )}
@@ -3379,7 +3379,7 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-twin')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                看看它是怎么帮你的 ↓
+                了解它怎么工作 ↓
               </button>
               <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
               <button
@@ -3389,7 +3389,7 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-mcp')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                接入常用 AI →
+                用常用 AI 调用 →
               </button>
             </div>
           </div>

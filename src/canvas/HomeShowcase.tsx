@@ -39,56 +39,56 @@ const MUSE_FEATURES: ReadonlyArray<{
 }> = [
   {
     id: 'memory',
-    title: '一句记底线',
-    body: '像跟身边副手交代规矩一样，点选或直说「只见拍板人」「先不报估值」。分身立刻锁进长期记忆，你随时可改、可抹除。',
-    backLabel: '记忆晶格 · 实时生效',
-    backMeta: '所有外联自动遵守',
+    title: '聊两句，它就懂你',
+    body: '像跟身边的助手说话一样，随口提一句「只见能直接做决定的人」或「先别提估值」。它会自然记下来，随时可以改，也可以忘掉。',
+    backLabel: '分身记忆 · 随时可改',
+    backMeta: '每次代聊都会遵守',
   },
   {
     id: 'privacy',
-    title: '未点头零泄露',
-    body: '在公开你的真实姓名、公司与工作邮箱之前，分身先私下核验对方意愿。双方各自点头的那一刻，才会揭牌。',
-    backLabel: '双盲护盾 · 默认开启',
-    backMeta: '估值与底价永不外泄',
+    title: '每一步，都由你点头',
+    body: '在把你的真实姓名、公司或邮箱告诉别人之前，分身会先确认对方真的合适。任何重要动作，都会先问过你。',
+    backLabel: '隐私保护 · 默认开启',
+    backMeta: '未经同意绝不公开',
   },
   {
     id: 'import',
-    title: '接住 AI 记忆',
-    body: '把你在 Claude、Codex 或 ChatGPT 里沉淀的背景一键汇入分身，省去反复自我介绍，十几秒就能替你出面。',
-    backLabel: '跨平台记忆汇入',
-    backMeta: '仅自己可见可删',
+    title: '带上你在其他 AI 里的背景',
+    body: '不用每次都重新写自我介绍。把你在 Claude、Codex 或 ChatGPT 里聊过的经历带过来，它十几秒就能了解你。',
+    backLabel: '外部 AI 记忆同步',
+    backMeta: '仅自己可见，随时可删',
   },
   {
     id: 'skills',
-    title: '越用越像你',
-    body: '今天先用它跨圈试探、筛掉中介；接下来自动约时间、跟进进展，都会从同一个分身自然长出来。',
-    backLabel: '分身能力插槽',
-    backMeta: '持续成长中',
+    title: '从找人开始，慢慢帮你做更多',
+    body: '现在先替你找到值得认识的人；接下来约时间、发跟进，都会在同一个窗口里自然用上。',
+    backLabel: '持续扩展的能力',
+    backMeta: '都在同一个对话框里',
   },
 ];
 
 const MEMORY_RULE_PRESETS = [
-  { label: '只见拍板人', reply: '记住了。过滤掉中间人与非决策层，只带能直聊拍板的人回来。' },
-  { label: '先不报估值', reply: '红线已锁进记忆。双方真人直聊前，绝不提前报估值或底价。' },
-  { label: '不要中介', reply: '收到。所有 FA 与融资中介试探，分身会在前两轮直接礼貌挡回。' },
-  { label: '先匿名聊', reply: '明白。未获你亲自点头前，隐去公司名、真实姓名与工作邮箱。' },
+  { label: '只见决策人', reply: '记住了。以后只帮你留意能直接做决定的人。' },
+  { label: '先别提估值', reply: '记住了。在你们本人聊之前，我不会提估值或底价。' },
+  { label: '不要中介', reply: '明白。遇到中介或转手介绍，我会替你直接婉拒。' },
+  { label: '先不公开姓名', reply: '放心。没经你同意之前，没人会知道你的名字和公司。' },
 ] as const;
 
 const IMPORT_SOURCES = [
   {
     id: 'claude',
     label: 'Claude',
-    summary: '「正在推进 AI 硬件小批量试产，近三个月重点接触北美硬科技领投合伙人，要求本人直聊、不经过中介。」',
+    summary: '「正在做 AI 硬件产品，刚完成小批量试产。近期想认识投过硬件量产的领投合伙人，希望能本人直接聊。」',
   },
   {
     id: 'codex',
     label: 'Codex',
-    summary: '「主导底层推理引擎架构与工程落地，正在寻找有大规模制造试点预算的企业买方或一线供应链负责人。」',
+    summary: '「负责底层模型推理引擎和工程落地，近期想认识有试点预算的制造企业负责人，聊聊真实产线合作。」',
   },
   {
     id: 'chatgpt',
     label: 'ChatGPT',
-    summary: '「具备从 0 到 1 产品化能力，寻找有 SaaS 商业化或出海退出经验、可全职共创的互补联合创始人。」',
+    summary: '「擅长产品与技术从 0 到 1 落地，正在找有 SaaS 商业化经验、愿意全职共创的联合创始人。」',
   },
 ] as const;
 
@@ -99,26 +99,26 @@ const BOARDY_STEPS: ReadonlyArray<{
 }> = [
   {
     num: '01',
-    title: '丢目标',
-    body: '不用知道对方名字，像给熟人发微信一样说清你在做什么、想见谁。',
+    title: '告诉我你在做什么',
+    body: '不用知道对方的名字，像给一位人脉很广的朋友发消息一样，说说你手头的事和想认识的人。',
   },
   {
     num: '02',
-    title: '双盲过招',
-    body: '分身先与对方分身在加密通道过招 4 轮，核验权限与诚意，未点头无人知道你是谁。',
+    title: '我先帮你确认合不合适',
+    body: '你的分身会先和对方分身私下聊几句，确认双方都合适。在这之前，没人知道你是谁。',
   },
   {
     num: '03',
-    title: '点头直连',
-    body: '双方各自确认值得见，毛玻璃立刻消融揭牌，双人引荐信直接落进邮箱。',
+    title: '你们都同意，我来介绍',
+    body: '两边都说可以见，一封体面的双人引荐信会直接发到你们邮箱。',
   },
 ];
 
 const VERIFICATION_ROUNDS = [
-  '第 1 轮 · 核验近期窗口',
-  '第 2 轮 · 确认本人直聊权',
-  '第 3 轮 · 守住估值红线',
-  '第 4 轮 · 双方契合度达标',
+  '确认对方近期关注方向',
+  '确认是否本人直接沟通',
+  '确认符合你的沟通要求',
+  '双方都很契合，准备问你意见',
 ] as const;
 
 interface ScenarioScript {
@@ -138,80 +138,80 @@ interface ScenarioScript {
 const SCENARIO_SCRIPTS: ReadonlyArray<ScenarioScript> = [
   {
     id: 'fundraising',
-    label: '找领投',
-    askShort: '硬科技量产领投，要求合伙人本人直聊。',
+    label: '投资人',
+    askShort: '投过硬件量产的领投合伙人，本人直接聊。',
     utterance: '我在做 AI 硬件，想认识近半年真的投过量产项目的领投合伙人',
-    userLine: '找投过量产硬科技的领投合伙人。',
-    twinCheckLine: '核验完毕：近期有美元额度，合伙人本人直聊上会。',
+    userLine: '我在做 AI 硬件，想认识最近投过量产项目的投资合伙人。',
+    twinCheckLine: '找到一位很契合的合伙人，最近就在看硬件量产，本人直接聊。',
     peerTitle: '北美硬科技基金合伙人',
     peerName: 'Alex Chen',
     peerEmail: 'alex@hardtech.vc',
     focusVal: 'AI 硬件量产',
-    modeVal: '本人直聊上会',
+    modeVal: '合伙人本人直聊',
   },
   {
     id: 'customer',
-    label: '企业买方',
-    askShort: '有今年试点预算的北美制造企业 VP。',
+    label: '企业客户',
+    askShort: '今年有试点预算的北美制造企业供应链负责人。',
     utterance: '想认识有试点预算的北美制造企业供应链负责人',
-    userLine: '找有试点预算的制造企业供应链买方。',
-    twinCheckLine: '核验完毕：Q2 已立项产线改造，采购负责人愿直接评估。',
+    userLine: '想认识今年有试点预算的制造企业供应链负责人。',
+    twinCheckLine: '找到一位北美制造集团 VP，这个季度就在评估产线智能化方案。',
     peerTitle: '北美制造集团供应链 VP',
     peerName: 'David Miller',
     peerEmail: 'd.miller@apexmfg.com',
     focusVal: '产线智能升级',
-    modeVal: '带预算直采',
+    modeVal: '负责人直接评估',
   },
   {
     id: 'talent',
     label: '核心人才',
-    askShort: '没挂简历、带过推理引擎落地的一线 CTO。',
+    askShort: '没挂简历、带过模型推理落地的一线 CTO。',
     utterance: '想找一位没挂简历、带过模型推理落地的一线 CTO',
-    userLine: '找没挂简历的底层推理架构 CTO。',
-    twinCheckLine: '核验完毕：目前在职看早期机会，愿意匿名先聊技术路线。',
+    userLine: '想认识一位带过底层推理落地、目前没在找工作的 CTO。',
+    twinCheckLine: '对方目前在职，但对早期 AI 硬件很感兴趣，愿意先匿名聊聊。',
     peerTitle: '前大厂推理架构负责人',
     peerName: 'Linus Zhou',
     peerEmail: 'linus@kernelcraft.io',
     focusVal: '端侧模型推理',
-    modeVal: '匿名私下沟通',
+    modeVal: '先匿名私下聊',
   },
   {
     id: 'cofounder',
-    label: '互补联创',
-    askShort: '有 SaaS 退出经验、擅长 0–1 商业化。',
+    label: '联合创始人',
+    askShort: '有 SaaS 商业化经验、愿意一起从 0 到 1 的搭档。',
     utterance: '想认识有 SaaS 商业化经验、愿意一起从 0 到 1 的联合创始人',
-    userLine: '找能补齐 0–1 商业化的联合创始人。',
-    twinCheckLine: '核验完毕：刚完成上家并购退出，正在看 AI 硬件方向全职共创。',
+    userLine: '想找一位擅长 0 到 1 商业化的联合创始人搭档。',
+    twinCheckLine: '找到一位刚完成上家并购退出的连续创业者，也在看 AI 硬件方向。',
     peerTitle: '连续创业者 · 商业化负责人',
     peerName: 'Rachel Lin',
     peerEmail: 'rachel@northstar.co',
-    focusVal: '欧美 GTM 增长',
+    focusVal: '欧美市场增长',
     modeVal: '全职联合共创',
   },
   {
     id: 'acquisition',
-    label: '战略并购',
-    askShort: '自有现金池，看工业软件标的。',
+    label: '并购买方',
+    askShort: '自有资金池，持续关注工业软件标的。',
     utterance: '想认识关注工业软件标的、自有资金池的战略并购买方',
-    userLine: '找自有资金池、关注工业软件的并购买方。',
-    twinCheckLine: '核验完毕：战略投资部今年重点收并购垂直工业软件团队。',
+    userLine: '想认识关注工业软件标的、有自有资金池的战略并购买方。',
+    twinCheckLine: '对方战投部今年重点看垂直工业软件团队，负责人愿意直接聊。',
     peerTitle: '工业集团战略并购总监',
     peerName: 'Marcus Weber',
     peerEmail: 'm.weber@kronos-ind.de',
     focusVal: '工业垂直软件',
-    modeVal: '自有资金直投',
+    modeVal: '战略方直接沟通',
   },
   {
     id: 'expert',
-    label: '一线操盘手',
-    askShort: '带过百万台消费硬件量产交付。',
+    label: '行业前辈',
+    askShort: '带过百万台消费硬件量产交付的一线负责人。',
     utterance: '想请教带过百万台消费硬件量产交付的一线负责人',
-    userLine: '找带过百万台硬件量产的一线操盘手。',
-    twinCheckLine: '核验完毕：刚完成出海百万台交付，愿意分享供应链排雷经验。',
+    userLine: '想请教一位带过百万台消费硬件量产交付的前辈。',
+    twinCheckLine: '找到一位刚完成百万台出海交付的硬件 VP，愿意抽半小时聊聊。',
     peerTitle: '消费硬件量产交付 VP',
     peerName: 'Kevin Wu',
     peerEmail: 'kevin@forgehardware.com',
-    focusVal: '百万台量产爬坡',
+    focusVal: '百万台量产交付',
     modeVal: '一线实战交流',
   },
 ];
@@ -233,43 +233,43 @@ const MCP_PLATFORMS: Record<
 > = {
   claude: {
     label: 'Claude',
-    pathHint: '终端执行（Claude Code），或写入 Claude Desktop → Settings → Developer → Edit Config',
-    ctaLabel: '接入 Claude',
-    userPrompt: '帮我找一位近半年投过 AI 硬件量产的领投合伙人，先别透露公司名。',
-    toolTag: 'find_match · 正在同步你的融资背景',
-    replyPrefix: '已同步背景，去寻 ',
-    highlightPhrase: '量产硬科技领投合伙人',
-    replySuffix: '；先隐公司名，合拍再请示你揭牌。',
+    pathHint: '在终端执行（Claude Code），或写入 Claude Desktop → Settings → Developer → Edit Config',
+    ctaLabel: '在 Claude 中接入',
+    userPrompt: '帮我找一位最近投过 AI 硬件量产的投资合伙人，先别提我公司名。',
+    toolTag: '正在同步背景并帮你找人',
+    replyPrefix: '收到，我已经知道你在做的方向了。这就去帮你找 ',
+    highlightPhrase: '投过硬件量产的领投合伙人',
+    replySuffix: '，先不透露你的公司，合适了马上问你。',
   },
   codex: {
     label: 'Codex',
-    pathHint: '终端执行下方两行命令（通过环境变量传入个人密钥）',
-    ctaLabel: '接入 Codex',
-    userPrompt: '代码跑通了，帮我找一位有今年试点预算的北美制造 VP 谈落地。',
-    toolTag: 'find_match · 正在筛掉非决策联系人',
-    replyPrefix: '已接单，定向筛查 ',
+    pathHint: '在终端执行下方两行命令（通过环境变量传入你的个人密钥）',
+    ctaLabel: '在 Codex 中接入',
+    userPrompt: '方案跑通了，帮我找一位今年有试点预算的北美制造 VP 聊聊。',
+    toolTag: '正在筛选有预算的决策人',
+    replyPrefix: '好的，不打断你写代码。我去帮你找 ',
     highlightPhrase: '有试点预算的制造企业 VP',
-    replySuffix: '；确认采购窗口后再把报告送回窗口。',
+    replySuffix: '，确认对方今年有采购计划后再告诉你。',
   },
   chatgpt: {
     label: 'ChatGPT',
-    pathHint: 'ChatGPT → Settings → Connectors（需开启 Developer mode）分别填入以下两项',
-    ctaLabel: '接入 ChatGPT',
-    userPrompt: '根据你对我的了解，帮我找一位擅长 0–1 商业化的联合创始人。',
-    toolTag: 'find_match · 正在匹配互补背景',
-    replyPrefix: '已带入你的长板，去寻 ',
-    highlightPhrase: '有 SaaS 退出经验的互补联创',
-    replySuffix: '；私下过招合拍后，由你决定要不要交换邮箱。',
+    pathHint: '打开 ChatGPT → Settings → Connectors（需开启 Developer mode）分别填入以下两项',
+    ctaLabel: '在 ChatGPT 中接入',
+    userPrompt: '你了解我现在的方向，帮我找一位擅长商业化的联合创始人吧。',
+    toolTag: '正在带入你的背景寻找合适搭档',
+    replyPrefix: '明白，不用你再写一遍自我介绍。我去帮你找 ',
+    highlightPhrase: '有 SaaS 商业化经验的联合创始人',
+    replySuffix: '，双方都合适再由你决定要不要见。',
   },
   cursor: {
     label: 'Cursor',
-    pathHint: '粘贴到项目 .cursor/mcp.json（或全局 ~/.cursor/mcp.json）保存即生效',
-    ctaLabel: '接入 Cursor',
-    userPrompt: '缺一位懂端侧推理加速的架构师，帮我在圈外悄悄找找人。',
-    toolTag: 'find_match · 正在圈外匿名探寻',
-    replyPrefix: '已派出分身，匿名接触 ',
-    highlightPhrase: '未挂简历的 AI 推理架构师',
-    replySuffix: '；摸清意向与空档期后立刻回报给你。',
+    pathHint: '粘贴到项目的 .cursor/mcp.json（或全局 ~/.cursor/mcp.json）保存即生效',
+    ctaLabel: '在 Cursor 中接入',
+    userPrompt: '团队缺一位懂端侧推理优化的架构师，帮我悄悄找找合适的人。',
+    toolTag: '正在私下为你寻找合适人选',
+    replyPrefix: '交给我。这就去私下联系 ',
+    highlightPhrase: '带过模型推理落地的核心架构师',
+    replySuffix: '，确认对方有意向聊再发给你看。',
   },
 };
 
@@ -367,11 +367,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   const museStageRef = useRef<HTMLDivElement | null>(null);
   const arenaStageRef = useRef<HTMLDivElement | null>(null);
 
-  // Zero-re-render rAF damped springs (k=0.14, d=0.78)
   useSpringVars(museStageRef, { maxRx: 3.5, maxRy: 4.0 });
   useSpringVars(arenaStageRef, { maxRx: 2.8, maxRy: 3.2 });
 
-  // Section 1 states
   const [activeMuseIdx, setActiveMuseIdx] = useState(0);
   const [memoryRules, setMemoryRules] = useState<boolean[]>([true, true, false, false]);
   const [rulePulseNonce, setRulePulseNonce] = useState(0);
@@ -383,23 +381,19 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   const [importSourceIdx, setImportSourceIdx] = useState(0);
   const [showImportDrawer, setShowImportDrawer] = useState(false);
 
-  // Section 2 states
   const [activeBoardyStep, setActiveBoardyStep] = useState(0);
   const [boardyPaused, setBoardyPaused] = useState(false);
   const [roundIdx, setRoundIdx] = useState(0);
   const [selectedScenarioIdx, setSelectedScenarioIdx] = useState(0);
 
-  // Section 3 states (2.4s live streaming playback)
   const [mcpTab, setMcpTab] = useState<HomeMcpPlatform>('claude');
   const [mcpViewMode, setMcpViewMode] = useState<'preview' | 'config'>('preview');
   const [streamPhase, setStreamPhase] = useState<'typing' | 'tool' | 'reply'>('reply');
   const [typedLen, setTypedLen] = useState(999);
   const [copiedConfigFlash, setCopiedConfigFlash] = useState(false);
 
-  // Section 4 CTA resonance hover
   const [ctaHover, setCtaHover] = useState(false);
 
-  // Scroll reveal + passive rAF kinetic --scroll-p
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -471,7 +465,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
     };
   }, []);
 
-  // Section 2 auto-paced 3-beat choreography
   useEffect(() => {
     if (boardyPaused || prefersReducedMotion()) return;
     const timer = window.setInterval(() => {
@@ -480,7 +473,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
     return () => window.clearInterval(timer);
   }, [boardyPaused]);
 
-  // Section 2 Step 2 rotating 4-round verification pill
   useEffect(() => {
     if (activeBoardyStep !== 1 || prefersReducedMotion()) return;
     const timer = window.setInterval(() => {
@@ -489,7 +481,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
     return () => window.clearInterval(timer);
   }, [activeBoardyStep]);
 
-  // Section 3 2.4s streaming playback whenever platform or viewMode switches
   useEffect(() => {
     if (mcpViewMode !== 'preview') return;
     const prompt = MCP_PLATFORMS[mcpTab].userPrompt;
@@ -539,7 +530,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       setMemoryReplyText(
         adding
           ? MEMORY_RULE_PRESETS[idx].reply
-          : `已忘掉「${MEMORY_RULE_PRESETS[idx].label}」，随时可以再加回来。`,
+          : `好的，我已经忘掉「${MEMORY_RULE_PRESETS[idx].label}」了，随时可以再告诉我。`,
       );
       return next;
     });
@@ -602,7 +593,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
   return (
     <div className="lc4-home-showcase" id="home-overview" ref={rootRef}>
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 1 · SPATIAL MULTI-LAYER PORCELAIN TWIN STAGE
+          SECTION 1 · META MUSE SPIRIT ("Take the busywork off your plate")
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-white">
         <section
@@ -613,10 +604,10 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
         >
           <div className="lc4-muse-header lc4-reveal" data-reveal>
             <h2 id="home-twin-h" className="lc4-h2-editorial">
-              先替你试探，再由你揭牌。
+              把认识前的琐事，交给它。
             </h2>
             <p>
-              记住你在做什么、想见谁，以及绝不提前透露的底线。聊两句就能交代清楚，剩下的由它先出面把关。
+              它会记住你在做什么、想认识什么样的人，以及哪些信息不能提前说。你只管专心做事，需要你点头时它自然会来问你。
             </p>
             <div className="lc4-muse-header-cta">
               <button
@@ -624,13 +615,12 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 className="lc4-muse-primary-btn lc4-sheen-btn"
                 onClick={isVerified ? onOpenMemory : onStartRegister}
               >
-                {isVerified ? '查看分身记忆' : '建立我的分身'}
+                {isVerified ? '看看它记住了什么' : '开始建立我的分身'}
               </button>
             </div>
           </div>
 
           <div className="lc4-muse-split lc4-reveal lc4-reveal-d1" data-reveal>
-            {/* Left: 4 hairline interactive tabs */}
             <div className="lc4-muse-accordion" role="tablist" aria-label="分身核心能力">
               {MUSE_FEATURES.map((item, idx) => {
                 const isOpen = activeMuseIdx === idx;
@@ -660,7 +650,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         {item.id === 'memory' && (
                           <button type="button" className="lc4-muse-circle-link" onClick={onOpenMemory}>
                             <span className="lc4-circle-arrow" aria-hidden="true">›</span>
-                            <span>打开完整分身记忆</span>
+                            <span>查看分身记住的内容</span>
                           </button>
                         )}
                         {item.id === 'privacy' && (
@@ -670,7 +660,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                             onClick={() => setPrivacyUnlockedDemo((v) => !v)}
                           >
                             <span className="lc4-circle-arrow" aria-hidden="true">›</span>
-                            <span>{privacyUnlockedDemo ? '切回匿名保护态' : '点这里模拟：双方点头后的揭牌瞬间'}</span>
+                            <span>{privacyUnlockedDemo ? '恢复保密预览' : '点这里试试：双方同意后的样子'}</span>
                           </button>
                         )}
                         {item.id === 'import' && (
@@ -680,7 +670,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                             onClick={() => setShowImportDrawer((prev) => !prev)}
                           >
                             <span className="lc4-circle-arrow" aria-hidden="true">›</span>
-                            <span>{showImportDrawer ? '收起导入面板' : '现在导入 Claude / Codex / ChatGPT 记忆'}</span>
+                            <span>{showImportDrawer ? '收起导入面板' : '从 Claude / Codex / ChatGPT 导入'}</span>
                           </button>
                         )}
                       </div>
@@ -690,11 +680,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               })}
             </div>
 
-            {/* Right: 3-Depth Spatial Porcelain Stage (Zero React setState tilt!) */}
             <div className="lc4-muse-stage" ref={museStageRef} aria-live="polite">
               <div className="lc4-stage-ambient-mesh" aria-hidden="true" />
 
-              {/* L2 Background Spatial Depth Card (0.55x inverse parallax) */}
               <div className="lc4-stage-back-card" aria-hidden="true">
                 <span className="lc4-back-card-dot" />
                 <div>
@@ -703,21 +691,20 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 </div>
               </div>
 
-              {/* L3 Foreground Interactive Glass Plane */}
               <div className="lc4-stage-tilt-plane" key={activeFeature.id}>
                 {activeFeature.id === 'memory' && (
                   <div className="lc4-stage-memory-scene lc4-stage-enter">
                     <div className="lc4-stage-chat-frame">
                       <div className="lc4-stage-twin-head">
                         <TwinParticleOrb size={48} showRings={false} state={memoryOrbState} />
-                        <span>{twinName} · 点击下方规则实时写入</span>
+                        <span>{twinName} · 点下面试试教它记住一件事</span>
                       </div>
                       <div className="lc4-stage-bubbles">
                         <div className="lc4-stage-bubble is-twin lc4-reply-sharpen" key={memoryReplyText}>
                           {memoryReplyText}
                         </div>
                       </div>
-                      <div className="lc4-rule-pills" role="group" aria-label="试玩记忆规则">
+                      <div className="lc4-rule-pills" role="group" aria-label="试玩记忆偏好">
                         {MEMORY_RULE_PRESETS.map((rule, rIdx) => {
                           const on = memoryRules[rIdx];
                           return (
@@ -735,11 +722,10 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       </div>
                     </div>
 
-                    {/* Floating 3D Memory Lattice Card (translateZ 32px) */}
                     <div className="lc4-stage-lattice-card">
                       <div className="lc4-lattice-head">
-                        <span>记忆晶格</span>
-                        <em>{memoryRules.filter(Boolean).length} / 4 已锁定</em>
+                        <span>记住的习惯</span>
+                        <em>{memoryRules.filter(Boolean).length} / 4 生效中</em>
                       </div>
                       <MemoryLatticeCanvas
                         activeRules={memoryRules}
@@ -753,10 +739,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
                 {activeFeature.id === 'privacy' && (
                   <div className="lc4-stage-privacy-scene lc4-stage-enter">
-                    {/* Floating Foreground Shield Badge */}
                     <div className={`lc4-floating-shield-chip ${privacyUnlockedDemo ? 'is-unlocked' : ''}`}>
                       <span className="lc4-shield-dot" aria-hidden="true" />
-                      <span>{privacyUnlockedDemo ? '双方点头 · 已揭牌' : '红线锁盾 · 生效中'}</span>
+                      <span>{privacyUnlockedDemo ? '双方都同意 · 已公开' : '隐私保护中'}</span>
                     </div>
 
                     <div
@@ -792,18 +777,18 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         )}
                       </div>
                       <strong>
-                        {privacyUnlockedDemo ? '双方已同意，信息为你揭牌' : '双方点头前，真实身份零泄露'}
+                        {privacyUnlockedDemo ? '双方都说可以见，已为你公开联系方式' : '你们都同意前，身份完全保密'}
                       </strong>
 
                       <div className="lc4-stage-trust-rows">
                         <PrivacyScanCanvas unlocked={privacyUnlockedDemo} />
 
                         <div className={`lc4-stage-trust-row ${privacyUnlockedDemo ? 'is-revealed' : ''}`}>
-                          <span>姓名与机构</span>
+                          <span>姓名与公司</span>
                           <div className="lc4-frost-slot">
                             <em className="lc4-real-val">Alex Chen · 硬科技基金</em>
                             <span className="lc4-frost-bar" aria-hidden="true">
-                              <i>匿名保密中</i>
+                              <i>暂时保密</i>
                             </span>
                           </div>
                         </div>
@@ -813,14 +798,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                           <div className="lc4-frost-slot">
                             <em className="lc4-real-val">alex@hardtech.vc</em>
                             <span className="lc4-frost-bar" aria-hidden="true">
-                              <i>点头后解锁</i>
+                              <i>双方同意后可见</i>
                             </span>
                           </div>
                         </div>
 
                         <div className="lc4-stage-trust-row is-locked-forever">
                           <span>估值与底价</span>
-                          <em>常驻锁死 · 绝不透露</em>
+                          <em>始终保密，绝不外泄</em>
                         </div>
                       </div>
 
@@ -830,7 +815,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                           className={`lc4-stage-blue-btn lc4-sheen-btn ${privacyUnlockedDemo ? 'is-done' : ''}`}
                           onClick={() => setPrivacyUnlockedDemo((v) => !v)}
                         >
-                          {privacyUnlockedDemo ? '双方已点头 · 点此重锁' : '模拟双方点头 · 液态揭牌'}
+                          {privacyUnlockedDemo ? '已发出引荐信 · 点此重置' : '点此模拟：双方都同意见面'}
                         </button>
                       </div>
                     </div>
@@ -860,11 +845,11 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       </div>
                     </div>
                     <div className="lc4-stage-import-note" key={activeImportSource.id}>
-                      <small>来自 {activeImportSource.label} 的背景摘要已汇入分身</small>
+                      <small>来自 {activeImportSource.label} 的背景</small>
                       <p>{activeImportSource.summary}</p>
                     </div>
                     <div className="lc4-stage-import-foot">
-                      <span>✓ 仅自己可见，随时可删</span>
+                      <span>✓ 仅你自己可见，随时可以删除</span>
                       <button
                         type="button"
                         className="lc4-stage-mini-blue lc4-sheen-btn"
@@ -880,27 +865,27 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   <div className="lc4-stage-chat-frame lc4-stage-enter">
                     <div className="lc4-stage-twin-head">
                       <TwinParticleOrb size={48} showRings={false} state="idle" />
-                      <span>{twinName} · 能力插槽</span>
+                      <span>{twinName} · 正在帮你做的事</span>
                     </div>
                     <div className="lc4-stage-skills-list">
                       <div className="lc4-stage-skill-item is-active">
                         <div>
-                          <strong>跨圈找对的人</strong>
-                          <span>私下过招 4 轮，双向点头再引荐</span>
+                          <strong>帮你认识对的人</strong>
+                          <span>先私下确认合适，双方同意再介绍</span>
                         </div>
                         <em>已开启</em>
                       </div>
                       <div className="lc4-stage-skill-item">
                         <div>
-                          <strong>长期记忆与红线</strong>
-                          <span>持续记住近况、偏好与绝不越界规则</span>
+                          <strong>记住你的习惯与偏好</strong>
+                          <span>聊过就会记得，随时能改能删</span>
                         </div>
                         <em>已开启</em>
                       </div>
                       <div className="lc4-stage-skill-item is-soon">
                         <div>
-                          <strong>邮件自动约时间</strong>
-                          <span>引荐成功后，自动协调双方空档</span>
+                          <strong>引荐后自动约时间</strong>
+                          <span>协调双方空档，直接发日程邀请</span>
                         </div>
                         <em>即将上线</em>
                       </div>
@@ -925,8 +910,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 2 · LOKACHAT SPATIAL DUAL-TWIN ENCRYPTED ARENA
-          (ZERO crude phone border! 3-zone spatial glass + 60fps Canvas)
+          SECTION 2 · BOARDY SPIRIT ("How an intro happens.")
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-tint">
         <section
@@ -940,9 +924,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           <div className="lc4-arena-top-bar lc4-reveal" data-reveal>
             <div className="lc4-arena-heading">
               <h2 id="home-boardy-h" className="lc4-h2-display">
-                不见面，先确认值得。
+                一次引荐，怎么发生。
               </h2>
-              <p>不挂牌、不群发冷邮件。两个分身先在暗处替双方把关，合适了再把名字交给你。</p>
+              <p>像给一位人脉很广的朋友发消息一样。剩下的，交给我。</p>
             </div>
 
             <div className="lc4-arena-step-tabs" role="tablist" aria-label="引荐三步">
@@ -980,7 +964,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
             </div>
           </div>
 
-          {/* 3-Zone Spatial Dual-Twin Arena (Zero Phone Border!) */}
           <div
             className={`lc4-arena-stage is-beat-${activeBoardyStep} lc4-reveal lc4-reveal-d1`}
             data-reveal
@@ -990,7 +973,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
             <div className="lc4-stage-ambient-mesh" aria-hidden="true" />
 
             <div className="lc4-arena-grid">
-              {/* Zone 1: Left Frameless Frosted Dialogue Card */}
               <div className="lc4-arena-glass-card is-dialogue" data-depth="1">
                 <div className="lc4-arena-card-head">
                   <TwinParticleOrb
@@ -1000,14 +982,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   />
                   <div>
                     <strong>{twinName}</strong>
-                    <span>你的专属分身</span>
+                    <span>你的个人 AI</span>
                   </div>
                 </div>
 
                 <div className="lc4-arena-msgs" key={activeScenario.id}>
                   <div className="lc4-arena-msg is-me">{activeScenario.userLine}</div>
                   <div className="lc4-arena-msg is-twin">
-                    明白。我先隐去你的身份，去圈外找对方分身私下过招。
+                    好，我先去帮你找找，和对方分身私下确认合适再告诉你。
                   </div>
                   {activeBoardyStep >= 1 && (
                     <div className="lc4-arena-msg is-twin lc4-blur-in">
@@ -1016,13 +998,12 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   )}
                   {activeBoardyStep === 2 && (
                     <div className="lc4-arena-msg is-emerald lc4-blur-in">
-                      双方都点头了。双人引荐信刚发到你们邮箱。
+                      对方也同意了，刚把双人引荐信发到你们邮箱。
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Zone 2: Center 60fps Dual-Twin Encrypted Light Field */}
               <div className="lc4-arena-center-bridge">
                 <div className="lc4-arena-orb-pair">
                   <div className="lc4-arena-orb-node">
@@ -1032,7 +1013,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       variant="ink"
                       state={activeBoardyStep === 1 ? 'speaking' : 'idle'}
                     />
-                    <span>己方分身</span>
+                    <span>你的分身</span>
                   </div>
                   <div className="lc4-arena-orb-node">
                     <TwinParticleOrb
@@ -1054,20 +1035,19 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   <i className="lc4-status-dot" aria-hidden="true" />
                   <span>
                     {activeBoardyStep === 0
-                      ? '发出匿名寻人信号'
+                      ? '正在帮你寻找合适的人'
                       : activeBoardyStep === 1
                         ? VERIFICATION_ROUNDS[roundIdx]
-                        : '双向点头 · 引荐信已发'}
+                        : '双方都同意 · 引荐信已发出'}
                   </span>
                 </div>
               </div>
 
-              {/* Zone 3: Right Dual Floating Cards (Ask + Frosted-to-Sharp Intro Reveal) */}
               <div className="lc4-arena-right-stack">
                 <div className="lc4-arena-glass-card is-ask-mini">
                   <div className="lc4-mini-head">
-                    <span>你的目标</span>
-                    <em>已加密脱敏</em>
+                    <span>你的需求</span>
+                    <em>仅分身可见</em>
                   </div>
                   <p>{activeScenario.askShort}</p>
                 </div>
@@ -1093,12 +1073,12 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       <span>
                         {activeBoardyStep === 2
                           ? activeScenario.peerEmail
-                          : '点击模拟：双向点头揭牌'}
+                          : '点此试试：双方都同意见面'}
                       </span>
                     </div>
                   </div>
                   <div className="lc4-intro-kv">
-                    <span>契合方向</span>
+                    <span>关注方向</span>
                     <strong>{activeScenario.focusVal}</strong>
                   </div>
                   <div className="lc4-intro-kv">
@@ -1107,15 +1087,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   </div>
                   <div className={`lc4-intro-foot ${activeBoardyStep === 2 ? 'is-done' : ''}`}>
                     {activeBoardyStep === 2
-                      ? '✓ 双方已点头 · 邮箱已解锁'
-                      : '双盲保护中 · 双方确认后揭牌'}
+                      ? '✓ 双方已同意，引荐信已发出'
+                      : '正在为双方确认是否合适'}
                   </div>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Bottom 6-Scenario Glass Dock (Clean porcelain pills, zero extra Canvas noise) */}
           <div className="lc4-scenario-dock lc4-reveal" data-reveal>
             <div className="lc4-dock-bar" role="tablist" aria-label="切换找人场景">
               {SCENARIO_SCRIPTS.map((sc, idx) => {
@@ -1145,7 +1124,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                   )
                 }
               >
-                立即去找 →
+                帮我找这位 →
               </button>
             </div>
           </div>
@@ -1153,7 +1132,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 3 · LIVE AI-MCP NEURAL BRIDGE & STREAMING PLAYGROUND
+          SECTION 3 · BOARDY SPIRIT ("Your AI knows you. I know people.")
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-white">
         <section
@@ -1165,38 +1144,39 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           <div className="lc4-boardy-split is-ai-bridge lc4-reveal" data-reveal>
             <div className="lc4-boardy-left">
               <h2 id="home-mcp-h" className="lc4-h2-editorial">
-                不切窗口，直派分身。
+                你的 AI 懂你。
+                <br />
+                我认识对的人。
               </h2>
               <p className="lc4-boardy-sub">
-                在 Claude、Codex、ChatGPT 或 Cursor 里直接开口，你的分身通过 MCP 在后台找人、把关、回报结果。
+                不用离开 Claude、Codex、ChatGPT 或 Cursor，直接让它们通过 MCP 联系你的分身。
               </p>
 
               <div className="lc4-boardy-steps is-static">
                 <div className="lc4-boardy-step-row is-plain">
                   <span className="lc4-boardy-step-num">01</span>
                   <div className="lc4-boardy-step-copy">
-                    <strong>常用 AI 已经懂你。</strong>
-                    <p>通过 MCP 连上分身，无需重复写自我介绍和筛选条件。</p>
+                    <strong>你的 AI 已经了解你在做什么。</strong>
+                    <p>连上 MCP 后，它直接替你把需求转给分身，不用重新解释背景。</p>
                   </div>
                 </div>
                 <div className="lc4-boardy-step-row is-plain">
                   <span className="lc4-boardy-step-num">02</span>
                   <div className="lc4-boardy-step-copy">
-                    <strong>底线与授权仍在你手里。</strong>
-                    <p>分身先匿名核验，没经你点头，绝不公开姓名与邮箱。</p>
+                    <strong>发出去之前，先给你把关。</strong>
+                    <p>没经你同意，任何个人信息都不会对外发送。</p>
                   </div>
                 </div>
                 <div className="lc4-boardy-step-row is-plain">
                   <span className="lc4-boardy-step-num">03</span>
                   <div className="lc4-boardy-step-copy">
-                    <strong>结论直接回到手边。</strong>
-                    <p>写代码或聊方案时不中断节奏，双方点头后引荐信直达邮箱。</p>
+                    <strong>剩下的交给我。</strong>
+                    <p>分身在后台找人、确认合适，双方都愿意后把引荐信发进你邮箱。</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Right: Spring Slider + 36px Canvas Dual-Strand Bridge + Live Streaming Card */}
             <div className="lc4-bridge-right">
               <div
                 className="lc4-platform-pill-bar is-sliding"
@@ -1219,7 +1199,6 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 ))}
               </div>
 
-              {/* 36px Dual-Strand Canvas MCP Bridge */}
               <div className="lc4-mcp-bridge-row" aria-hidden="true">
                 <span className="lc4-neural-node">{activePlatformMeta.label}</span>
                 <McpBridgeCanvas pulseKey={`${mcpTab}-${mcpViewMode}`} />
@@ -1237,7 +1216,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 <div className="lc4-bridge-card-bar">
                   <span>
                     {mcpViewMode === 'preview'
-                      ? `${activePlatformMeta.label} · 实时调用演示`
+                      ? `在 ${activePlatformMeta.label} 中调用分身`
                       : `${activePlatformMeta.label} · MCP 接入配置`}
                   </span>
                   <div className="lc4-bridge-mode-toggle">
@@ -1246,7 +1225,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       className={mcpViewMode === 'preview' ? 'is-on' : ''}
                       onClick={() => setMcpViewMode('preview')}
                     >
-                      实时演示
+                      示例效果
                     </button>
                     <button
                       type="button"
@@ -1280,7 +1259,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       <div className="lc4-live-reply-card lc4-blur-in">
                         <div className="lc4-live-reply-head">
                           <TwinParticleOrb size={22} showRings={false} state="idle" />
-                          <strong>{twinName} 回传</strong>
+                          <strong>{twinName} 回复</strong>
                         </div>
                         <p>
                           {activePlatformMeta.replyPrefix}
@@ -1293,8 +1272,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                     )}
 
                     <div className="lc4-bridge-card-foot">
-                      <span className="lc4-auth-lock-tag">🔒 需你亲自点头才揭牌</span>
-                      <span>通过 MCP 由 {activePlatformMeta.label} 发起</span>
+                      <span className="lc4-auth-lock-tag">🔒 没经你同意，不会公开身份</span>
+                      <span>由 {activePlatformMeta.label} 通过 MCP 发起</span>
                     </div>
                   </div>
                 ) : (
@@ -1338,7 +1317,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                       </div>
                     ) : (
                       <div className="lc4-home-mcp-code-wrap">
-                        {hasToken && <span className="lc4-home-code-mask-badge">前 6 后 4 脱敏</span>}
+                        {hasToken && <span className="lc4-home-code-mask-badge">预览脱敏</span>}
                         <pre className="lc4-bridge-code">
                           {mcpTab === 'claude' ? (
                             <>
@@ -1382,7 +1361,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         className="lc4-home-quiet-link"
                         onClick={onOpenConnect}
                       >
-                        完整连接抽屉 ›
+                        打开完整连接设置 ›
                       </button>
                     </div>
                   </div>
@@ -1421,7 +1400,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
       </div>
 
       {/* ══════════════════════════════════════════════════════════════
-          SECTION 4 · 120-PARTICLE GRAVITATIONAL CONSTELLATION FINALE
+          SECTION 4 · BOARDY SPIRIT ("Message me.")
           ══════════════════════════════════════════════════════════════ */}
       <div className="lc4-home-band is-tint is-closing-band">
         <section className="lc4-home-closing lc4-reveal" data-reveal aria-label="开始对话">
@@ -1435,9 +1414,9 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
             />
           </div>
           <h2 className="lc4-h2-display lc4-ink-gradient">
-            {isVerified ? '派出你的第一位分身。' : '派出你的第一位分身。'}
+            {isVerified ? '随时找我介绍。' : '跟我聊聊。'}
           </h2>
-          <p>你推进业务，试探交给它。</p>
+          <p>告诉我你在做什么，以及你最想认识谁。</p>
           <div className="lc4-home-closing-actions">
             <button
               type="button"
@@ -1446,7 +1425,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
               onMouseLeave={() => setCtaHover(false)}
               onClick={isVerified ? onScrollToTop : onStartRegister}
             >
-              {isVerified ? '立即开聊 →' : '建立我的分身 →'}
+              {isVerified ? '开始聊聊 →' : '建立我的分身 →'}
             </button>
           </div>
         </section>
@@ -1455,8 +1434,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
           <span>LokaChat · 你的个人 AI 分身</span>
           <div className="lc4-home-footer-links">
             <a href="#home-twin">分身能力</a>
-            <a href="#home-boardy">双盲引荐</a>
-            <a href="#home-mcp">接入 AI</a>
+            <a href="#home-boardy">引荐方式</a>
+            <a href="#home-mcp">接入常用 AI</a>
           </div>
         </footer>
       </div>
