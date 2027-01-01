@@ -49,6 +49,7 @@ import {
 import { ConnectDrawer, validateLinkedinUrl } from './ConnectDrawer';
 import { GlobeHorizon } from './GlobeHorizon';
 import { GuestCanvas } from './GuestCanvas';
+import { HomeShowcase } from './HomeShowcase';
 import {
   normalizeCompareKey,
   normalizeRuleText,
@@ -503,6 +504,8 @@ export const SingleCanvasApp: React.FC = () => {
 
   /* ── Topbar & Overlays (Single Priority Stack) ── */
   const [scrolled, setScrolled] = useState(false);
+  const [homeScrolledPastHero, setHomeScrolledPastHero] = useState(false);
+  const [activeHomeSection, setActiveHomeSection] = useState<'twin' | 'boardy' | 'mcp'>('twin');
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
   const [highlightRule, setHighlightRule] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -785,9 +788,24 @@ export const SingleCanvasApp: React.FC = () => {
     };
   }, []);
 
-  /* ── Scroll Shadow, Placeholder Rotation & OTP Countdown ── */
+  /* ── Scroll Shadow, Home Anchor Spy, Placeholder Rotation & OTP Countdown ── */
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 8);
+      setHomeScrolledPastHero(y > 420);
+      if (y > 420) {
+        const mcpEl = document.getElementById('home-mcp');
+        const boardyEl = document.getElementById('home-boardy');
+        if (mcpEl && mcpEl.getBoundingClientRect().top <= 160) {
+          setActiveHomeSection('mcp');
+        } else if (boardyEl && boardyEl.getBoundingClientRect().top <= 160) {
+          setActiveHomeSection('boardy');
+        } else {
+          setActiveHomeSection('twin');
+        }
+      }
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
@@ -912,10 +930,15 @@ export const SingleCanvasApp: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [canvasPhase, messages.length, scrollSignal]);
 
-  /* ── Capture FLIP Position Before Any Phase Switch ── */
+  /* ── Capture FLIP Position Before Any Phase Switch (Only when composer is inside viewport!) ── */
   const captureComposerPosition = useCallback(() => {
     if (composerWrapRef.current) {
-      prevComposerTopRef.current = composerWrapRef.current.getBoundingClientRect().top;
+      const top = composerWrapRef.current.getBoundingClientRect().top;
+      if (top >= 0 && top <= window.innerHeight) {
+        prevComposerTopRef.current = top;
+      } else {
+        prevComposerTopRef.current = null;
+      }
     }
   }, []);
 
@@ -2755,6 +2778,29 @@ export const SingleCanvasApp: React.FC = () => {
             )}
           </div>
 
+          {canvasPhase === 'horizon' && homeScrolledPastHero && (
+            <div className="lc4-topbar-anchors" aria-label="主页分区跳转">
+              {(
+                [
+                  { id: 'twin', target: 'home-twin', label: '分身' },
+                  { id: 'boardy', target: 'home-boardy', label: '找人' },
+                  { id: 'mcp', target: 'home-mcp', label: 'MCP' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`lc4-topbar-anchor ${activeHomeSection === item.id ? 'is-active' : ''}`}
+                  onClick={() =>
+                    document.getElementById(item.target)?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <nav className="lc4-topbar-right" aria-label="主导航">
             {messages.length > 0 && canvasPhase === 'stream' && (
               <button
@@ -2846,7 +2892,7 @@ export const SingleCanvasApp: React.FC = () => {
                       className="lc4-acc-item"
                       onClick={handleRestartFreshDemo}
                     >
-                      从注册重走完整演示
+                      重新引导设置
                     </button>
                     <button
                       type="button"
@@ -2871,7 +2917,7 @@ export const SingleCanvasApp: React.FC = () => {
                   }
                 }}
               >
-                {onboardingState.status !== 'completed' ? '注册 / 体验' : '绑定联络'}
+                {onboardingState.status !== 'completed' ? '唤醒分身' : '完善联络'}
               </button>
             )}
           </nav>
@@ -3314,12 +3360,63 @@ export const SingleCanvasApp: React.FC = () => {
           </div>
         )}
 
-        {/* Fixed-Anchor Rising 3D Cobalt Dot-Matrix Globe (Single RAF paused when overlay open!) */}
-        <GlobeHorizon
-          submerged={canvasPhase === 'stream'}
-          paused={Boolean(onboardingModal.open || activeDrawer || contactModalOpen)}
-          matchingPaused={matchingConfig.matchingPaused}
-        />
+        {/* Rising 3D Meta Muse Blue Continent Globe + First-Fold Dissolve Scroll Cue */}
+        {canvasPhase === 'horizon' && (
+          <div className="lc4-horizon-globe-stage">
+            <GlobeHorizon
+              submerged={false}
+              paused={Boolean(onboardingModal.open || activeDrawer || contactModalOpen)}
+              matchingPaused={matchingConfig.matchingPaused}
+            />
+            <div className="lc4-scroll-cue-bar">
+              <button
+                type="button"
+                className="lc4-scroll-cue"
+                onClick={() =>
+                  document.getElementById('home-twin')?.scrollIntoView({ behavior: 'smooth' })
+                }
+              >
+                分身与找人 ↓
+              </button>
+              <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
+              <button
+                type="button"
+                className="lc4-scroll-cue is-accent"
+                onClick={() =>
+                  document.getElementById('home-mcp')?.scrollIntoView({ behavior: 'smooth' })
+                }
+              >
+                开放 MCP →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Below-the-Fold Editorial Home Showcase (Twin Abilities · Double Opt-In · Open MCP) */}
+        {canvasPhase === 'horizon' && (
+          <HomeShowcase
+            twinName={twinName}
+            sessionToken={userProfile?.sessionToken}
+            isVerified={isVerified}
+            onStartScenario={(_sc, utterance, prompt) => {
+              void dispatchNewMission(utterance, prompt);
+            }}
+            onStartRegister={() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setOnboardingModal({ open: true, mode: isVerified ? 'recalibrate' : 'fresh' });
+            }}
+            onOpenMemory={() => setActiveDrawer('memory')}
+            onOpenConnect={() => setActiveDrawer('connect')}
+            onOpenBindContact={openBindModalDirect}
+            onApplyAiProfile={handleApplyAiProfile}
+            onCopyText={handleCopyText}
+            onNotify={showToast}
+            onScrollToTop={() => {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              window.setTimeout(() => composerInputRef.current?.focus({ preventScroll: true }), 320);
+            }}
+          />
+        )}
       </main>
 
       {/* ── Muse × Boardy 3-Step First-Run Awakening & Recalibration Guide ── */}

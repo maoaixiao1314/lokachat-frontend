@@ -3679,7 +3679,7 @@ export function getMcpConfigSnippet(
     ? maskToken
       ? `${cleanToken.slice(0, 6)}••••${cleanToken.slice(-4)}`
       : cleanToken
-    : '<完成联络绑定后自动填入>';
+    : '<YOUR_TOKEN>';
 
   if (client === 'chatgpt') {
     return `URL: ${endpoint}\nAuthorization: Bearer ${tokenVal}`;
