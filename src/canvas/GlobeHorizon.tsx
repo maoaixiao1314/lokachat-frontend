@@ -35,9 +35,9 @@ const ARCS: ReadonlyArray<[number, number, number]> = [
 ];
 
 const LIVE_FEED_ITEMS = [
-  { from: '旧金山', to: '上海', detail: '把一位硬科技创始人介绍给了领投合伙人' },
-  { from: '纽约', to: '伦敦', detail: '把一位产品负责人介绍给了连续创业者' },
-  { from: '新加坡', to: '东京', detail: '把一位制造企业买方介绍给了供应链负责人' },
+  { from: '旧金山', to: '上海', detail: '硬件创始人 × 领投合伙人' },
+  { from: '纽约', to: '伦敦', detail: '产品负责人 × 连续创业者' },
+  { from: '新加坡', to: '东京', detail: '制造企业 × 供应链 VP' },
 ] as const;
 
 interface Vec3 {
@@ -530,9 +530,9 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
       ctx.restore();
 
-      // Update frosted Chinese DOM city pills (at most 2 desktop / 1 mobile)
+      // Update frosted Chinese DOM city pills (at most 2 desktop / 2 front mobile)
       visibleCities.sort((a, b) => b.z - a.z);
-      const maxPills = isMobile ? 1 : 2;
+      const maxPills = isMobile ? 2 : 2;
       const shownIds = new Map<number, { sx: number; sy: number; alpha: number }>();
       for (let k = 0; k < Math.min(maxPills, visibleCities.length); k += 1) {
         const c = visibleCities[k];
@@ -721,14 +721,13 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           >
             <TwinParticleOrb variant="ink" size={22} showRings={false} state="frozen" />
             {matchingPaused ? (
-              <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
+              <span className="lc4-globe-live-text">自动匹配已暂停</span>
             ) : (
               <span className="lc4-globe-live-text">
-                <span>刚刚在 </span>
                 <strong>{currentItem.from}</strong>
-                <span> 与 </span>
+                <span> → </span>
                 <strong>{currentItem.to}</strong>
-                <span> 之间，{currentItem.detail}。</span>
+                <span> · {currentItem.detail}</span>
               </span>
             )}
           </div>

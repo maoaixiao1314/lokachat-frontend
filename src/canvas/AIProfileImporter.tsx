@@ -11,8 +11,10 @@ export interface ImportedAiProfile {
 }
 
 export interface AIProfileImporterProps {
+  variant?: 'collapsible' | 'embedded';
   compact?: boolean;
   defaultExpanded?: boolean;
+  submitLabel?: string;
   onApplyProfile: (profile: ImportedAiProfile) => void;
   onOpenMemory?: () => void;
   onNotify?: (msg: string) => void;
@@ -28,7 +30,7 @@ const SOURCE_CONFIG: Record<
 > = {
   claude: {
     label: 'Claude',
-    hint: '适合 Claude / Claude Code，提取历史记忆与对话背景',
+    hint: '发给 Claude / Claude Code，提取你的历史背景',
     prompt: `请根据你对我的了解和我们平时的对话，帮我整理一份导入 LokaChat 个人分身的精炼画像，严格按下面 4 行格式输出（不要加开场白或多余解释）：
 称呼：
 一句话介绍（我在做什么、当前阶段与核心优势，60 字内）：
@@ -37,7 +39,7 @@ const SOURCE_CONFIG: Record<
   },
   codex: {
     label: 'Codex',
-    hint: '适合 Codex / 本地代码 Agent，结合工作区项目与 README 总结',
+    hint: '发给 Codex / 本地代码 Agent，结合工作区总结',
     prompt: `请结合我当前工作区近期做的项目、README、产品方向与技术栈，帮我总结一份导入 LokaChat 个人分身的精炼画像，严格按下面 4 行格式输出（纯文本，不要代码块或多余解释）：
 称呼：
 一句话介绍（我正在做的产品/技术方向与核心筹码，60 字内）：
@@ -46,7 +48,7 @@ const SOURCE_CONFIG: Record<
   },
   chatgpt: {
     label: 'ChatGPT',
-    hint: '适合 ChatGPT，提取你的长期 Memory 与个人背景',
+    hint: '发给 ChatGPT，提取你的长期记忆与个人背景',
     prompt: `请结合你的 Memory 记忆和我们平时的对话，帮我整理一份导入 LokaChat 个人分身的精炼自我介绍，严格按下面 4 行格式输出（不要加多余解释）：
 称呼：
 一句话介绍（我在做什么、阶段与核心优势，60 字内）：
@@ -146,14 +148,17 @@ export function parseAiImportedText(raw: string): ImportedAiProfile | null {
 }
 
 export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
+  variant = 'collapsible',
   compact = false,
   defaultExpanded = false,
+  submitLabel,
   onApplyProfile,
   onOpenMemory,
   onNotify,
 }) => {
+  const isEmbedded = variant === 'embedded';
   const [source, setSource] = useState<AiImportSource>('claude');
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(isEmbedded ? true : defaultExpanded);
   const [copied, setCopied] = useState(false);
   const [synced, setSynced] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -167,7 +172,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
       setCopied(true);
       setExpanded(true);
       window.setTimeout(() => setCopied(false), 1800);
-      onNotify?.(`已复制 ${activeCfg.label} 指令，发给它后把结果贴回来即可`);
+      onNotify?.(`已复制 ${activeCfg.label} 指令，发给它后把 4 行结果贴回来`);
     } else {
       onNotify?.('请手动复制指令内容');
     }
@@ -177,14 +182,14 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
     setParseError('');
     const parsed = parseAiImportedText(pasteText);
     if (!parsed) {
-      setParseError('未能识别有效简介，请粘贴 AI 生成的自我介绍内容（至少 4 个字）');
+      setParseError('未识别到有效简介，请粘贴 AI 回复的 4 行结果（至少 4 个字）');
       return;
     }
     onApplyProfile(parsed);
     setSynced(true);
-    setExpanded(false);
+    if (!isEmbedded) setExpanded(false);
     setPasteText('');
-    onNotify?.(`已从 ${activeCfg.label} 一键同步个人画像到分身记忆`);
+    onNotify?.(`已从 ${activeCfg.label} 同步个人画像`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,12 +211,89 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
     e.target.value = '';
   };
 
+  /* ── Embedded Mode: Zero Nested Card, Zero Double Collapse, Single-Screen Fit ── */
+  if (isEmbedded) {
+    return (
+      <div className="lc4-ai-embedded">
+        <div className="lc4-ai-source-bar">
+          <div className="lc4-ai-source-tabs" role="tablist" aria-label="选择 AI 助手">
+            {(['claude', 'codex', 'chatgpt'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={source === id}
+                className={`lc4-ai-source-pill ${source === id ? 'is-active' : ''}`}
+                onClick={() => {
+                  setSource(id);
+                  setCopied(false);
+                }}
+              >
+                {SOURCE_CONFIG[id].label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`lc4-mini-pill-btn ${copied ? 'is-accent' : ''}`}
+            onClick={() => void handleCopyInstruction()}
+          >
+            {copied ? '已复制指令 ✓' : '复制指令'}
+          </button>
+        </div>
+
+        <p className="lc4-ai-embedded-hint">
+          {activeCfg.hint}，再把生成的 4 行结果贴在下方。
+        </p>
+
+        <div className="lc4-ai-import-step is-col">
+          <div className="lc4-ai-import-step-top">
+            <span>粘贴 {activeCfg.label} 回复</span>
+            <label className="lc4-file-upload-link">
+              <span>导入文件</span>
+              <input
+                type="file"
+                accept=".txt,.md,.json,text/plain,application/json"
+                onChange={handleFileUpload}
+                className="lc4-sr-only"
+              />
+            </label>
+          </div>
+          <textarea
+            className="lc4-ai-import-textarea"
+            rows={4}
+            maxLength={2000}
+            value={pasteText}
+            onChange={(e) => {
+              setPasteText(e.target.value);
+              if (parseError) setParseError('');
+            }}
+            placeholder={`把 ${activeCfg.label} 回复的 4 行结果贴在这里，自动提取称呼、简介、偏好与底线…`}
+            aria-label="粘贴外部 AI 生成的自我介绍"
+          />
+          {parseError && <p className="lc4-field-err">{parseError}</p>}
+        </div>
+
+        <button
+          type="button"
+          className="lc4-muse-primary-btn is-full"
+          disabled={!pasteText.trim()}
+          onClick={handleApply}
+        >
+          {submitLabel || '识别并导入 →'}
+        </button>
+      </div>
+    );
+  }
+
+  /* ── Collapsible Mode (ConnectDrawer) ── */
   return (
     <div className={`lc4-ai-import-box ${compact ? 'is-compact' : ''}`}>
       <div className="lc4-ai-import-head">
         <div className="lc4-ai-import-copy">
-          <strong>发指令给 Claude / Codex / ChatGPT 一键导入</strong>
-          <span>复制 1 条指令让最懂你的 AI 总结，结果贴回即同步给分身</span>
+          <strong>从 Claude / Codex / ChatGPT 导入画像</strong>
+          <span>复制指令让最懂你的 AI 总结，结果贴回即同步</span>
         </div>
         <button
           type="button"
@@ -219,7 +301,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
         >
-          {expanded ? '收起' : '直接贴 ›'}
+          {expanded ? '收起' : '粘贴 ›'}
         </button>
       </div>
 
@@ -247,13 +329,13 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
           className={`lc4-mini-pill-btn ${copied ? 'is-accent' : ''}`}
           onClick={() => void handleCopyInstruction()}
         >
-          {copied ? `已复制 ${activeCfg.label} 指令 ✓` : `复制 ${activeCfg.label} 指令`}
+          {copied ? `已复制 ✓` : `复制指令`}
         </button>
       </div>
 
       {synced && !expanded && (
         <div className="lc4-ob-imported-badge is-row">
-          <span>已同步到分身记忆 ✓</span>
+          <span>已同步到分身记忆</span>
           {onOpenMemory && (
             <button type="button" className="lc4-imported-view-link" onClick={onOpenMemory}>
               查看 ›
@@ -264,17 +346,11 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
 
       {expanded && (
         <div className="lc4-ai-import-body">
-          <div className="lc4-ai-prompt-preview" aria-label="即将复制的指令预览">
-            <span>{activeCfg.hint}</span>
-            <pre>{activeCfg.prompt}</pre>
-          </div>
-
           <div className="lc4-ai-import-step is-col">
             <div className="lc4-ai-import-step-top">
-              <span className="lc4-step-num">02</span>
-              <span>粘贴 {activeCfg.label} 回复（或导入 MEMORY.md）</span>
+              <span>粘贴 {activeCfg.label} 回复</span>
               <label className="lc4-file-upload-link">
-                <span>选文件</span>
+                <span>导入文件</span>
                 <input
                   type="file"
                   accept=".txt,.md,.json,text/plain,application/json"
@@ -292,7 +368,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
                 setPasteText(e.target.value);
                 if (parseError) setParseError('');
               }}
-              placeholder={`粘贴 ${activeCfg.label} 生成的 4 行结果，自动提取称呼、简介、偏好与底线…`}
+              placeholder={`粘贴 ${activeCfg.label} 生成的 4 行结果…`}
               aria-label="粘贴外部 AI 生成的自我介绍"
             />
             {parseError && <p className="lc4-field-err">{parseError}</p>}
@@ -303,7 +379,7 @@ export const AIProfileImporter: React.FC<AIProfileImporterProps> = ({
                 disabled={!pasteText.trim()}
                 onClick={handleApply}
               >
-                识别并一键导入分身
+                {submitLabel || '识别并同步'}
               </button>
             </div>
           </div>

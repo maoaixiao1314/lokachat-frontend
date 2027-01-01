@@ -7,10 +7,11 @@ export const JOURNEY_STORAGE_KEY = 'loka.web.journey.v1';
 export interface CanvasUserProfile {
   displayName?: string;
   email: string;
-  countryCode: string;
-  phone: string;
-  maskedPhone: string;
-  phoneVerified: boolean;
+  emailVerified?: boolean;
+  countryCode?: string;
+  phone?: string;
+  maskedPhone?: string;
+  phoneVerified?: boolean;
   phoneVerifiedAt?: string;
   accountId?: string;
   sessionToken?: string;
@@ -24,6 +25,41 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v && typeof v === 'object' && !Array.isArray(v));
 }
 
+function hydrateProfile(raw: Record<string, unknown>, fallbackTwin: string): CanvasUserProfile | null {
+  const email = typeof raw.email === 'string' ? raw.email.trim() : '';
+  const hasVerifiedIdentity =
+    raw.emailVerified === true ||
+    raw.phoneVerified === true ||
+    (typeof raw.sessionToken === 'string' && raw.sessionToken.trim().length > 0);
+  if (!email || !hasVerifiedIdentity) return null;
+
+  const cc = typeof raw.countryCode === 'string' && raw.countryCode ? raw.countryCode : '+86';
+  const phone = typeof raw.phone === 'string' ? raw.phone.trim() : '';
+  const maskedPhone =
+    typeof raw.maskedPhone === 'string' && raw.maskedPhone
+      ? raw.maskedPhone
+      : phone
+        ? maskPhoneDisplay(cc, phone)
+        : undefined;
+
+  return {
+    displayName: typeof raw.displayName === 'string' ? raw.displayName : undefined,
+    email,
+    emailVerified: raw.emailVerified === true || Boolean(email && hasVerifiedIdentity),
+    countryCode: phone ? cc : undefined,
+    phone: phone || undefined,
+    maskedPhone,
+    phoneVerified: raw.phoneVerified === true,
+    phoneVerifiedAt: typeof raw.phoneVerifiedAt === 'string' ? raw.phoneVerifiedAt : undefined,
+    accountId: typeof raw.accountId === 'string' ? raw.accountId : undefined,
+    sessionToken: typeof raw.sessionToken === 'string' ? raw.sessionToken : undefined,
+    twinName:
+      typeof raw.twinName === 'string' && raw.twinName.trim() ? raw.twinName.trim() : fallbackTwin,
+    userRole: typeof raw.userRole === 'string' ? raw.userRole : '',
+    userBio: typeof raw.userBio === 'string' ? raw.userBio : '',
+  };
+}
+
 export function readCanvasUserProfile(): CanvasUserProfile | null {
   if (typeof window === 'undefined') return null;
 
@@ -32,49 +68,16 @@ export function readCanvasUserProfile(): CanvasUserProfile | null {
     isRecord,
     null,
   );
-  if (parsed && parsed.phoneVerified === true && typeof parsed.phone === 'string' && parsed.phone.trim()) {
-    const cc = typeof parsed.countryCode === 'string' && parsed.countryCode ? parsed.countryCode : '+86';
-    const phone = parsed.phone.trim();
-    return {
-      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
-      email: typeof parsed.email === 'string' ? parsed.email : '',
-      countryCode: cc,
-      phone,
-      maskedPhone:
-        typeof parsed.maskedPhone === 'string' && parsed.maskedPhone
-          ? parsed.maskedPhone
-          : maskPhoneDisplay(cc, phone),
-      phoneVerified: true,
-      phoneVerifiedAt: typeof parsed.phoneVerifiedAt === 'string' ? parsed.phoneVerifiedAt : undefined,
-      accountId: typeof parsed.accountId === 'string' ? parsed.accountId : undefined,
-      sessionToken: typeof parsed.sessionToken === 'string' ? parsed.sessionToken : undefined,
-      twinName: typeof parsed.twinName === 'string' && parsed.twinName.trim() ? parsed.twinName.trim() : '我的分身',
-      userRole: typeof parsed.userRole === 'string' ? parsed.userRole : '',
-      userBio: typeof parsed.userBio === 'string' ? parsed.userBio : '',
-    };
+  if (parsed) {
+    const profile = hydrateProfile(parsed, '我的分身');
+    if (profile) return profile;
   }
 
   const j = readSafeJson<Record<string, unknown> | null>(JOURNEY_STORAGE_KEY, isRecord, null);
-  if (j && j.phoneVerified === true && typeof j.phone === 'string' && j.phone.trim()) {
-    const cc = typeof j.countryCode === 'string' && j.countryCode ? j.countryCode : '+86';
-    const phone = j.phone.trim();
-    return {
-      displayName: typeof j.displayName === 'string' ? j.displayName : undefined,
-      email: typeof j.email === 'string' ? j.email : '',
-      countryCode: cc,
-      phone,
-      maskedPhone: maskPhoneDisplay(cc, phone),
-      phoneVerified: true,
-      phoneVerifiedAt: typeof j.phoneVerifiedAt === 'string' ? j.phoneVerifiedAt : undefined,
-      accountId: typeof j.accountId === 'string' ? j.accountId : undefined,
-      sessionToken: typeof j.sessionToken === 'string' ? j.sessionToken : undefined,
-      twinName:
-        typeof j.twinName === 'string' && j.twinName.trim()
-          ? j.twinName.trim()
-          : window.localStorage.getItem('lokachat_twin_name') || '我的分身',
-      userRole: typeof j.userRole === 'string' ? j.userRole : '',
-      userBio: typeof j.userBio === 'string' ? j.userBio : '',
-    };
+  if (j) {
+    const fallbackTwin = window.localStorage.getItem('lokachat_twin_name') || '我的分身';
+    const profile = hydrateProfile(j, fallbackTwin);
+    if (profile) return profile;
   }
 
   return null;
@@ -87,26 +90,31 @@ export function clearCanvasAuthStorage(): void {
 export function persistCanvasUserProfile(profile: CanvasUserProfile): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
-    if (profile.twinName.trim()) {
-      window.localStorage.setItem('lokachat_twin_name', profile.twinName.trim());
+    const normalized: CanvasUserProfile = {
+      ...profile,
+      emailVerified: profile.emailVerified ?? Boolean(profile.email),
+    };
+    window.localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(normalized));
+    if (normalized.twinName.trim()) {
+      window.localStorage.setItem('lokachat_twin_name', normalized.twinName.trim());
     }
     const existing = readSafeJson<Record<string, unknown>>(JOURNEY_STORAGE_KEY, isRecord, {});
     window.localStorage.setItem(
       JOURNEY_STORAGE_KEY,
       JSON.stringify({
         ...existing,
-        displayName: profile.displayName,
-        email: profile.email,
-        countryCode: profile.countryCode,
-        phone: profile.phone,
-        phoneVerified: profile.phoneVerified,
-        phoneVerifiedAt: profile.phoneVerifiedAt,
-        accountId: profile.accountId || existing.accountId,
-        sessionToken: profile.sessionToken || existing.sessionToken,
-        twinName: profile.twinName,
-        userRole: profile.userRole,
-        userBio: profile.userBio,
+        displayName: normalized.displayName,
+        email: normalized.email,
+        emailVerified: normalized.emailVerified,
+        countryCode: normalized.countryCode,
+        phone: normalized.phone,
+        phoneVerified: normalized.phoneVerified,
+        phoneVerifiedAt: normalized.phoneVerifiedAt,
+        accountId: normalized.accountId || existing.accountId,
+        sessionToken: normalized.sessionToken || existing.sessionToken,
+        twinName: normalized.twinName,
+        userRole: normalized.userRole,
+        userBio: normalized.userBio,
       }),
     );
   } catch {

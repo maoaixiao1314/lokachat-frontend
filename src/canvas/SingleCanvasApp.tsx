@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  sendSmsAuthCode,
+  sendAuthCode,
   updateAuthTwin,
-  verifySmsAuthCode,
+  verifyAuthCode,
 } from '../api/platform';
 import { usePrivyBridge } from '../tv/PrivyStudioBridge';
 import {
@@ -130,12 +130,12 @@ const CATEGORY_SHORT_LABELS: Record<ScenarioKey, string> = {
   expert: '行业专家',
 };
 
-const HERO_TYPEWRITER_TARGETS = [
-  '一位投过硬科技量产的领投合伙人',
-  '一位今年有试点预算的制造企业 VP',
-  '一位未挂简历的 AI 推理架构师',
-  '一位擅长 0 到 1 商业化的联合创始人',
-  '一位带过百万台硬件交付的一线负责人',
+const HERO_PLACEHOLDERS = [
+  '投过硬科技量产的领投合伙人',
+  '有试点预算的制造企业 VP',
+  '未挂简历的 AI 推理架构师',
+  '擅长 0 到 1 商业化的联创',
+  '交付过百万台硬件的负责人',
 ] as const;
 
 const HERO_TRUST_AVATARS = [
@@ -516,32 +516,30 @@ export const SingleCanvasApp: React.FC = () => {
   const [onboardingModal, setOnboardingModal] = useState<{
     open: boolean;
     mode: 'fresh' | 'recalibrate';
+    initialStep?: 1 | 2 | 3;
+    initialIntroTab?: 'role' | 'import';
   }>(() => {
     if (typeof window === 'undefined') return { open: false, mode: 'fresh' };
     const params = new URLSearchParams(window.location.search);
     const hasGuest = Boolean(params.get('guest') && params.get('t'));
     if (hasGuest) return { open: false, mode: 'fresh' };
-    const forceOb = params.get('onboarding') === '1';
-    const existingOb = readOnboardingState();
-    const existingUser = readCanvasUserProfile();
-    const existingMsgs = readPersistedMessages();
-    if (forceOb) {
+    // Never ambush first-time visitors with a blocking modal at second 0!
+    // Only open automatically if explicitly requested via ?onboarding=1
+    if (params.get('onboarding') === '1') {
+      const existingUser = readCanvasUserProfile();
       return {
         open: true,
-        mode: existingOb.status === 'completed' || existingUser ? 'recalibrate' : 'fresh',
+        mode: existingUser ? 'recalibrate' : 'fresh',
+        initialStep: existingUser ? 2 : 1,
       };
     }
-    const isBrandNew =
-      bootedFreshDemo ||
-      (!existingUser && existingOb.status !== 'completed' && existingMsgs.length === 0);
-    return { open: isBrandNew, mode: 'fresh' };
+    return { open: false, mode: 'fresh' };
   });
 
   /* ── Topbar & Overlays (Single Priority Stack) ── */
   const [scrolled, setScrolled] = useState(false);
   const [homeScrolledPastHero, setHomeScrolledPastHero] = useState(false);
-  const [activeHomeSection, setActiveHomeSection] = useState<'world' | 'boardy' | 'twin' | 'mcp'>('world');
-  const [heroTypedText, setHeroTypedText] = useState<string>(HERO_TYPEWRITER_TARGETS[0]);
+  const [activeHomeSection, setActiveHomeSection] = useState<'boardy' | 'twin' | 'mcp'>('boardy');
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
   const [highlightRule, setHighlightRule] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -596,7 +594,10 @@ export const SingleCanvasApp: React.FC = () => {
   };
 
   /* ── Derived Data ── */
-  const isVerified = Boolean(userProfile?.phoneVerified && userProfile?.email);
+  const isVerified = Boolean(
+    userProfile?.email &&
+      (userProfile.emailVerified || userProfile.phoneVerified || userProfile.sessionToken),
+  );
 
   const senderDisplayName = useMemo(() => {
     if (userProfile?.displayName?.trim()) return userProfile.displayName.trim();
@@ -840,7 +841,7 @@ export const SingleCanvasApp: React.FC = () => {
     };
   }, []);
 
-  /* ── Scroll Shadow, Home Anchor Spy, Boardy Hero Typewriter & OTP Countdown ── */
+  /* ── Scroll Shadow, Home Anchor Spy, Clean Placeholder Rotation & OTP Countdown ── */
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY;
@@ -849,15 +850,12 @@ export const SingleCanvasApp: React.FC = () => {
       if (y > 460) {
         const mcpEl = document.getElementById('home-mcp');
         const twinEl = document.getElementById('home-twin');
-        const boardyEl = document.getElementById('home-boardy');
         if (mcpEl && mcpEl.getBoundingClientRect().top <= 180) {
           setActiveHomeSection('mcp');
         } else if (twinEl && twinEl.getBoundingClientRect().top <= 180) {
           setActiveHomeSection('twin');
-        } else if (boardyEl && boardyEl.getBoundingClientRect().top <= 180) {
-          setActiveHomeSection('boardy');
         } else {
-          setActiveHomeSection('world');
+          setActiveHomeSection('boardy');
         }
       }
     };
@@ -867,42 +865,11 @@ export const SingleCanvasApp: React.FC = () => {
 
   useEffect(() => {
     if (canvasPhase !== 'horizon') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setHeroTypedText(HERO_TYPEWRITER_TARGETS[0]);
-      return;
-    }
-    let idx = 0;
-    let charPos = 0;
-    let deleting = false;
-    let timerId = 0;
-
-    const tick = () => {
-      const full = HERO_TYPEWRITER_TARGETS[idx];
-      if (!deleting) {
-        charPos += 1;
-        setHeroTypedText(full.slice(0, charPos));
-        if (charPos >= full.length) {
-          deleting = true;
-          timerId = window.setTimeout(tick, 1800);
-          return;
-        }
-        timerId = window.setTimeout(tick, 70);
-      } else {
-        charPos -= 1;
-        setHeroTypedText(full.slice(0, Math.max(0, charPos)));
-        if (charPos <= 0) {
-          deleting = false;
-          idx = (idx + 1) % HERO_TYPEWRITER_TARGETS.length;
-          setPlaceholderIdx(idx);
-          timerId = window.setTimeout(tick, 280);
-          return;
-        }
-        timerId = window.setTimeout(tick, 32);
-      }
-    };
-
-    timerId = window.setTimeout(tick, 420);
-    return () => window.clearTimeout(timerId);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const id = window.setInterval(() => {
+      setPlaceholderIdx((i) => (i + 1) % HERO_PLACEHOLDERS.length);
+    }, 4200);
+    return () => window.clearInterval(id);
   }, [canvasPhase]);
 
   useEffect(() => {
@@ -2545,15 +2512,11 @@ export const SingleCanvasApp: React.FC = () => {
     ],
   );
 
-  /* ── Just-In-Time Single-Step Contact Bind Modal Handlers ── */
+  /* ── Just-In-Time Single-Step Pure Email Contact Bind Modal Handlers ── */
   const cleanEmail = formEmail.trim().toLowerCase();
-  const cleanPhoneDigits = formPhone.replace(/[^\d]/g, '');
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
-  const isPhoneValid = cleanPhoneDigits.length >= 6 && cleanPhoneDigits.length <= 15;
-  const phoneUnchangedAndVerified =
-    Boolean(userProfile?.phoneVerified) &&
-    cleanPhoneDigits === (userProfile?.phone || '').replace(/[^\d]/g, '') &&
-    formCc === (userProfile?.countryCode || '+86');
+  const emailUnchangedAndVerified =
+    isVerified && cleanEmail === (userProfile?.email || '').trim().toLowerCase();
 
   const openBindModalDirect = () => {
     setAccountOpen(false);
@@ -2568,7 +2531,7 @@ export const SingleCanvasApp: React.FC = () => {
         typeof window !== 'undefined' &&
         /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname) &&
         (!res.error ||
-          /^(HTTP\s*5\d\d|Internal Server Error|发送验证码失败，请稍后重试|验证码校验失败，请稍后重试)$/i.test(
+          /^(HTTP\s*5\d\d|Internal Server Error|Sign-in code request failed|Verification failed)/i.test(
             res.error.trim(),
           )),
     );
@@ -2579,14 +2542,10 @@ export const SingleCanvasApp: React.FC = () => {
       setFormError('请输入有效工作邮箱');
       return;
     }
-    if (!isPhoneValid) {
-      setFormError('请输入有效手机号');
-      return;
-    }
     setFormSending(true);
     const epoch = sessionEpochRef.current;
     try {
-      const res = await sendSmsAuthCode(cleanEmail, cleanPhoneDigits, formCc);
+      const res = await sendAuthCode(cleanEmail);
       if (epoch !== sessionEpochRef.current || !modalAliveRef.current) return;
       if (res.ok) {
         setFormCodeSent(true);
@@ -2594,10 +2553,8 @@ export const SingleCanvasApp: React.FC = () => {
         setFormDemoCode(res.devCode || '');
         window.setTimeout(() => codeInputRef.current?.focus(), 60);
       } else if (res.fromBackend && !isLocalProxyUnavailable(res)) {
-        // Real backend 4xx/429 error — NEVER fake offline code!
         setFormError(res.error || '发送验证码失败，请稍后重试');
       } else {
-        // Static demo host or local frontend-only dev fallback
         setFormCodeSent(true);
         setFormCountdown(60);
         setFormDemoCode(String(100000 + Math.floor(Math.random() * 899999)));
@@ -2623,10 +2580,6 @@ export const SingleCanvasApp: React.FC = () => {
       setFormError('请输入有效工作邮箱');
       return;
     }
-    if (!isPhoneValid) {
-      setFormError('请输入有效手机号');
-      return;
-    }
     const finalIntro = formIntroDraft.trim();
     if (finalIntro.length < 3) {
       setFormError('请填写一句话介绍（至少 3 个字），便于写入双人引荐信');
@@ -2636,10 +2589,9 @@ export const SingleCanvasApp: React.FC = () => {
     const epoch = sessionEpochRef.current;
     let verifiedAccountId = userProfile?.accountId;
     let verifiedToken = userProfile?.sessionToken;
-    let verifiedAt = userProfile?.phoneVerifiedAt;
     let resolvedTwinName = twinName || '我的分身';
 
-    if (!phoneUnchangedAndVerified) {
+    if (!emailUnchangedAndVerified) {
       if (!formCodeSent) {
         await handleSendOtp();
         return;
@@ -2653,20 +2605,18 @@ export const SingleCanvasApp: React.FC = () => {
 
     setFormVerifying(true);
     try {
-      if (!phoneUnchangedAndVerified) {
+      if (!emailUnchangedAndVerified) {
         const cleanCode = formCode.trim();
-        const res = await verifySmsAuthCode(cleanEmail, cleanPhoneDigits, cleanCode, formCc);
+        const res = await verifyAuthCode(cleanEmail, cleanCode);
         if (epoch !== sessionEpochRef.current || !modalAliveRef.current) return;
 
         if (res.ok) {
           verifiedAccountId = res.accountId;
           verifiedToken = res.sessionToken;
-          verifiedAt = res.phoneVerifiedAt || new Date().toISOString();
           if (res.twinName) resolvedTwinName = res.twinName;
         } else if ((!res.fromBackend || isLocalProxyUnavailable(res)) && formDemoCode && cleanCode === formDemoCode) {
           verifiedAccountId = verifiedAccountId || `acct_local_${Date.now().toString(36)}`;
           verifiedToken = verifiedToken || `tok_local_${Date.now().toString(36)}`;
-          verifiedAt = new Date().toISOString();
         } else {
           setFormError(res.fromBackend && res.error ? res.error : '验证码不匹配，请核对 6 位数字');
           return;
@@ -2689,11 +2639,7 @@ export const SingleCanvasApp: React.FC = () => {
       const nextProfile: CanvasUserProfile = {
         displayName: finalDisplayName,
         email: cleanEmail,
-        countryCode: formCc,
-        phone: cleanPhoneDigits,
-        maskedPhone: maskPhoneDisplay(formCc, cleanPhoneDigits),
-        phoneVerified: true,
-        phoneVerifiedAt: verifiedAt || new Date().toISOString(),
+        emailVerified: true,
         accountId: verifiedAccountId,
         sessionToken: verifiedToken,
         twinName: resolvedTwinName,
@@ -2865,20 +2811,19 @@ export const SingleCanvasApp: React.FC = () => {
             )}
           </div>
 
-          {canvasPhase === 'horizon' && homeScrolledPastHero && (
+          {canvasPhase === 'horizon' && !isVerified && (
             <div className="lc4-topbar-anchors" aria-label="主页分区跳转">
               {(
                 [
-                  { id: 'world', target: 'home-world', label: '全球网络' },
                   { id: 'boardy', target: 'home-boardy', label: '引荐方式' },
                   { id: 'twin', target: 'home-twin', label: '个人分身' },
-                  { id: 'mcp', target: 'home-mcp', label: '开放 MCP' },
+                  { id: 'mcp', target: 'home-mcp', label: '连接 AI' },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  className={`lc4-topbar-anchor ${activeHomeSection === item.id ? 'is-active' : ''}`}
+                  className={`lc4-topbar-anchor ${homeScrolledPastHero && activeHomeSection === item.id ? 'is-active' : ''}`}
                   onClick={() =>
                     document.getElementById(item.target)?.scrollIntoView({ behavior: 'smooth' })
                   }
@@ -2903,50 +2848,54 @@ export const SingleCanvasApp: React.FC = () => {
               </button>
             )}
 
-            <button
-              type="button"
-              className={`lc4-top-link ${activeDrawer === 'matching' ? 'is-active' : ''}`}
-              aria-expanded={activeDrawer === 'matching'}
-              onClick={() => {
-                setAccountOpen(false);
-                setMatchingAnchor('settings');
-                setActiveDrawer((d) => (d === 'matching' ? null : 'matching'));
-              }}
-              aria-label="引荐"
-            >
-              <span>引荐</span>
-              {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length > 0 && (
-                <span className="lc4-top-count-chip">
-                  {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length}
-                </span>
-              )}
-            </button>
+            {(isVerified || canvasPhase === 'stream') && (
+              <>
+                <button
+                  type="button"
+                  className={`lc4-top-link ${activeDrawer === 'matching' ? 'is-active' : ''}`}
+                  aria-expanded={activeDrawer === 'matching'}
+                  onClick={() => {
+                    setAccountOpen(false);
+                    setMatchingAnchor('settings');
+                    setActiveDrawer((d) => (d === 'matching' ? null : 'matching'));
+                  }}
+                  aria-label="引荐"
+                >
+                  <span>引荐</span>
+                  {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length > 0 && (
+                    <span className="lc4-top-count-chip">
+                      {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length}
+                    </span>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              className={`lc4-top-link ${activeDrawer === 'memory' ? 'is-active' : ''}`}
-              aria-expanded={activeDrawer === 'memory'}
-              onClick={() => {
-                setAccountOpen(false);
-                setActiveDrawer((d) => (d === 'memory' ? null : 'memory'));
-              }}
-              aria-label="记忆"
-            >
-              <span>记忆</span>
-            </button>
+                <button
+                  type="button"
+                  className={`lc4-top-link ${activeDrawer === 'memory' ? 'is-active' : ''}`}
+                  aria-expanded={activeDrawer === 'memory'}
+                  onClick={() => {
+                    setAccountOpen(false);
+                    setActiveDrawer((d) => (d === 'memory' ? null : 'memory'));
+                  }}
+                  aria-label="记忆"
+                >
+                  <span>记忆</span>
+                </button>
 
-            <button
-              type="button"
-              className={`lc4-top-link ${activeDrawer === 'connect' ? 'is-active' : ''}`}
-              aria-expanded={activeDrawer === 'connect'}
-              onClick={() => {
-                setAccountOpen(false);
-                setActiveDrawer((d) => (d === 'connect' ? null : 'connect'));
-              }}
-              aria-label="连接"
-            >
-              <span>连接</span>
-            </button>
+                <button
+                  type="button"
+                  className={`lc4-top-link ${activeDrawer === 'connect' ? 'is-active' : ''}`}
+                  aria-expanded={activeDrawer === 'connect'}
+                  onClick={() => {
+                    setAccountOpen(false);
+                    setActiveDrawer((d) => (d === 'connect' ? null : 'connect'));
+                  }}
+                  aria-label="连接"
+                >
+                  <span>连接</span>
+                </button>
+              </>
+            )}
 
             {isVerified ? (
               <div className="lc4-account-wrap" ref={accountAnchorRef}>
@@ -3046,25 +2995,28 @@ export const SingleCanvasApp: React.FC = () => {
                   aria-hidden="true"
                 />
                 <span>
-                  {twinName} ·{' '}
-                  {matchingConfig.matchingPaused
-                    ? '静修中'
-                    : composerFocused || composerText.trim().length > 0
-                      ? '正在听你说'
-                      : '已就位'}
+                  {!isVerified
+                    ? 'AI 分身 · 随时体验'
+                    : `${twinName} · ${
+                        matchingConfig.matchingPaused
+                          ? '已暂停'
+                          : composerFocused || composerText.trim().length > 0
+                            ? '正在听你说'
+                            : '已就位'
+                      }`}
                 </span>
               </span>
             </button>
 
             <h1 className="lc4-hero-title">
-              <span className="lc4-hero-line-1">告诉我你想见谁，</span>
+              <span className="lc4-hero-line-1">说你想见谁，</span>
               <br />
-              <span className="lc4-hero-line-2">我来帮你介绍。</span>
+              <span className="lc4-hero-line-2">我来介绍。</span>
             </h1>
             <p className="lc4-hero-sub">
               {matchingConfig.matchingPaused
-                ? '分身正在休息，随时可以恢复，或直接告诉我你想认识谁。'
-                : '你的个人 AI 分身。先替你确认合适，双方都愿意再正式引荐。'}
+                ? '匹配已暂停，点顶部恢复，或直接说你想见谁。'
+                : '分身先替你摸底，双方点头再引荐。'}
             </p>
           </div>
         )}
@@ -3270,14 +3222,23 @@ export const SingleCanvasApp: React.FC = () => {
               e.preventDefault();
               if (canvasPhase === 'horizon' && !composerText.trim()) {
                 if (!isVerified) {
-                  setOnboardingModal({ open: true, mode: 'fresh' });
+                  setOnboardingModal({ open: true, mode: 'fresh', initialStep: 1 });
                 } else {
-                  const fallbackTarget = HERO_TYPEWRITER_TARGETS[placeholderIdx % HERO_TYPEWRITER_TARGETS.length];
+                  const fallbackTarget = HERO_PLACEHOLDERS[placeholderIdx % HERO_PLACEHOLDERS.length];
                   handleUnifiedSubmit(`帮我认识${fallbackTarget}`);
                 }
                 return;
               }
-              handleUnifiedSubmit(composerText);
+              const trimmed = composerText.trim();
+              if (
+                canvasPhase === 'horizon' &&
+                trimmed &&
+                !/^(帮|找|我想|想|记住|底线|不要|别|暂停|恢复|换)/.test(trimmed)
+              ) {
+                handleUnifiedSubmit(`帮我认识${trimmed}`);
+                return;
+              }
+              handleUnifiedSubmit(trimmed);
             }}
           >
             {/* Extensible Multi-Capability Slot (Shown in Stream Mode) */}
@@ -3374,11 +3335,13 @@ export const SingleCanvasApp: React.FC = () => {
             <div className={`lc4-composer-input-field ${canvasPhase === 'horizon' ? 'is-boardy-hero' : ''}`}>
               {canvasPhase === 'horizon' && (
                 <span className="lc4-hero-input-eyebrow" aria-hidden="true">
-                  帮我引荐
+                  想认识
                 </span>
               )}
               <input
                 ref={composerInputRef}
+                id="lc4-composer-input"
+                name="prompt"
                 type="text"
                 maxLength={200}
                 className="lc4-muse-input"
@@ -3393,7 +3356,7 @@ export const SingleCanvasApp: React.FC = () => {
                 onBlur={() => setComposerFocused(false)}
                 placeholder={
                   canvasPhase === 'horizon'
-                    ? `${heroTypedText}${composerFocused ? '' : '|'}`
+                    ? HERO_PLACEHOLDERS[placeholderIdx % HERO_PLACEHOLDERS.length]
                     : activeSkill === 'people' && activeSkillMeta.placeholderHint
                       ? isMobileViewport
                         ? '描述你想认识哪类人…'
@@ -3411,7 +3374,13 @@ export const SingleCanvasApp: React.FC = () => {
                 type="submit"
                 className="lc4-hero-intro-cta lc4-sheen-btn"
               >
-                <span>{composerText.trim() ? '立即帮我找' : '找第一位引荐'}</span>
+                <span>
+                  {composerText.trim()
+                    ? '开始找人'
+                    : isVerified
+                      ? '试找一位'
+                      : '免费开始'}
+                </span>
                 <span className="lc4-hero-cta-circle" aria-hidden="true">
                   <IconArrowRight size={13} />
                 </span>
@@ -3464,8 +3433,7 @@ export const SingleCanvasApp: React.FC = () => {
                 ))}
               </div>
               <p className="lc4-proof-copy">
-                <strong>400,000+</strong> 位创始人、投资人与操盘手在网络中 ·{' '}
-                <strong>465,484</strong> 次双盲引荐
+                <strong>400,000+</strong> 位创始人与投资人 · 24h 完成 <strong>2,053</strong> 次双盲引荐 · 双方同意前不公开身份
               </p>
             </div>
 
@@ -3496,26 +3464,30 @@ export const SingleCanvasApp: React.FC = () => {
                 type="button"
                 className="lc4-scroll-cue"
                 onClick={() =>
-                  document.getElementById('home-world')?.scrollIntoView({ behavior: 'smooth' })
+                  document.getElementById('home-boardy')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                看看全球实时引荐 ↓
+                看引荐流程 ↓
               </button>
               <span className="lc4-scroll-cue-dot" aria-hidden="true">·</span>
               <button
                 type="button"
                 className="lc4-scroll-cue is-accent"
                 onClick={() => {
-                  setOnboardingModal({ open: true, mode: isVerified ? 'recalibrate' : 'fresh' });
+                  setOnboardingModal({
+                    open: true,
+                    mode: isVerified ? 'recalibrate' : 'fresh',
+                    initialStep: isVerified ? 2 : 1,
+                  });
                 }}
               >
-                {isVerified ? '切换角色与找人方向 →' : '注册并找第一位 →'}
+                {isVerified ? '修改找人目标 →' : '创建分身 →'}
               </button>
             </div>
           </div>
         )}
 
-        {/* Below-the-Fold Editorial Home Showcase (Twin Abilities · Double Opt-In · Open MCP) */}
+        {/* Below-the-Fold Ultra-Minimal 3-Screen Showcase */}
         {canvasPhase === 'horizon' && (
           <HomeShowcase
             twinName={twinName}
@@ -3524,16 +3496,24 @@ export const SingleCanvasApp: React.FC = () => {
             onStartScenario={(_sc, utterance, prompt) => {
               void dispatchNewMission(utterance, prompt);
             }}
-            onStartRegister={() => {
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              setOnboardingModal({ open: true, mode: isVerified ? 'recalibrate' : 'fresh' });
+            onStartRegister={(opts) => {
+              setOnboardingModal({
+                open: true,
+                mode: isVerified ? 'recalibrate' : 'fresh',
+                initialStep: opts?.step ?? (isVerified ? 2 : 1),
+                initialIntroTab: opts?.introTab ?? 'role',
+              });
             }}
             onOpenMemory={() => setActiveDrawer('memory')}
             onOpenConnect={() => setActiveDrawer('connect')}
-            onOpenBindContact={openBindModalDirect}
-            onApplyAiProfile={handleApplyAiProfile}
+            onSaveDraftMemoryRule={(rule, adding) => {
+              if (adding) {
+                void persistMemoryRule(rule);
+              } else {
+                handleRemovePreference(rule, true);
+              }
+            }}
             onCopyText={handleCopyText}
-            onNotify={showToast}
             onScrollToTop={() => {
               window.scrollTo({ top: 0, behavior: 'smooth' });
               window.setTimeout(() => composerInputRef.current?.focus({ preventScroll: true }), 320);
@@ -3542,11 +3522,13 @@ export const SingleCanvasApp: React.FC = () => {
         )}
       </main>
 
-      {/* ── Muse × Boardy 3-Step First-Run Awakening & Recalibration Guide ── */}
+      {/* ── Clean 3-Step Linear Onboarding State Machine ── */}
       {onboardingModal.open && (
         <OnboardingFlow
           open={onboardingModal.open}
           mode={onboardingModal.mode}
+          initialStep={onboardingModal.initialStep}
+          initialIntroTab={onboardingModal.initialIntroTab}
           initialTwinName={twinName}
           initialDisplayName={userProfile?.displayName || draftProfile?.displayName || ''}
           initialEmail={userProfile?.email || draftProfile?.email || ''}
@@ -3556,6 +3538,20 @@ export const SingleCanvasApp: React.FC = () => {
           initialTargetSummary={matchingConfig.targetSummary}
           initialWeeklyCap={matchingConfig.weeklyCap}
           isAlreadyVerified={isVerified}
+          onStepChange={(s) => {
+            const nextOb: CanvasOnboardingState = {
+              schemaVersion: 1,
+              status: 'in_progress',
+              currentStep: s,
+              updatedAt: Date.now(),
+            };
+            setOnboardingState(nextOb);
+            writeOnboardingState(nextOb);
+          }}
+          onSwitchAccount={() => {
+            handleLogoutReset();
+            setOnboardingModal({ open: true, mode: 'fresh', initialStep: 1 });
+          }}
           onComplete={handleCompleteOnboarding}
           onSkip={handleSkipOnboarding}
           onNotify={(msg) => showToast(msg)}
@@ -3627,79 +3623,46 @@ export const SingleCanvasApp: React.FC = () => {
                 </div>
                 <div className="lc4-field">
                   <label htmlFor="lc4-m-email">工作邮箱</label>
-                  <input
-                    id="lc4-m-email"
-                    type="email"
-                    autoComplete="email"
-                    className="lc4-input"
-                    value={formEmail}
-                    onChange={(e) => {
-                      setFormEmail(e.target.value);
-                      setFormError('');
-                    }}
-                    placeholder="name@company.com"
-                  />
+                  <div className="lc4-phone-row">
+                    <input
+                      id="lc4-m-email"
+                      type="email"
+                      autoComplete="email"
+                      className="lc4-input"
+                      value={formEmail}
+                      onChange={(e) => {
+                        setFormEmail(e.target.value);
+                        setFormCodeSent(false);
+                        setFormCode('');
+                        setFormDemoCode('');
+                        setFormCountdown(0);
+                        setFormError('');
+                      }}
+                      placeholder="name@company.com"
+                    />
+                    {!emailUnchangedAndVerified && (
+                      <button
+                        type="button"
+                        className="lc4-otp-btn"
+                        disabled={formSending || formCountdown > 0}
+                        onClick={handleSendOtp}
+                      >
+                        {formSending
+                          ? '发送中'
+                          : formCountdown > 0
+                            ? `${formCountdown}s`
+                            : formCodeSent
+                              ? '重发'
+                              : '发验证码'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div className="lc4-field">
-                <label htmlFor="lc4-m-phone">手机号</label>
-                <div className="lc4-phone-row">
-                  <select
-                    className="lc4-cc-select"
-                    aria-label="选择区号"
-                    value={formCc}
-                    onChange={(e) => {
-                      setFormCc(e.target.value);
-                      setFormCodeSent(false);
-                      setFormCode('');
-                      setFormDemoCode('');
-                      setFormCountdown(0);
-                    }}
-                  >
-                    {COUNTRY_CODES.map((c) => (
-                      <option key={c.code} value={c.code}>{c.label}</option>
-                    ))}
-                  </select>
-                  <input
-                    id="lc4-m-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    className="lc4-input"
-                    value={formPhone}
-                    onChange={(e) => {
-                      setFormPhone(e.target.value.replace(/[^\d\s-]/g, ''));
-                      setFormCodeSent(false);
-                      setFormCode('');
-                      setFormDemoCode('');
-                      setFormCountdown(0);
-                      setFormError('');
-                    }}
-                    placeholder="138 0000 8000"
-                  />
-                  {!phoneUnchangedAndVerified && (
-                    <button
-                      type="button"
-                      className="lc4-otp-btn"
-                      disabled={formSending || formCountdown > 0}
-                      onClick={handleSendOtp}
-                    >
-                      {formSending
-                        ? '发送中'
-                        : formCountdown > 0
-                          ? `${formCountdown}s`
-                          : formCodeSent
-                            ? '重发'
-                            : '获取验证码'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {formCodeSent && !phoneUnchangedAndVerified && (
+              {formCodeSent && !emailUnchangedAndVerified && (
                 <div className="lc4-field is-expand">
-                  <label htmlFor="lc4-m-code">6 位验证码</label>
+                  <label htmlFor="lc4-m-code">6 位邮箱验证码</label>
                   <input
                     ref={codeInputRef}
                     id="lc4-m-code"
@@ -3717,7 +3680,7 @@ export const SingleCanvasApp: React.FC = () => {
                   />
                   {formDemoCode && (
                     <div className="lc4-demo-hint">
-                      <span>当前环境快捷码：</span>
+                      <span>预览验证码：</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -3776,7 +3739,7 @@ export const SingleCanvasApp: React.FC = () => {
                     ? '验证中…'
                     : formSending
                       ? '发送验证码…'
-                      : !phoneUnchangedAndVerified && !formCodeSent
+                      : !emailUnchangedAndVerified && !formCodeSent
                         ? '获取验证码并继续'
                         : pendingApproval
                           ? '绑定并发出引荐'
