@@ -9894,6 +9894,210 @@ button:hover .lc4-ic:last-child {
   width: fit-content;
 }
 
+/* 100% Authentic Boardy Post-Match Flow (Waiting Note + Inbox Card + 2-Step Next Guide + Collapsed Local Dev Tray) */
+.lc4-boardy-quiet-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+.lc4-boardy-waiting-foot,
+.lc4-boardy-confirmed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+.lc4-confirmed-feedback.is-inline {
+  padding-top: 0;
+  border-top: none;
+  gap: 10px;
+}
+.lc4-dev-disclosure-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color 140ms ease, background 140ms ease;
+}
+.lc4-dev-disclosure-btn:hover {
+  color: var(--ink-secondary);
+  background: var(--bg-inset);
+}
+.lc4-boardy-dev-tray {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lc4-bdt-label {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.lc4-bdt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lc4-et-sim-btn.is-primary {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: #FFFFFF;
+}
+.lc4-et-sim-btn.is-primary:hover:not(:disabled) {
+  background: #2A2C32;
+}
+a.lc4-et-sim-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.lc4-emerald-badge.is-muted {
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+  border-color: var(--line);
+}
+
+/* Boardy Native Inbox Preview Card */
+.lc4-boardy-inbox-card {
+  border-radius: 14px;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.lc4-bic-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--line-soft);
+}
+.lc4-bic-bar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.lc4-bic-content {
+  padding: 15px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lc4-bic-subject {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+.lc4-bic-sender-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lc4-bic-sender-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lc4-bic-sender-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+.lc4-bic-sender-line strong {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.lc4-bic-to-line {
+  font-size: 12px;
+  color: var(--ink-muted);
+  word-break: break-word;
+}
+.lc4-bic-body {
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.66;
+  color: var(--ink-reading);
+}
+.lc4-bic-body p {
+  margin: 0;
+}
+
+.lc4-boardy-synced-events {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lc4-boardy-next-box {
+  border-radius: 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+}
+.lc4-bnb-row {
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lc4-bnb-row + .lc4-bnb-row {
+  border-top: 1px solid var(--line-soft);
+}
+.lc4-bnb-copy {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lc4-bnb-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+.lc4-bnb-copy span {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.lc4-bnb-ready {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-emerald);
+  white-space: nowrap;
+}
+
 @media (max-width: 680px) {
   .lc4-topbar-anchors {
     display: none;

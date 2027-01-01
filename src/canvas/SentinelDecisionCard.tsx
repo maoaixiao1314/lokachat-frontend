@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   type EmailThreadSnapshot,
   type InboundEmailSimScenario,
@@ -73,6 +73,8 @@ export interface SentinelDecisionCardProps {
     mission: MissionCardState,
     scenario: InboundEmailSimScenario,
   ) => void;
+  calendarConnected?: boolean;
+  onOpenConnectCalendar?: () => void;
   onInspectBoundary: (rule?: string) => void;
   onCopyText: (text: string, msg: string) => Promise<boolean> | void;
 }
@@ -198,11 +200,18 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   onNextCandidate,
   onFeedbackConfirmed,
   onSimulateInboundEmail,
+  calendarConnected = false,
+  onOpenConnectCalendar,
   onInspectBoundary,
   onCopyText,
 }) => {
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [showSkipReasons, setShowSkipReasons] = useState(false);
+  const [devPreviewOpen, setDevPreviewOpen] = useState(false);
+
+  useEffect(() => {
+    setDevPreviewOpen(false);
+  }, [mission.phase]);
   const moment = mission.moment;
 
   const triggerCopy = async (val: string, msg: string) => {
@@ -491,7 +500,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               disabled={mission.busy}
               onClick={() => setShowSkipReasons((v) => !v)}
             >
-              换一位
+              {showSkipReasons ? '收起' : '暂不，换一位'}
             </button>
             <button
               type="button"
@@ -499,7 +508,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               disabled={mission.busy}
               onClick={() => onApprove(msgId, mission)}
             >
-              <span>{mission.busy ? '正在发出脱敏请求…' : '批准引荐'}</span>
+              <span>{mission.busy ? '正在私下联系对方…' : '想认识，去问对方'}</span>
               {!mission.busy && <IconArrowRight size={14} />}
             </button>
           </div>
@@ -537,7 +546,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
     );
   }
 
-  /* Stage 4a: Honest Double Opt-In Waiting State (No fake peer auto-impersonation!) */
+  /* Stage 4a: Authentic Boardy Private Peer Opt-In Waiting State (Zero manual link-forwarding or refresh CTA!) */
   if (mission.phase === 'waiting_peer' && moment) {
     const anonRole = cleanAnonymousRole(moment.anonymousRoleLabel, '已核验决策人');
     return (
@@ -546,11 +555,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
           <div className="lc4-muse-sentinel-top">
             <span className="lc4-muse-sentinel-badge">
               <IconCheck size={12} />
-              <span>
-                {mission.isDemoSend
-                  ? '演示模式 · 等待对方确认'
-                  : '已发脱敏请求 · 等待对方确认'}
-              </span>
+              <span>已私下询问对方意愿 · 等待对方同意</span>
             </span>
             <span className="lc4-muse-sentinel-meta">{anonRole}</span>
           </div>
@@ -558,85 +563,78 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
           <ul className="lc4-outreach-steps is-compact">
             <li className="is-done">
               <span className="lc4-os-icon"><IconCheck size={11} /></span>
-              <span>已向对方发送你的脱敏背景与重合点</span>
+              <span>你已同意认识，分身已私下向对方发送脱敏介绍</span>
             </li>
             <li className="is-active">
               <span className="lc4-os-icon"><i /></span>
-              <span>等待对方在免注册双盲页独立同意本次引荐</span>
+              <span>对方只需直接回复邮件「同意」或在免登页点头，同意前不透露你的姓名与邮箱</span>
             </li>
             <li>
               <span className="lc4-os-icon" />
-              <span>双方都同意后，解锁真实姓名与邮箱并发出双人引荐信</span>
+              <span>双方都点头后，分身直接向你们两位的收件箱发出双人暖引荐信</span>
             </li>
           </ul>
 
-          <div className="lc4-muse-sentinel-actions">
-            {onWithdrawWaiting && (
+          <p className="lc4-boardy-quiet-note">
+            你现在什么都不用做——若对方暂不方便或 72 小时未回复，请求会自动静默关闭，零尴尬。
+          </p>
+
+          <div className="lc4-boardy-waiting-foot">
+            {onWithdrawWaiting ? (
               <button
                 type="button"
-                className="lc4-muse-skip-btn"
+                className="lc4-quiet-action"
                 disabled={mission.busy}
                 onClick={() => onWithdrawWaiting(msgId, mission)}
               >
-                撤回并换一位
-              </button>
-            )}
-            {mission.isDemoSend ? (
-              <button
-                type="button"
-                className="lc4-cobalt-pill lc4-muse-approve-btn"
-                disabled={mission.busy}
-                onClick={() => onSimulatePeerAccept(msgId, mission)}
-              >
-                <span>{mission.busy ? '正在生成引荐信…' : '模拟对方同意并预览引荐信'}</span>
-                {!mission.busy && <IconArrowRight size={14} />}
+                撤回本次请求
               </button>
             ) : (
-              onRefreshWaitingStatus && (
-                <button
-                  type="button"
-                  className="lc4-cobalt-pill lc4-muse-approve-btn"
-                  disabled={mission.busy}
-                  onClick={() => onRefreshWaitingStatus(msgId, mission)}
-                >
-                  <span>{mission.busy ? '正在核验对方确认状态…' : '刷新确认状态'}</span>
-                </button>
-              )
+              <span />
             )}
+
+            <button
+              type="button"
+              className="lc4-dev-disclosure-btn"
+              aria-expanded={devPreviewOpen}
+              onClick={() => setDevPreviewOpen((v) => !v)}
+            >
+              <span>{devPreviewOpen ? '收起本地体验' : '本地体验对方视角'}</span>
+              <IconChevronDown open={devPreviewOpen} />
+            </button>
           </div>
 
-          {mission.guestUrl && (
-            <div className="lc4-waiting-util-bar">
-              <span className="lc4-waiting-util-label">对方免注册双盲页</span>
-              <div className="lc4-waiting-util-links">
-                <a
-                  href={mission.guestUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lc4-waiting-util-link"
-                >
-                  新标签打开预览 ↗
-                </a>
-                <span className="lc4-waiting-util-dot" aria-hidden="true">·</span>
+          {devPreviewOpen && (
+            <div className="lc4-boardy-dev-tray">
+              <span className="lc4-bdt-label">本地验收快捷动作（真实环境下由对方在自己收件箱确认）：</span>
+              <div className="lc4-bdt-actions">
                 <button
                   type="button"
-                  className="lc4-waiting-util-link"
-                  onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
+                  className="lc4-et-sim-btn is-primary"
+                  disabled={mission.busy}
+                  onClick={() => onSimulatePeerAccept(msgId, mission)}
                 >
-                  {copiedFlag ? '已复制链接 ✓' : '复制确认链接'}
+                  {mission.busy ? '正在发出双人引荐信…' : '模拟对方点头同意'}
                 </button>
-                {!mission.isDemoSend && (
-                  <>
-                    <span className="lc4-waiting-util-dot" aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      className="lc4-waiting-util-link"
-                      disabled={mission.busy}
-                      onClick={() => onSimulatePeerAccept(msgId, mission)}
-                    >
-                      本地模拟对方同意
-                    </button>
-                  </>
+                {mission.guestUrl && (
+                  <a
+                    href={mission.guestUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lc4-et-sim-btn"
+                  >
+                    打开对方确认页 ↗
+                  </a>
+                )}
+                {!mission.isDemoSend && onRefreshWaitingStatus && (
+                  <button
+                    type="button"
+                    className="lc4-et-sim-btn"
+                    disabled={mission.busy}
+                    onClick={() => onRefreshWaitingStatus(msgId, mission)}
+                  >
+                    立即同步状态
+                  </button>
                 )}
               </div>
             </div>
@@ -678,231 +676,230 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
     );
   }
 
-  /* Stage 5: Authentic Boardy Double Opt-In Warm Intro Sent Receipt (No mailto cold-email, no Tinder "Next" bar!) */
+  /* Stage 5: 100% Authentic Boardy Post-Match Inbox Intro Receipt (Clean Inbox Card + Reply All + Agentic Scheduling + BCC Exit) */
   if (mission.phase === 'confirmed' && moment && mission.ccIntro) {
     const peerEmailResolved = resolvePeerEmail(moment, mission.ccIntro);
     const lockedSenderName = mission.confirmedSenderName || senderDisplayName;
     const lockedSenderEmail =
       mission.confirmedSenderEmail !== undefined ? mission.confirmedSenderEmail : senderEmail;
     const lockedSenderBio = mission.confirmedSenderBio || userIntro.trim() || '发起方决策人';
-    const introSubject = `引荐：${lockedSenderName} ↔ ${moment.peer.name}（${moment.peer.org}）`;
+    const introSubject = `${lockedSenderName}，认识一下 ${moment.peer.name}`;
     const introParaOne = `${lockedSenderName}，认识一下 ${moment.peer.name}（${moment.peer.title} · ${moment.peer.org}）——${moment.commercialOverlap}`;
-    const introParaTwo = `${moment.peer.name}，认识一下 ${lockedSenderName}——${lockedSenderBio}。双方分身已提前核对方向并守住底线，剩下的交给你们两位直接开聊。`;
-    const topics: [string, string] = moment.neutralConsensus
-      ? moment.neutralConsensus
-      : moment.prepTopics
-        ? [moment.prepTopics[0].title, moment.prepTopics[1].title]
-        : ['目前最关键的合作切入点是什么？', '未来 6 个月最看重的里程碑是什么？'];
+    const introParaTwo = `${moment.peer.name}，认识一下 ${lockedSenderName}——${lockedSenderBio}。两位都已经确认想认识，剩下的直接交给你们在邮件里聊。`;
 
     const resolveInboxUrl = (email?: string): { url: string; label: string } | null => {
       const domain = (email || '').trim().toLowerCase().split('@')[1] || '';
       if (domain === 'gmail.com' || domain === 'googlemail.com') {
-        return { url: 'https://mail.google.com/mail/u/0/#inbox', label: '前往 Gmail 查收' };
+        return { url: 'https://mail.google.com/mail/u/0/#inbox', label: '打开 Gmail' };
       }
       if (domain === 'outlook.com' || domain === 'hotmail.com' || domain === 'live.com') {
-        return { url: 'https://outlook.live.com/mail/', label: '前往 Outlook 查收' };
+        return { url: 'https://outlook.live.com/mail/', label: '打开 Outlook' };
       }
       if (domain === 'icloud.com' || domain === 'me.com') {
-        return { url: 'https://www.icloud.com/mail/', label: '前往 iCloud 邮箱' };
+        return { url: 'https://www.icloud.com/mail/', label: '打开 iCloud 邮箱' };
       }
       if (domain === 'qq.com') {
-        return { url: 'https://mail.qq.com/', label: '前往 QQ 邮箱查收' };
+        return { url: 'https://mail.qq.com/', label: '打开 QQ 邮箱' };
       }
       if (domain === '163.com') {
-        return { url: 'https://mail.163.com/', label: '前往网易邮箱查收' };
+        return { url: 'https://mail.163.com/', label: '打开网易邮箱' };
       }
       return null;
     };
     const inboxTarget = resolveInboxUrl(lockedSenderEmail);
+    const thread = mission.emailThread;
+    const threadState = thread?.state || 'intro_sent';
+    const topStatusText =
+      threadState === 'twin_bcc_exited'
+        ? '已将分身移入密送退场 · 后续由你们直接推进'
+        : threadState === 'active_reply_all'
+          ? `对方已回复邮件 · 双方正在收件箱直聊（${thread?.replyCount || 1} 条往来）`
+          : threadState === 'scheduling_requested'
+            ? '已收到邮件约时间请求 · 正在协调双方日历'
+            : '双方已同意 · 双人引荐信已直达双方收件箱';
+    const inboundMsgs = (thread?.messages || []).filter((m) => m.direction === 'inbound');
 
     return (
       <>
         <div className="lc4-muse-task-card">
           <div className="lc4-muse-confirmed">
             <div className="lc4-letter-top">
-              <span className="lc4-emerald-badge">
+              <span className={`lc4-emerald-badge ${threadState === 'twin_bcc_exited' ? 'is-muted' : ''}`}>
                 <IconCheck size={12} />
-                <span>
-                  {mission.isDemoSend
-                    ? '双方已同意 · 双人引荐信已发出（演示回执）'
-                    : '双方已同意 · 已向双方收件箱发出双人引荐信'}
-                </span>
+                <span>{topStatusText}</span>
               </span>
             </div>
 
-            <dl className="lc4-email-meta-sheet">
-              <div className="lc4-em-row">
-                <dt>发件人</dt>
-                <dd className="lc4-em-from">
-                  <strong>{twinName}</strong>
-                  <span className="lc4-mono-val">&lt;intro@lokachat.ai&gt;</span>
-                </dd>
+            {/* Authentic Boardy Inbox Card Preview */}
+            <div className="lc4-boardy-inbox-card">
+              <div className="lc4-bic-bar">
+                <span className="lc4-bic-bar-left">
+                  <IconMail size={13} />
+                  <span>收件箱</span>
+                </span>
+                {peerEmailResolved && (
+                  <button
+                    type="button"
+                    className={`lc4-mini-pill-btn ${copiedFlag ? 'is-accent' : ''}`}
+                    onClick={() => void triggerCopy(peerEmailResolved, '已复制对方邮箱')}
+                  >
+                    {copiedFlag ? <IconCheck size={11} /> : <IconCopy size={11} />}
+                    <span>{copiedFlag ? '已复制邮箱' : '复制对方邮箱'}</span>
+                  </button>
+                )}
               </div>
-              <div className="lc4-em-row">
-                <dt>同时抄送</dt>
-                <dd className="lc4-lkv-inline">
-                  <span className="lc4-em-recipients">
-                    <strong>{lockedSenderEmail ? `${lockedSenderName} (${lockedSenderEmail})` : lockedSenderName}</strong>
-                    <span className="lc4-em-sep">与</span>
-                    <span className="lc4-mono-val">
-                      {peerEmailResolved || '待对方解锁邮箱'}
-                    </span>
-                  </span>
-                  {peerEmailResolved && (
-                    <button
-                      type="button"
-                      className={`lc4-mini-pill-btn ${copiedFlag ? 'is-accent' : ''}`}
-                      onClick={() => void triggerCopy(peerEmailResolved, '已复制对方邮箱')}
-                    >
-                      {copiedFlag ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                      <span>{copiedFlag ? '已复制' : '复制对方邮箱'}</span>
-                    </button>
-                  )}
-                </dd>
-              </div>
-              <div className="lc4-em-row">
-                <dt>主题</dt>
-                <dd className="lc4-em-subject">{introSubject}</dd>
-              </div>
-            </dl>
 
-            <div className="lc4-email-body">
-              <p>{introParaOne}</p>
-              <p>{introParaTwo}</p>
+              <div className="lc4-bic-content">
+                <div className="lc4-bic-subject">{introSubject}</div>
+                <div className="lc4-bic-sender-row">
+                  <TwinParticleOrb variant="ink" size={26} showRings={false} state="frozen" />
+                  <div className="lc4-bic-sender-meta">
+                    <div className="lc4-bic-sender-line">
+                      <strong>{twinName}</strong>
+                      <span className="lc4-mono-val">&lt;intro@lokachat.ai&gt;</span>
+                    </div>
+                    <div className="lc4-bic-to-line">
+                      收件人：{moment.peer.name}
+                      {peerEmailResolved ? ` (${peerEmailResolved})` : ''}、
+                      {lockedSenderEmail ? `${lockedSenderName} (${lockedSenderEmail})` : '你'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lc4-bic-body">
+                  <p>{introParaOne}</p>
+                  <p>{introParaTwo}</p>
+                </div>
+              </div>
             </div>
 
-            <div className="lc4-letter-questions">
-              <div className="lc4-lq-label">信中附带 2 个开场话题</div>
-              <div className="lc4-lq-list">
-                {topics.map((q, idx) => (
-                  <div key={idx} className="lc4-lq-row">
-                    <span className="lc4-step-num lc4-num">0{idx + 1}</span>
-                    <span>{q}</span>
+            {/* Synced Real Inbound Inbox Updates (only rendered once real/simulated replies occur) */}
+            {inboundMsgs.length > 0 && (
+              <div className="lc4-boardy-synced-events">
+                {inboundMsgs.slice(-3).map((em) => (
+                  <div key={em.msgId} className="lc4-et-item">
+                    <span className="lc4-et-role">
+                      {em.eventTag === 'twin_moved_to_bcc'
+                        ? '移入密送'
+                        : em.eventTag === 'scheduling_requested'
+                          ? '邮件约时间'
+                          : em.senderRole === 'owner'
+                            ? '你的回信'
+                            : `${moment.peer.name} 回信`}
+                    </span>
+                    <span className="lc4-et-snippet">{em.snippet}</span>
                   </div>
                 ))}
               </div>
+            )}
+
+            {/* Authentic Boardy Post-Intro 2-Step Guide (Reply All in Inbox + CC to Schedule / BCC to Exit) */}
+            <div className="lc4-boardy-next-box">
+              <div className="lc4-bnb-row">
+                <div className="lc4-bnb-copy">
+                  <strong>去收件箱直接「回复全部（Reply All）」开聊</strong>
+                  <span>分身在邮件里保持静默绝不插话；聊顺后回复时把分身移入密送（BCC）即可礼貌退场。</span>
+                </div>
+                {inboxTarget && (
+                  <a
+                    className="lc4-inbox-open-link lc4-inline-ic"
+                    href={inboxTarget.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>{inboxTarget.label}</span>
+                    <IconArrowUpRight size={12} />
+                  </a>
+                )}
+              </div>
+
+              <div className="lc4-bnb-row">
+                <div className="lc4-bnb-copy">
+                  <strong>约见面不用发预约链接</strong>
+                  <span>在邮件里保留抄送分身并说一句「帮我们约个时间」，分身自动协调双方日历并发会议邀请。</span>
+                </div>
+                {calendarConnected ? (
+                  <span className="lc4-bnb-ready">日历已就绪</span>
+                ) : (
+                  onOpenConnectCalendar && (
+                    <button
+                      type="button"
+                      className="lc4-inbox-open-link"
+                      onClick={onOpenConnectCalendar}
+                    >
+                      连接日历 ›
+                    </button>
+                  )
+                )}
+              </div>
             </div>
 
-            <div className="lc4-inbox-delivery-note" role="status">
-              <div className="lc4-inbox-note-main">
-                <IconMail size={14} />
-                <span>
-                  {mission.isDemoSend
-                    ? '正式环境下分身会直接把这封信送进你们俩的收件箱，在邮件里「回复全部」即可直接开聊。'
-                    : '这封引荐信已送达你们两位的收件箱，在邮件里直接「回复全部（Reply All）」即可自然开聊。'}
-                </span>
-              </div>
-              {inboxTarget && (
-                <a
-                  className="lc4-inbox-open-link lc4-inline-ic"
-                  href={inboxTarget.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
+            {/* Quiet Post-Intro Boardy Feedback + Collapsed Local Dev Verification */}
+            <div className="lc4-boardy-confirmed-foot">
+              {onFeedbackConfirmed ? (
+                <div className="lc4-confirmed-feedback is-inline">
+                  <span>这次介绍对口吗？</span>
+                  <div className="lc4-confirmed-fb-btns">
+                    <button
+                      type="button"
+                      className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'spot_on' ? 'is-selected' : ''}`}
+                      onClick={() => onFeedbackConfirmed(msgId, mission, 'spot_on')}
+                    >
+                      {mission.qualityFeedback === 'spot_on' ? '已记录：很对口' : '很对口'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'off_target' ? 'is-selected' : ''}`}
+                      onClick={() => onFeedbackConfirmed(msgId, mission, 'off_target')}
+                    >
+                      {mission.qualityFeedback === 'off_target' ? '已记录：已微调' : '有点偏'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <span />
+              )}
+
+              {onSimulateInboundEmail && (
+                <button
+                  type="button"
+                  className="lc4-dev-disclosure-btn"
+                  aria-expanded={devPreviewOpen}
+                  onClick={() => setDevPreviewOpen((v) => !v)}
                 >
-                  <span>{inboxTarget.label}</span>
-                  <IconArrowUpRight size={12} />
-                </a>
+                  <span>{devPreviewOpen ? '收起本地验收' : '本地验收回信流转'}</span>
+                  <IconChevronDown open={devPreviewOpen} />
+                </button>
               )}
             </div>
 
-            {/* Authentic Boardy Post-Intro Email Thread Lifecycle Tracker */}
-            {(() => {
-              const thread = mission.emailThread;
-              const threadState = thread?.state || 'intro_sent';
-              const stateBadge =
-                threadState === 'twin_bcc_exited'
-                  ? '分身已移入密送（BCC）退场 · 不再打扰私聊'
-                  : threadState === 'active_reply_all'
-                    ? `收件箱直聊进行中 · 已同步 ${thread?.replyCount || 1} 条往来（分身静默不插话）`
-                    : threadState === 'scheduling_requested'
-                      ? '收到邮件内约时间请求 · 已触发日历排期端口'
-                      : '已送达双方收件箱 · 等任一方 Reply All 开聊';
-              const replyToAddr = thread?.replyToAddress || mission.ccIntro?.replyToAddress;
-              const inboundMsgs = (thread?.messages || []).filter((m) => m.direction === 'inbound');
-
-              return (
-                <div className="lc4-email-thread-panel">
-                  <div className="lc4-et-head">
-                    <span className={`lc4-et-dot is-${threadState}`} aria-hidden="true" />
-                    <strong className="lc4-et-status">{stateBadge}</strong>
-                    {replyToAddr && (
-                      <code className="lc4-et-replyto" title="线程同步地址（保持在抄送栏即可静默同步）">
-                        {replyToAddr}
-                      </code>
-                    )}
-                  </div>
-
-                  {inboundMsgs.length > 0 && (
-                    <ul className="lc4-et-timeline">
-                      {inboundMsgs.slice(-3).map((em) => (
-                        <li key={em.msgId} className="lc4-et-item">
-                          <span className="lc4-et-role">
-                            {em.eventTag === 'twin_moved_to_bcc'
-                              ? '移入密送'
-                              : em.eventTag === 'scheduling_requested'
-                                ? '邮件约时间'
-                                : em.senderRole === 'owner'
-                                  ? '你的回信'
-                                  : `${moment.peer.name} 回信`}
-                          </span>
-                          <span className="lc4-et-snippet">{em.snippet}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {onSimulateInboundEmail && (
-                    <div className="lc4-et-sim-row">
-                      <span className="lc4-et-sim-label">后续流转验收：</span>
-                      <div className="lc4-et-sim-btns">
-                        <button
-                          type="button"
-                          className="lc4-et-sim-btn"
-                          disabled={mission.busy}
-                          onClick={() => onSimulateInboundEmail(msgId, mission, 'peer_reply_all')}
-                        >
-                          模拟对方 Reply All 回信
-                        </button>
-                        <button
-                          type="button"
-                          className="lc4-et-sim-btn"
-                          disabled={mission.busy}
-                          onClick={() => onSimulateInboundEmail(msgId, mission, 'scheduling_ask')}
-                        >
-                          模拟邮件约时间
-                        </button>
-                        <button
-                          type="button"
-                          className="lc4-et-sim-btn"
-                          disabled={mission.busy || threadState === 'twin_bcc_exited'}
-                          onClick={() => onSimulateInboundEmail(msgId, mission, 'move_to_bcc')}
-                        >
-                          {threadState === 'twin_bcc_exited' ? '分身已退场' : '模拟移入密送退场'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {onFeedbackConfirmed && (
-              <div className="lc4-confirmed-feedback">
-                <span>这次引荐是否对口？</span>
-                <div className="lc4-confirmed-fb-btns">
+            {onSimulateInboundEmail && devPreviewOpen && (
+              <div className="lc4-boardy-dev-tray">
+                <span className="lc4-bdt-label">触发真实入站邮件 Webhook 状态（仅本地体验，生产由收件箱真实回信触发）：</span>
+                <div className="lc4-bdt-actions">
                   <button
                     type="button"
-                    className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'spot_on' ? 'is-selected' : ''}`}
-                    onClick={() => onFeedbackConfirmed(msgId, mission, 'spot_on')}
+                    className="lc4-et-sim-btn"
+                    disabled={mission.busy}
+                    onClick={() => onSimulateInboundEmail(msgId, mission, 'peer_reply_all')}
                   >
-                    {mission.qualityFeedback === 'spot_on' ? '已记录：很对口' : '很对口，多推这类'}
+                    模拟对方 Reply All 回信
                   </button>
                   <button
                     type="button"
-                    className={`lc4-skip-reason-pill ${mission.qualityFeedback === 'off_target' ? 'is-selected' : ''}`}
-                    onClick={() => onFeedbackConfirmed(msgId, mission, 'off_target')}
+                    className="lc4-et-sim-btn"
+                    disabled={mission.busy}
+                    onClick={() => onSimulateInboundEmail(msgId, mission, 'scheduling_ask')}
                   >
-                    {mission.qualityFeedback === 'off_target' ? '已记录：微调标准' : '偏了，微调标准'}
+                    模拟邮件内约时间
+                  </button>
+                  <button
+                    type="button"
+                    className="lc4-et-sim-btn"
+                    disabled={mission.busy || threadState === 'twin_bcc_exited'}
+                    onClick={() => onSimulateInboundEmail(msgId, mission, 'move_to_bcc')}
+                  >
+                    {threadState === 'twin_bcc_exited' ? '分身已退场' : '模拟移入密送退场'}
                   </button>
                 </div>
               </div>
@@ -911,7 +908,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
         </div>
 
         <p className="lc4-confirmed-closing-prose">
-          引荐信已由我发出并抄送你和 {moment.peer.name}，去收件箱直接「回复全部」就能顺畅开聊。想继续找下一位，直接在下方告诉我即可。
+          双人引荐信已经发到你和 {moment.peer.name} 的收件箱了。剩下的交由你们在邮件里自然推进；想认识新的人时，随时回来告诉我。
         </p>
       </>
     );

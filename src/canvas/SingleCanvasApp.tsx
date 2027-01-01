@@ -14,6 +14,7 @@ import {
   delegateCanvasMission,
   fetchCanvasCapabilities,
   fetchCanvasMemory,
+  fetchEmailThreadByReception,
   fetchGuestReception,
   HARD_NEVER_GUARDRAILS,
   maskPhoneDisplay,
@@ -1647,6 +1648,41 @@ export const SingleCanvasApp: React.FC = () => {
     };
   }, [handleRefreshWaitingStatus, messages]);
 
+  // Silent tab-return sync for confirmed Boardy email threads (updates status when replies arrive in Gmail/Outlook)
+  useEffect(() => {
+    const activeConfirmed = messages.filter(
+      (m) =>
+        m.mission &&
+        m.mission.phase === 'confirmed' &&
+        !m.mission.isDemoSend &&
+        Boolean(m.mission.receptionId) &&
+        m.mission.emailThread?.state !== 'twin_bcc_exited',
+    );
+    if (activeConfirmed.length === 0) return;
+
+    const syncThreads = () => {
+      for (const item of activeConfirmed) {
+        const rcpId = item.mission?.receptionId;
+        if (!rcpId) continue;
+        const prevCount = item.mission?.emailThread?.replyCount || 0;
+        void fetchEmailThreadByReception(rcpId).then((snap) => {
+          if (!snap) return;
+          if (snap.replyCount !== prevCount || snap.state !== item.mission?.emailThread?.state) {
+            updateMissionInMsg(item.id, (cur) => ({ ...cur, emailThread: snap }));
+          }
+        });
+      }
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncThreads();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [messages, updateMissionInMsg]);
+
   /* ── Explicit Peer Accept Trigger (Works against Real Backend & Static Demo!) ── */
   const handleSimulatePeerAccept = useCallback(
     async (msgId: string, mission: MissionCardState) => {
@@ -3257,6 +3293,8 @@ export const SingleCanvasApp: React.FC = () => {
                           onSimulateInboundEmail={(id, mis, sc) =>
                             void handleSimulateInboundEmail(id, mis, sc)
                           }
+                          calendarConnected={connectedChannels.includes('calendar')}
+                          onOpenConnectCalendar={() => setActiveDrawer('connect')}
                           onInspectBoundary={(rule) => openMemoryWithHighlight(rule)}
                           onCopyText={handleCopyText}
                         />
