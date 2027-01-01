@@ -971,30 +971,37 @@ export const SingleCanvasApp: React.FC = () => {
 
   useEffect(() => {
     if (canvasPhase !== 'stream') return;
-    const delay = flipInFlightRef.current ? 390 : 0;
+    const delay = flipInFlightRef.current ? 320 : 60;
     const id = window.setTimeout(() => {
       window.requestAnimationFrame(() => {
-        if (latestCardRef.current) {
-          latestCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        } else {
-          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+        const el = latestCardRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const safeBottom = window.innerHeight - 136;
+        // Only follow smoothly when the newest card actually extends below the floating composer
+        if (rect.bottom > safeBottom) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
       });
     }, delay);
     return () => window.clearTimeout(id);
   }, [canvasPhase, messages.length, scrollSignal]);
 
-  /* ── Capture FLIP Position Before Any Phase Switch (Only when composer is inside viewport!) ── */
+  /* ── Capture FLIP Position Before Any Phase Switch (Only when composer is visible & unobscured!) ── */
   const captureComposerPosition = useCallback(() => {
+    if (onboardingModal.open || activeDrawer || contactModalOpen) {
+      prevComposerTopRef.current = null;
+      return;
+    }
     if (composerWrapRef.current) {
       const top = composerWrapRef.current.getBoundingClientRect().top;
-      if (top >= 0 && top <= window.innerHeight) {
+      if (top >= 40 && top <= window.innerHeight - 40) {
         prevComposerTopRef.current = top;
       } else {
         prevComposerTopRef.current = null;
       }
     }
-  }, []);
+  }, [onboardingModal.open, activeDrawer, contactModalOpen]);
 
   /* ── Profile & Memory Mutations ── */
   const handleSaveTwinName = useCallback(
@@ -2966,45 +2973,38 @@ export const SingleCanvasApp: React.FC = () => {
           <div className="lc4-horizon-head-block">
             <button
               type="button"
-              className="lc4-hero-orb-stage"
-              onClick={() => setActiveDrawer('memory')}
-              aria-label={`查看 ${twinName} 的记忆`}
-              title="点击查看分身记忆"
+              className="lc4-hero-presence-pill"
+              onClick={() => {
+                if (isVerified) setActiveDrawer('memory');
+                else setOnboardingModal({ open: true, mode: 'fresh', initialStep: 1 });
+              }}
+              aria-label={`查看 ${twinName} 的分身状态`}
             >
-              <span className="lc4-orb-pedestal">
-                <span className="lc4-orb-orbit" aria-hidden="true" />
-                <TwinParticleOrb
-                  variant="ink"
-                  size={isMobileViewport ? 62 : 82}
-                  showRings={false}
-                  state={
-                    matchingConfig.matchingPaused
-                      ? 'hibernating'
-                      : onboardingModal.open || activeDrawer || contactModalOpen
-                        ? 'frozen'
+              <TwinParticleOrb
+                variant="ink"
+                size={26}
+                showRings={false}
+                state={
+                  matchingConfig.matchingPaused
+                    ? 'hibernating'
+                    : onboardingModal.open || activeDrawer || contactModalOpen
+                      ? 'frozen'
+                      : composerFocused || composerText.trim().length > 0
+                        ? 'listening'
+                        : 'idle'
+                }
+                ariaLabel={`${twinName} 活体分身`}
+              />
+              <span className="lc4-hero-presence-txt">
+                {!isVerified
+                  ? 'AI 分身 · 双方同意前保密'
+                  : `${twinName} · ${
+                      matchingConfig.matchingPaused
+                        ? '已暂停'
                         : composerFocused || composerText.trim().length > 0
-                          ? 'listening'
-                          : 'awakening'
-                  }
-                  ariaLabel={`${twinName} 活体分身`}
-                />
-              </span>
-              <span className="lc4-hero-orb-caption">
-                <i
-                  className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`}
-                  aria-hidden="true"
-                />
-                <span>
-                  {!isVerified
-                    ? 'AI 分身 · 随时体验'
-                    : `${twinName} · ${
-                        matchingConfig.matchingPaused
-                          ? '已暂停'
-                          : composerFocused || composerText.trim().length > 0
-                            ? '正在听你说'
-                            : '已就位'
-                      }`}
-                </span>
+                          ? '正在听你说'
+                          : '已就位'
+                    }`}
               </span>
             </button>
 
@@ -3024,33 +3024,48 @@ export const SingleCanvasApp: React.FC = () => {
         {/* Living Muse × Boardy Conversation Feed (Only visible in Stream) */}
         {canvasPhase === 'stream' && (
           <section className="lc4-stream-feed-wrap" aria-label="分身实时对话流">
-            {/* Single Calm Top Presence Strip (Authentic Meta Muse Single-Avatar Philosophy!) */}
-            <div className="lc4-stream-presence-wrap">
+            {/* Authentic Meta Muse Centered Living Avatar Header */}
+            <div className="lc4-muse-presence-header">
               <button
                 type="button"
-                className="lc4-stream-presence-bar"
+                className="lc4-muse-presence-orb-btn"
                 onClick={() => setActiveDrawer('memory')}
-                title="点击查看分身记忆"
+                title="点击查看分身记忆与偏好"
               >
-                <TwinParticleOrb
-                  variant="ink"
-                  size={34}
-                  showRings={false}
-                  state={
-                    matchingConfig.matchingPaused
-                      ? 'hibernating'
-                      : onboardingModal.open || activeDrawer || contactModalOpen || isAnyMissionBusy
-                        ? 'frozen'
-                        : composerFocused || composerText.trim().length > 0
-                          ? 'listening'
-                          : 'idle'
-                  }
-                  ariaLabel={`${twinName} 实时分身`}
-                />
-                <strong>{twinName}</strong>
-                <span className="lc4-presence-sep" aria-hidden="true">·</span>
-                <span className="lc4-presence-status">{streamStatusLabel}</span>
+                <span className="lc4-muse-presence-halo">
+                  <TwinParticleOrb
+                    variant="ink"
+                    size={50}
+                    showRings={false}
+                    state={
+                      matchingConfig.matchingPaused
+                        ? 'hibernating'
+                        : onboardingModal.open || activeDrawer || contactModalOpen || isAnyMissionBusy
+                          ? 'frozen'
+                          : composerFocused || composerText.trim().length > 0
+                            ? 'listening'
+                            : 'idle'
+                    }
+                    ariaLabel={`${twinName} 实时分身`}
+                  />
+                </span>
+                <span className="lc4-muse-presence-name">{twinName}</span>
               </button>
+              <div className="lc4-muse-presence-meta">
+                <span>{streamStatusLabel}</span>
+                {activeMissionEntry && !anchorDismissed && (
+                  <>
+                    <span className="lc4-presence-sep" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="lc4-presence-reset-btn"
+                      onClick={() => setAnchorDismissed(true)}
+                    >
+                      新开需求
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <div className="lc4-muse-feed" role="log" aria-live="polite">
@@ -3192,30 +3207,13 @@ export const SingleCanvasApp: React.FC = () => {
           </section>
         )}
 
-        {/* SINGLE PERSISTENT UNIFIED COMPOSER (NEVER UNMOUNTS — KEEPS FOCUS & BIDIRECTIONAL FLIP!) */}
+        {/* SINGLE PERSISTENT UNIFIED COMPOSER (NEVER UNMOUNTS — META MUSE EXACT FLOATING CAPSULE!) */}
         <div
           ref={composerWrapRef}
           className={`lc4-unified-composer-wrap ${canvasPhase === 'stream' ? 'is-docked' : 'is-horizon'}`}
         >
-          {canvasPhase === 'stream' && activeMissionEntry && !anchorDismissed && (
-            <div className="lc4-context-anchor">
-              <span className="lc4-context-anchor-text">
-                当前承接：{activeMissionEntry.mission.categoryLabel || '圈外找人'}
-              </span>
-              <button
-                type="button"
-                className="lc4-context-anchor-clear"
-                onClick={() => setAnchorDismissed(true)}
-                aria-label="新开其他需求"
-              >
-                <span>新开需求</span>
-                <IconClose size={11} />
-              </button>
-            </div>
-          )}
-
           <form
-            className={`lc4-muse-composer ${canvasPhase === 'horizon' ? 'is-boardy-hero' : ''} ${
+            className={`lc4-muse-composer ${canvasPhase === 'horizon' ? 'is-boardy-hero' : 'is-muse-stream'} ${
               composerFocused ? 'is-focused' : ''
             }`}
             onSubmit={(e) => {
@@ -3241,20 +3239,20 @@ export const SingleCanvasApp: React.FC = () => {
               handleUnifiedSubmit(trimmed);
             }}
           >
-            {/* Extensible Multi-Capability Slot (Shown in Stream Mode) */}
+            {/* Meta Muse Exact Circular '+' Capability Slot (Shown in Stream Mode) */}
             {canvasPhase === 'stream' && (
               <div className="lc4-skill-anchor" ref={skillAnchorRef}>
                 {activeSkill === 'auto' ? (
                   <button
                     type="button"
-                    className={`lc4-skill-trigger ${skillPopoverOpen ? 'is-open' : ''}`}
+                    className={`lc4-muse-plus-btn ${skillPopoverOpen ? 'is-open' : ''}`}
                     aria-label="选择分身能力"
+                    title="切换分身能力"
                     aria-expanded={skillPopoverOpen}
                     aria-haspopup="menu"
                     onClick={() => setSkillPopoverOpen((v) => !v)}
                   >
                     <IconPlusMini />
-                    {!isMobileViewport && <span>能力</span>}
                   </button>
                 ) : (
                   <span className="lc4-skill-active-chip">

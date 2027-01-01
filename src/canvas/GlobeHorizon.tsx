@@ -165,7 +165,7 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Pre-baked 16x16 luminous continent dot sprite (replaces thousands of ctx.arc calls!) */
+/** Pre-baked 16x16 crisp luminous continent dot sprite (Boardy-sharp white stippling) */
 function createDotSprite(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const off = document.createElement('canvas');
@@ -173,19 +173,19 @@ function createDotSprite(): HTMLCanvasElement | null {
   off.height = 16;
   const c = off.getContext('2d');
   if (!c) return null;
-  const grad = c.createRadialGradient(8, 8, 1.5, 8, 8, 7.6);
+  const grad = c.createRadialGradient(8, 8, 2.8, 8, 8, 7.2);
   grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  grad.addColorStop(0.55, 'rgba(232, 244, 255, 0.82)');
+  grad.addColorStop(0.68, 'rgba(248, 250, 255, 0.96)');
   grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   c.fillStyle = grad;
   c.beginPath();
-  c.arc(8, 8, 7.6, 0, Math.PI * 2);
+  c.arc(8, 8, 7.2, 0, Math.PI * 2);
   c.fill();
   return off;
 }
 
-const DESKTOP_DOTS = buildContinentSphere(11000);
-const MOBILE_DOTS = buildContinentSphere(5200);
+const DESKTOP_DOTS = buildContinentSphere(7800);
+const MOBILE_DOTS = buildContinentSphere(4200);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
 export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
@@ -204,10 +204,12 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
   const [userPaused, setUserPaused] = useState(false);
   const [rafPaused, setRafPaused] = useState(submerged || paused);
 
-  // Persistent physics state across renders
+  // Persistent physics state across renders:
+  // pitch = -0.36 tilts northern-hemisphere continents (North America, Europe, East Asia)
+  // directly into the upper visible dome crown, matching Boardy's iconic globe!
   const physRef = useRef({
-    yaw: -1.35,
-    pitch: 0.28,
+    yaw: 1.38,
+    pitch: -0.36,
     velYaw: 0,
     velPitch: 0,
     isDragging: false,
@@ -279,49 +281,41 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           ph.pitch += ph.velPitch;
           ph.velYaw *= 0.945;
           ph.velPitch *= 0.9;
-          // Soft spring return of pitch back to 0.28
-          ph.pitch += (0.28 - ph.pitch) * 0.035;
-          ph.pitch = Math.max(0.1, Math.min(0.52, ph.pitch));
+          // Soft spring return of pitch back to -0.36 (keeps northern continents + cities in crown)
+          ph.pitch += (-0.36 - ph.pitch) * 0.035;
+          ph.pitch = Math.max(-0.56, Math.min(0.18, ph.pitch));
 
           // Smooth auto-spin resumes 1.2s after drag ends
           if (!userPausedRef.current && now - ph.lastInteractAt > 1200) {
-            ph.yaw += (isFull ? 0.062 : 0.045) * dt;
+            ph.yaw += (isFull ? 0.056 : 0.036) * dt;
           }
         }
       }
 
-      const yaw = reducedMotion ? -1.35 : ph.yaw;
-      const pitch = reducedMotion ? 0.28 : ph.pitch;
+      const yaw = reducedMotion ? 1.38 : ph.yaw;
+      const pitch = reducedMotion ? -0.36 : ph.pitch;
       const elapsedSec = ph.elapsed;
 
       ctx.clearRect(0, 0, width, height);
 
-      // Full sphere (Boardy Introductions around the world) OR Horizon dome
+      // Sculptural Boardy-Scale Horizon Dome (Broad authoritative crown, zero side pinch!)
       const radius = isFull
         ? Math.min(width, height) * 0.43
         : isMobile
-          ? width * 0.88
-          : Math.min(width * 0.56, Math.max(480, height * 2.25));
+          ? width * 0.96
+          : Math.min(width * 0.58, Math.max(580, height * 2.15));
       const cx = width * 0.5;
-      const topPadding = Math.min(28, height * 0.095);
+      const topPadding = Math.min(20, height * 0.06);
       const cy = isFull ? height * 0.5 : radius + topPadding;
 
-      // 1. Dual Rayleigh Atmospheric Scattering Halo (Royal Indigo)
-      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.98, cx, cy, radius * 1.15);
-      outerHalo.addColorStop(0, 'rgba(79, 70, 229, 0.16)');
-      outerHalo.addColorStop(0.55, 'rgba(99, 102, 241, 0.06)');
+      // 1. Clean Subtle Royal-Indigo Atmospheric Rim Halo
+      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.09);
+      outerHalo.addColorStop(0, 'rgba(79, 70, 229, 0.22)');
+      outerHalo.addColorStop(0.5, 'rgba(99, 102, 241, 0.08)');
       outerHalo.addColorStop(1, 'rgba(79, 70, 229, 0)');
       ctx.fillStyle = outerHalo;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.15, isFull ? 0 : Math.PI, Math.PI * 2, false);
-      ctx.fill();
-
-      const innerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.05);
-      innerHalo.addColorStop(0, 'rgba(99, 102, 241, 0.36)');
-      innerHalo.addColorStop(1, 'rgba(99, 102, 241, 0)');
-      ctx.fillStyle = innerHalo;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.05, isFull ? 0 : Math.PI, Math.PI * 2, false);
+      ctx.arc(cx, cy, radius * 1.09, isFull ? 0 : Math.PI, Math.PI * 2, false);
       ctx.fill();
 
       // 2. Solid Luminous Royal-Indigo Sphere Dome / Full Globe
@@ -337,27 +331,27 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       ctx.closePath();
 
       const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.24,
-        cy - radius * (isFull ? 0.42 : 0.88),
-        radius * 0.06,
+        cx - radius * 0.16,
+        cy - radius * (isFull ? 0.42 : 0.86),
+        radius * 0.04,
         cx,
-        cy - radius * (isFull ? 0.04 : 0.12),
-        radius * 1.08,
+        cy - radius * (isFull ? 0.04 : 0.1),
+        radius * 1.06,
       );
-      sphereGrad.addColorStop(0, '#818CF8');
-      sphereGrad.addColorStop(0.26, '#6366F1');
+      sphereGrad.addColorStop(0, '#7C86FF');
+      sphereGrad.addColorStop(0.24, '#5B62F6');
       sphereGrad.addColorStop(0.62, '#4338CA');
-      sphereGrad.addColorStop(1, '#1E1B4B');
+      sphereGrad.addColorStop(1, '#231D72');
       ctx.fillStyle = sphereGrad;
       ctx.fill();
       ctx.clip();
 
-      // Fresnel rim sheen
-      const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.84, cx, cy, radius * 1.005);
+      // Crisp Fresnel rim sheen
+      const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.86, cx, cy, radius * 1.003);
       fresnel.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      fresnel.addColorStop(0.72, 'rgba(199, 210, 254, 0.24)');
-      fresnel.addColorStop(0.95, 'rgba(255, 255, 255, 0.56)');
-      fresnel.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+      fresnel.addColorStop(0.75, 'rgba(224, 231, 255, 0.28)');
+      fresnel.addColorStop(0.96, 'rgba(255, 255, 255, 0.72)');
+      fresnel.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
       ctx.fillStyle = fresnel;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -399,19 +393,19 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 
         const depth = rp.z;
         if (dot.isLand) {
-          const alpha = Math.min(0.96, 0.32 + depth * 0.66);
-          const sz = (2.4 + depth * 2.2) * (isMobile ? 0.92 : 1);
+          const alpha = Math.min(1, 0.46 + depth * 0.58);
+          const sz = (3.4 + depth * 2.5) * (isMobile ? 0.88 : 1);
           if (sprite) {
             ctx.globalAlpha = alpha;
             ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
           } else {
             ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-            ctx.fillRect(sx - 1, sy - 1, 2, 2);
+            ctx.fillRect(sx - 1.2, sy - 1.2, 2.4, 2.4);
           }
         } else {
-          ctx.globalAlpha = 0.08 + depth * 0.07;
+          ctx.globalAlpha = 0.09 + depth * 0.07;
           ctx.fillStyle = '#E0E7FF';
-          ctx.fillRect(sx - 0.6, sy - 0.6, 1.3, 1.3);
+          ctx.fillRect(sx - 0.65, sy - 0.65, 1.3, 1.3);
         }
       }
       ctx.globalAlpha = 1;
@@ -502,12 +496,12 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       const visibleCities: Array<{ idx: number; sx: number; sy: number; z: number; alpha: number }> = [];
       for (let i = 0; i < CITY_VECTORS.length; i += 1) {
         const rp = rotatePoint(CITY_VECTORS[i], yaw, pitch);
-        const alpha = smoothstep(0.18, 0.42, rp.z);
+        const alpha = smoothstep(0.12, 0.34, rp.z);
         const sx = cx + rp.x * radius;
         const sy = cy - rp.y * radius;
         const inBounds = isFull
           ? sy < height - 28 && sy > 28 && sx > 36 && sx < width - 36
-          : sy < height - 74 && sy > 28 && sx > 72 && sx < width - 72;
+          : sy < height - 92 && sy > 24 && sx > 80 && sx < width - 80;
 
         if (alpha > 0.02 && inBounds) {
           visibleCities.push({ idx: i, sx, sy, z: rp.z, alpha });
@@ -605,7 +599,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       const dyaw = dx * 0.0045;
       const dpitch = dy * 0.0022;
       ph.yaw += dyaw;
-      ph.pitch = Math.max(0.1, Math.min(0.52, ph.pitch + dpitch));
+      ph.pitch = Math.max(-0.56, Math.min(0.18, ph.pitch + dpitch));
       ph.velYaw = dyaw;
       ph.velPitch = dpitch;
       ph.lastInteractAt = performance.now();
