@@ -2,8 +2,8 @@ import {
   classifyMemoryRule,
   detectScenarioKey,
   type ScenarioKey,
-  type TwinToneStyle,
 } from './canvasApi';
+import { type TwinSkillId } from './twinSkills';
 
 export type RoutedIntent =
   | { type: 'recall_memory' }
@@ -12,7 +12,6 @@ export type RoutedIntent =
   | { type: 'set_weekly_cap'; cap: 1 | 3 | 5 }
   | { type: 'open_panel'; panel: 'matching' | 'history' | 'memory' | 'connect' | 'onboarding' }
   | { type: 'update_bio'; bio: string }
-  | { type: 'change_tone'; tone: TwinToneStyle | null }
   | { type: 'set_boundary'; rule: string; alsoRerunNext: boolean }
   | { type: 'remember_preference'; rule: string; alsoRerunNext: boolean }
   | {
@@ -29,17 +28,16 @@ export type RoutedIntent =
 
 const PAUSE_MATCHING_RE = /(暂停(匹配|找人|引荐|外联)|先别推|这周太忙.*别推|停止匹配|休眠)/;
 const RESUME_MATCHING_RE = /(恢复(匹配|找人|引荐|外联)|继续匹配|开启匹配|唤醒分身)/;
-const WEEKLY_CAP_RE = /(?:每周|一周).*?(?:最多|上限|改到|设成|只推|推).*?([1-5一二两三四五])\s*(?:位|个|人|封)/;
+const WEEKLY_CAP_RE =
+  /(?:每周|一周).*?(?:最多|上限|改到|设成|只推|推).*?([1-5一二两三四五])\s*(?:位|个|人|封)/;
 const OPEN_PANEL_RE =
-  /^(请)?(帮我)?(打开|看看|查看|进入|重开|重新)\s*(找人设置|匹配设置|设置|引荐记录|历史引荐|引荐历史|记忆|连接|渠道|唤醒引导|新手引导|校准引导|重新引导|引导)/;
+  /^(请)?(帮我)?(打开|看看|查看|进入|重开|重新)\s*(找人设置|匹配设置|引荐设置|设置|引荐记录|历史引荐|引荐历史|引荐|记忆|连接|渠道|唤醒引导|新手引导|校准引导|重新引导|引导)/;
 
 const RECALL_RE =
-  /(你记住.*什么|记住我什么|看下?记忆|我的(记忆|底线|偏好|人设|背景)|你知道我什么|记住了吗|给我看记忆)/;
+  /(你记住.*什么|记住我什么|看下?记忆|我的(记忆|底线|偏好|背景)|你知道我什么|记住了吗|给我看记忆)/;
 const FORGET_PREFIX_RE = /^(请)?(帮我)?(忘掉|忘记|删掉|删除|去掉|移除|清除|取消记忆)\s*[：:，,]?\s*/;
 const BIO_PREFIX_RE =
-  /^(更新.*?(背景|简介|人设|身份)|我现在(在做|改做)|我目前在做|我改做|我的背景是|我是做|我在做|介绍一下我)\s*[：:，,]?\s*/;
-const TONE_CONTEXT_RE =
-  /(风格|语气|口吻|说话方式|聊得?更|换.*?(一点|风格|语气)|直接干练|温和开放|严谨务实)/;
+  /^(更新.*?(背景|简介|身份)|我现在(在做|改做)|我目前在做|我改做|我的背景是|我是做|我在做|介绍一下我)\s*[：:，,]?\s*/;
 const EXPLICIT_BOUNDARY_PREFIX_RE =
   /^(请)?(帮我)?(设定?底线|加条?底线|设红线|红线|底线)\s*[：:，,]?\s*/;
 const STRONG_BOUNDARY_RE =
@@ -94,8 +92,15 @@ export function normalizeCompareKey(raw: string): string {
 
 export interface RouteIntentOptions {
   hasActiveMission: boolean;
-  activeMissionPhase?: 'loading' | 'chatting' | 'sentinel' | 'waiting_peer' | 'outreach' | 'confirmed' | 'skipped';
-  explicitCategory?: ScenarioKey | null;
+  activeMissionPhase?:
+    | 'loading'
+    | 'chatting'
+    | 'sentinel'
+    | 'waiting_peer'
+    | 'outreach'
+    | 'confirmed'
+    | 'skipped';
+  activeSkill?: TwinSkillId;
   fromHorizon?: boolean;
 }
 
@@ -104,6 +109,7 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
   if (!text || countMeaningfulChars(text) < 2) return { type: 'clarify', raw: text };
 
   const stripped = stripTailParticles(text);
+  const pinnedPeople = opts.activeSkill === 'people';
 
   // Priority 1: Recall memory
   if (RECALL_RE.test(text)) {
@@ -122,7 +128,7 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     };
   }
 
-  // Priority 2.5: Natural-language matching settings & panel commands (Boardy × Muse sync!)
+  // Priority 2.5: Natural-language matching settings & panel commands
   if (PAUSE_MATCHING_RE.test(text) && !RESUME_MATCHING_RE.test(text)) {
     const oneWeek = /(一周|1\s*周|这周|7\s*天)/.test(text);
     return { type: 'pause_matching', pause: true, oneWeek };
@@ -151,14 +157,14 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     return { type: 'open_panel', panel: 'matching' };
   }
 
-  // Priority 3: Update user bio (ONLY when NOT also asking to find people!)
+  // Priority 3: Update user bio (ONLY when NOT asking to find people)
   const containsFindAsk =
     /(帮我找|帮我认识|想找|需要找|寻找|找人|想认识|找一|找个|找位|引荐|looking\s+for)/i.test(text);
   if (
     !containsFindAsk &&
+    !pinnedPeople &&
     (BIO_PREFIX_RE.test(text) ||
-      (!opts.explicitCategory &&
-        !FIND_VERBS_OR_ROLES_RE.test(text) &&
+      (!FIND_VERBS_OR_ROLES_RE.test(text) &&
         !STRONG_BOUNDARY_RE.test(text) &&
         !EXPLICIT_REMEMBER_PREFIX_RE.test(text) &&
         BIO_SIGNAL_RE.test(text) &&
@@ -170,16 +176,7 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     }
   }
 
-  // Priority 4: Change communication tone style (never hijack explicit remember/boundary!)
-  const hasRulePrefix = EXPLICIT_BOUNDARY_PREFIX_RE.test(text) || EXPLICIT_REMEMBER_PREFIX_RE.test(text);
-  if (!hasRulePrefix && TONE_CONTEXT_RE.test(text) && !FIND_VERBS_OR_ROLES_RE.test(text)) {
-    if (/(温和|开放|委婉)/.test(text)) return { type: 'change_tone', tone: 'warm' };
-    if (/(严谨|务实|谨慎)/.test(text)) return { type: 'change_tone', tone: 'rigorous' };
-    if (/(直接|干练|简洁|利落)/.test(text)) return { type: 'change_tone', tone: 'direct' };
-    return { type: 'change_tone', tone: null };
-  }
-
-  // Priority 5 & 6: Explicit boundary or preference rule (supports compound "记住别推中介，换一位！")
+  // Priority 4 & 5: Explicit boundary or preference rule
   const alsoRerunNext = opts.hasActiveMission && COMPOUND_RERUN_RE.test(text);
   const explicitBoundary = EXPLICIT_BOUNDARY_PREFIX_RE.test(text);
   const explicitRemember = EXPLICIT_REMEMBER_PREFIX_RE.test(text);
@@ -196,7 +193,6 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     return { type: 'remember_preference', rule, alsoRerunNext };
   }
 
-  // Strong standalone boundary ONLY when NOT asking to find people (e.g. "千万别找FA，帮我找早期VC" -> find_people!)
   if (STRONG_BOUNDARY_RE.test(text) && !containsFindAsk && !SWITCH_TOPIC_FIND_RE.test(text)) {
     const rule = normalizeRuleText(text);
     if (countMeaningfulChars(rule) >= 2) {
@@ -204,8 +200,8 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     }
   }
 
-  // Priority 7: Active mission follow-up (stripped of trailing punctuation & oral particles!)
-  if (opts.hasActiveMission && !opts.explicitCategory) {
+  // Priority 6: Active mission follow-up
+  if (opts.hasActiveMission && !pinnedPeople) {
     if (opts.activeMissionPhase === 'sentinel' && APPROVE_PHRASE_RE.test(stripped)) {
       return { type: 'mission_followup', action: 'approve' };
     }
@@ -217,12 +213,12 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     }
   }
 
-  // Priority 8: Full 6-category Boardy people-finding
-  if (opts.explicitCategory) {
+  // Priority 7: Pinned 'people' skill OR natural-language people finding
+  if (pinnedPeople && !GREETING_OR_CANCEL_RE.test(stripped)) {
     return {
       type: 'find_people',
       prompt: text,
-      category: opts.explicitCategory,
+      category: detectScenarioKey(text),
     };
   }
 
@@ -234,7 +230,7 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     };
   }
 
-  // On Horizon with a clean person description (exclude greetings, negations, questions)
+  // On Horizon with a clean description
   if (
     opts.fromHorizon &&
     countMeaningfulChars(stripped) >= 3 &&
@@ -249,6 +245,5 @@ export function routeCanvasIntent(rawInput: string, opts: RouteIntentOptions): R
     };
   }
 
-  // Safe clarify fallback — NEVER silently pollute memory!
   return { type: 'clarify', raw: text };
 }

@@ -386,6 +386,9 @@
   width: 100%;
   max-width: 720px;
   padding: 0 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
   animation: lc4FadeUp 240ms var(--ease);
 }
@@ -606,16 +609,16 @@
     var(--shadow-capsule);
 }
 
-.lc4-composer-orb { flex-shrink: 0; }
-
-/* Unified 6-Category Selector Popover (Never clipped, viewport-bounded!) */
-.lc4-cat-anchor {
+/* Extensible Multi-Capability Slot (Replaces hardcoded people-only dropdown) */
+.lc4-skill-anchor {
   position: relative;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
 }
-.lc4-cat-trigger {
-  height: 30px;
-  padding: 0 10px;
+.lc4-skill-trigger {
+  height: 32px;
+  padding: 0 11px;
   border-radius: var(--r-pill);
   background: var(--bg-inset);
   border: 1px solid var(--line);
@@ -625,24 +628,56 @@
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
 }
-.lc4-cat-trigger:hover {
+.lc4-skill-trigger:hover,
+.lc4-skill-trigger.is-open {
   border-color: var(--line-strong);
   color: var(--ink-primary);
+  background: var(--bg-stone);
 }
-.lc4-cat-trigger.is-selected {
+.lc4-skill-active-chip {
+  height: 32px;
+  padding: 0 6px 0 11px;
+  border-radius: var(--r-pill);
   background: var(--accent-cobalt-soft);
-  border-color: var(--accent-cobalt-border);
+  border: 1px solid var(--accent-cobalt-border);
   color: var(--accent-cobalt);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.lc4-skill-chip-label {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.lc4-skill-chip-clear {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-cobalt);
+  opacity: 0.72;
+  transition: background 140ms ease, opacity 140ms ease;
+}
+.lc4-skill-chip-clear:hover {
+  opacity: 1;
+  background: rgba(37, 99, 235, 0.12);
 }
 
-.lc4-cat-popover {
+.lc4-skill-popover {
   position: absolute;
   left: 0;
-  width: min(278px, calc(100vw - 40px));
-  max-height: min(340px, calc(var(--vv-height, 100dvh) - 140px));
+  width: min(296px, calc(100vw - 40px));
+  max-height: min(360px, calc(var(--vv-height, 100dvh) - 140px));
   overflow-y: auto;
   background: var(--bg-card);
   border: 1px solid var(--line);
@@ -656,30 +691,61 @@
   text-align: left;
   animation: lc4PopIn 160ms var(--ease-snap);
 }
-.lc4-cat-popover.is-down { top: calc(100% + 10px); }
-.lc4-cat-popover.is-up { bottom: calc(100% + 10px); }
+.lc4-skill-popover.is-down { top: calc(100% + 10px); }
+.lc4-skill-popover.is-up { bottom: calc(100% + 10px); }
 
-.lc4-cat-option {
+.lc4-skill-option {
   width: 100%;
   text-align: left;
-  padding: 8px 11px;
+  padding: 9px 11px;
   border-radius: 10px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   transition: background 130ms ease;
 }
-.lc4-cat-option:hover,
-.lc4-cat-option.is-kbd { background: var(--bg-inset); }
-.lc4-cat-option.is-active { background: var(--accent-cobalt-soft); }
-.lc4-cat-option strong {
+button.lc4-skill-option:hover { background: var(--bg-inset); }
+button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
+.lc4-skill-option.is-upcoming {
+  opacity: 0.56;
+  cursor: default;
+}
+.lc4-skill-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lc4-skill-option strong {
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-primary);
 }
-.lc4-cat-option span {
+.lc4-skill-option span {
   font-size: 11.5px;
   color: var(--ink-faint);
+  line-height: 1.45;
+}
+.lc4-skill-state-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--bg-inset);
+  color: var(--ink-faint);
+  flex-shrink: 0;
+}
+.lc4-skill-state-tag.is-on {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--accent-cobalt);
+}
+.lc4-skill-divider {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  padding: 8px 11px 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
 }
 
 .lc4-muse-input {
@@ -898,21 +964,64 @@
 }
 
 /* ════════════════════════════════════════════════════════════════
-   TWIN 3D PARTICLE ORBS & INLINE SENTINEL / BOARDY CARDS
+   ORIGINAL VOICE-CALL FLUID INK PARTICLE ORB + DUAL GRAVITY RINGS
+   (Ported verbatim from src/tv/tv.css .tv-orb-shell aesthetic)
    ════════════════════════════════════════════════════════════════ */
-.lc4-orb-wrap {
+.lc4-orb-shell {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border-radius: 50%;
-  position: relative;
+  border-radius: 999px;
+  transition: opacity 220ms ease;
+}
+.lc4-orb-shell.is-hibernating {
+  opacity: 0.42;
 }
 .lc4-orb-canvas {
+  position: relative;
+  z-index: 2;
   display: block;
-  width: 100%;
-  height: 100%;
   border-radius: 50%;
+}
+.lc4-orb-ring {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.lc4-orb-ring-outer {
+  inset: 2px;
+  border: 1px solid rgba(28, 25, 23, 0.1);
+  border-top-color: rgba(28, 25, 23, 0.56);
+  animation: lc4OrbSpin 16s linear infinite;
+}
+.lc4-orb-ring-inner {
+  inset: 12px;
+  border: 1px dashed rgba(28, 25, 23, 0.16);
+  animation: lc4OrbSpinRev 11s linear infinite;
+}
+.lc4-orb-shell.is-speaking .lc4-orb-ring-outer {
+  border-color: rgba(28, 25, 23, 0.18);
+  border-top-color: #111318;
+  box-shadow: 0 0 24px rgba(28, 25, 23, 0.08);
+}
+.lc4-orb-shell.is-hibernating .lc4-orb-ring-outer,
+.lc4-orb-shell.is-hibernating .lc4-orb-ring-inner {
+  animation-play-state: paused;
+  opacity: 0.45;
+}
+@keyframes lc4OrbSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes lc4OrbSpinRev {
+  to { transform: rotate(-360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lc4-orb-ring-outer,
+  .lc4-orb-ring-inner {
+    animation: none;
+  }
 }
 .lc4-orb-enter {
   animation: lc4FadeIn 260ms var(--ease);
@@ -3145,96 +3254,11 @@
   justify-content: flex-end;
 }
 
-/* ── Twin External Sanitized Card Preview (MemoryDrawer) ── */
-.lc4-sanitized-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.lc4-sanitized-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.lc4-persp-tabs {
-  display: inline-flex;
-  gap: 4px;
-}
-.lc4-persp-chip {
-  height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
-  background: var(--bg-card);
-  color: var(--ink-faint);
-  font-size: 11.5px;
-}
-.lc4-persp-chip.is-active {
-  border-color: rgba(37, 99, 235, 0.32);
-  background: rgba(37, 99, 235, 0.08);
-  color: var(--accent-cobalt);
-}
-.lc4-sanitized-surface {
-  padding: 12px 14px;
-  border-radius: 13px;
-  border: 1px solid var(--line);
-  background: var(--bg-inset);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.lc4-sanitized-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.lc4-sanitized-top strong { font-size: 13px; font-weight: 500; color: var(--ink-primary); }
-.lc4-sanitized-tag { font-size: 11.5px; color: var(--accent-emerald); }
-.lc4-sanitized-bio {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--ink-secondary);
-}
-.lc4-sanitized-goal {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ink-faint);
-}
-.lc4-sanitized-warn {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--accent-amber);
-}
-.lc4-sanitized-lock-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-  font-size: 11px;
-  color: var(--ink-faint);
-}
-
-.lc4-mem-tone-sample {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ink-faint);
-}
-.lc4-mem-empty-box {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 .lc4-mem-sovereignty {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 16px;
 }
 .lc4-conn-privacy-line {
   margin: 0 0 10px;
@@ -3585,17 +3609,17 @@
   text-align: center;
 }
 
-/* Horizon Centerpiece Hero Twin Orb (Unmistakable Muse Soul, Zero Scroll!) */
+/* Horizon Centerpiece Hero Twin Orb (Original Voice-Call Fluid Ink Aesthetic, Zero Scroll!) */
 .lc4-surface.is-horizon {
-  padding-top: clamp(14px, 3.2vh, 36px);
+  padding-top: clamp(10px, 2.6vh, 28px);
 }
 .lc4-hero-orb-stage {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 4px 12px;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 2px 12px;
   border-radius: 20px;
   transition: transform 180ms var(--ease);
 }
@@ -3617,107 +3641,74 @@
   box-shadow: 0 2px 8px rgba(23, 35, 53, 0.04);
 }
 
-/* Stream Persistent Muse Companion Presence (Desktop Left Flank -> Narrow Sticky Strip) */
-.lc4-muse-companion-rail {
-  position: fixed;
-  top: 84px;
-  left: max(24px, calc(50% - 540px));
-  width: 172px;
-  z-index: 25;
+/* Single Calm Top Living Twin Presence Strip in Stream (Authentic Meta Muse Single-Avatar!) */
+.lc4-stream-presence-wrap {
+  position: sticky;
+  top: 56px;
+  z-index: 24;
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 12px;
+  background: linear-gradient(
+    180deg,
+    var(--bg-paper) 0%,
+    rgba(245, 242, 235, 0.94) 68%,
+    rgba(245, 242, 235, 0) 100%
+  );
   pointer-events: none;
 }
-.lc4-muse-companion-card {
+.lc4-stream-presence-bar {
   pointer-events: auto;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  text-align: center;
   gap: 8px;
-  padding: 14px 12px;
-  border-radius: 20px;
+  max-width: 100%;
+  height: 44px;
+  padding: 4px 16px 4px 7px;
+  border-radius: var(--r-pill);
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(23, 35, 53, 0.05);
-  transition: transform 160ms var(--ease), border-color 160ms ease, background 160ms ease;
+  box-shadow: 0 4px 16px rgba(23, 35, 53, 0.05);
+  transition: border-color 150ms ease, background 150ms ease;
 }
-.lc4-muse-companion-card:hover {
-  transform: translateY(-2px);
+.lc4-stream-presence-bar:hover {
   border-color: var(--line-strong);
   background: var(--bg-card);
 }
-.lc4-muse-companion-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.lc4-muse-companion-copy strong {
+.lc4-stream-presence-bar strong {
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-primary);
+  white-space: nowrap;
 }
-.lc4-muse-companion-bubble {
-  display: inline-block;
-  padding: 5px 10px;
-  border-radius: 12px;
-  background: var(--bg-inset);
-  border: 1px solid var(--line);
-  font-size: 11.5px;
-  line-height: 1.45;
+.lc4-presence-sep {
+  color: rgba(23, 35, 53, 0.25);
+  font-size: 12px;
+}
+.lc4-presence-status {
+  font-size: 12px;
   color: var(--ink-secondary);
-}
-
-/* On < 1140px desktop & mobile, seamlessly collapse Companion into a sleek sticky top presence strip */
-@media (max-width: 1139px) {
-  .lc4-muse-companion-rail {
-    position: sticky;
-    top: 62px;
-    left: auto;
-    width: 100%;
-    max-width: 680px;
-    margin: 0 auto 14px;
-    pointer-events: auto;
-  }
-  .lc4-muse-companion-card {
-    flex-direction: row;
-    text-align: left;
-    padding: 8px 14px 8px 10px;
-    border-radius: var(--r-pill);
-    gap: 10px;
-  }
-  .lc4-muse-companion-copy {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    min-width: 0;
-  }
-  .lc4-muse-companion-bubble {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink-faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 680px) {
   .lc4-surface.is-horizon {
-    padding-top: 12px;
+    padding-top: 8px;
   }
   .lc4-hero-orb-stage {
-    margin-bottom: 8px;
-    gap: 6px;
+    margin-bottom: 6px;
+    gap: 4px;
   }
-  .lc4-muse-companion-rail {
+  .lc4-stream-presence-wrap {
     top: 56px;
-    margin-bottom: 10px;
+  }
+  .lc4-skill-trigger {
+    width: 34px;
+    padding: 0;
   }
 }
 
@@ -3729,10 +3720,10 @@
 
 @media (max-height: 620px) {
   .lc4-hero-orb-stage {
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
-  .lc4-hero-orb-stage .lc4-orb-wrap {
-    width: 56px !important;
-    height: 56px !important;
+  .lc4-hero-orb-stage .lc4-orb-shell {
+    transform: scale(0.74);
+    transform-origin: center;
   }
 }

@@ -1,32 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { BOARDY_CATEGORIES, type ScenarioKey } from './canvasApi';
 import {
-  BOARDY_CATEGORIES,
-  HARD_NEVER_GUARDRAILS,
-  type ScenarioKey,
-} from './canvasApi';
-import {
-  type ApprovalPolicy,
   type CanvasIntroRecord,
   type CanvasMatchingConfig,
   type IntroStatus,
 } from './canvasStorage';
-import { normalizeRuleText } from './intentRouter';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface MatchingSettingsDrawerProps {
   open: boolean;
   initialAnchor?: 'settings' | 'history';
   config: CanvasMatchingConfig;
-  neverRules: string[];
   intros: CanvasIntroRecord[];
-  linkedEmail?: string;
-  maskedPhone?: string;
-  connectedChannels: string[];
   onClose: () => void;
   onUpdateConfig: (patch: Partial<CanvasMatchingConfig>, syncSummary?: string) => void;
-  onAddNeverRule: (rule: string) => boolean;
-  onRemoveNeverRule: (rule: string) => void;
-  onOpenConnect: () => void;
   onOpenOnboardingRecalibrate: () => void;
   onJumpToIntroMsg: (record: CanvasIntroRecord) => void;
   onWithdrawIntro: (record: CanvasIntroRecord) => void;
@@ -41,7 +28,6 @@ const STATUS_FILTERS: Array<{ id: 'all' | IntroStatus; label: string }> = [
   { id: 'sentinel', label: '待拍板' },
   { id: 'waiting_peer', label: '等对方' },
   { id: 'confirmed', label: '已引荐' },
-  { id: 'skipped', label: '已跳过' },
 ];
 
 const STATUS_BADGE_MAP: Record<IntroStatus, { label: string; cls: string }> = {
@@ -53,12 +39,6 @@ const STATUS_BADGE_MAP: Record<IntroStatus, { label: string; cls: string }> = {
   timeout: { label: '超时未复', cls: 'is-muted' },
 };
 
-const POLICY_OPTIONS: Array<{ id: ApprovalPolicy; label: string; hint: string }> = [
-  { id: 'semi_auto', label: '半托管轻确认（推荐）', hint: '先聊 4 轮，发引荐信前你拍板' },
-  { id: 'manual_strict', label: '严格全人工直审', hint: '关键触达步骤均先经你确认' },
-  { id: 'full_auto', label: '全条件命中推进', hint: '硬条件全匹配且零触红线时推进' },
-];
-
 const IconClose: React.FC<{ size?: number }> = ({ size = 15 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -69,16 +49,9 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
   open,
   initialAnchor = 'settings',
   config,
-  neverRules,
   intros,
-  linkedEmail,
-  maskedPhone,
-  connectedChannels,
   onClose,
   onUpdateConfig,
-  onAddNeverRule,
-  onRemoveNeverRule,
-  onOpenConnect,
   onOpenOnboardingRecalibrate,
   onJumpToIntroMsg,
   onWithdrawIntro,
@@ -87,15 +60,12 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
   onCopyText,
   onStartFindFromConfig,
 }) => {
-  const [tagDraft, setTagDraft] = useState('');
-  const [neverDraft, setNeverDraft] = useState('');
   const [summaryDraft, setSummaryDraft] = useState(config.targetSummary);
   const [statusFilter, setStatusFilter] = useState<'all' | IntroStatus>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savedPing, setSavedPing] = useState(false);
 
   const drawerRef = useRef<HTMLDivElement | null>(null);
-  const settingsAnchorRef = useRef<HTMLDivElement | null>(null);
   const historyAnchorRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(open);
   const summaryDraftRef = useRef(summaryDraft);
@@ -121,12 +91,10 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
   }, [open, onUpdateConfig]);
 
   useEffect(() => {
-    if (!open) return;
-    if (initialAnchor === 'history') {
-      window.setTimeout(() => {
-        historyAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    }
+    if (!open || initialAnchor !== 'history') return;
+    window.setTimeout(() => {
+      historyAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   }, [open, initialAnchor]);
 
   if (!open) return null;
@@ -136,13 +104,8 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
     window.setTimeout(() => setSavedPing(false), 1200);
   };
 
-  const customNeverRules = neverRules.filter((r) => !HARD_NEVER_GUARDRAILS.includes(r));
-
   const filteredIntros = intros.filter((item) => {
     if (statusFilter === 'all') return true;
-    if (statusFilter === 'skipped') {
-      return item.status === 'skipped' || item.status === 'withdrawn' || item.status === 'timeout';
-    }
     return item.status === statusFilter;
   });
 
@@ -181,48 +144,6 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
     }
   };
 
-  const handleAddTag = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = tagDraft.trim();
-    if (clean.length < 2) return;
-    if (config.targetCriteria.tags.includes(clean)) {
-      setTagDraft('');
-      return;
-    }
-    onUpdateConfig(
-      {
-        targetCriteria: {
-          ...config.targetCriteria,
-          tags: [...config.targetCriteria.tags, clean].slice(0, 10),
-        },
-      },
-      `已新增找人硬条件「${clean}」`,
-    );
-    setTagDraft('');
-    pulseSaved();
-  };
-
-  const handleRemoveTag = (tag: string) => {
-    onUpdateConfig({
-      targetCriteria: {
-        ...config.targetCriteria,
-        tags: config.targetCriteria.tags.filter((t) => t !== tag),
-      },
-    });
-    pulseSaved();
-  };
-
-  const handleAddNever = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = normalizeRuleText(neverDraft);
-    if (clean.length < 2) return;
-    const ok = onAddNeverRule(clean);
-    if (ok) {
-      setNeverDraft('');
-      pulseSaved();
-    }
-  };
-
   const handleCopyLink = async (id: string, val: string, msg: string) => {
     const ok = await onCopyText(val, msg);
     if (ok !== false) {
@@ -231,71 +152,46 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
     }
   };
 
-  const emailReady = Boolean(linkedEmail) && connectedChannels.includes('email');
-  const waReady = Boolean(maskedPhone) && connectedChannels.includes('whatsapp');
-  const imReady = Boolean(maskedPhone) && connectedChannels.includes('imessage');
-
   return (
     <div
       className="lc4-drawer-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="找人设置与引荐记录"
+      aria-label="引荐节奏与记录"
       onClick={onClose}
     >
       <div
         ref={drawerRef}
         tabIndex={-1}
-        className="lc4-drawer lc4-drawer-wide"
+        className="lc4-drawer"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="lc4-sheet-handle" aria-hidden="true" />
 
         <div className="lc4-drawer-head">
           <div className="lc4-drawer-title-group">
-            <strong>找人与引荐</strong>
+            <strong>引荐</strong>
             {savedPing ? (
               <span className="lc4-drawer-saved-pill">已自动保存</span>
             ) : (
-              <span className="lc4-drawer-count">{intros.length} 条记录</span>
+              <span className="lc4-drawer-count">
+                {config.matchingPaused ? '已暂停' : `${config.weeklyUsedCount}/${config.weeklyCap} 位/周`}
+              </span>
             )}
           </div>
           <button
             type="button"
             className="lc4-modal-close"
             onClick={onClose}
-            aria-label="关闭找人设置抽屉"
+            aria-label="关闭引荐抽屉"
           >
             <IconClose />
           </button>
         </div>
 
-        {/* Smooth scroll anchor bar (NOT dual tabs!) */}
-        <div className="lc4-anchor-nav" aria-label="快捷定位">
-          <button
-            type="button"
-            className="lc4-anchor-pill"
-            onClick={() =>
-              settingsAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-          >
-            找人设置
-          </button>
-          <button
-            type="button"
-            className="lc4-anchor-pill"
-            onClick={() =>
-              historyAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-          >
-            引荐记录（{intros.length}）
-          </button>
-        </div>
-
         <div className="lc4-drawer-body">
-          {/* ── SECTION 1: Boardy 7-Item Matching Settings ── */}
-          <div ref={settingsAnchorRef} className="lc4-drawer-group">
-            {/* 1. Active / Pause Switch */}
+          {/* 1. Active / Pause Switch (Pure Boardy Essential) */}
+          <div className="lc4-drawer-group">
             <div className={`lc4-ms-status-card ${config.matchingPaused ? 'is-paused' : ''}`}>
               <div className="lc4-ms-status-top">
                 <div>
@@ -303,9 +199,9 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                   <span>
                     {config.matchingPaused
                       ? config.pauseUntil
-                        ? '已设暂停 1 周，期间不会外发新的双盲请求'
-                        : '已手动暂停外联，随时可一键恢复'
-                      : `本周配额 ${config.weeklyUsedCount} / ${config.weeklyCap} 位高信号决策人`}
+                        ? '已暂停 1 周，期间不会外发新的双盲请求'
+                        : '已暂停自动匹配，随时可一键恢复'
+                      : `本周已推 ${config.weeklyUsedCount} / ${config.weeklyCap} 位 · 双盲确认后引荐`}
                   </span>
                 </div>
                 <button
@@ -326,7 +222,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                     className="lc4-text-action"
                     onClick={() => handleTogglePause(true, true)}
                   >
-                    太忙了？先暂停 1 周
+                    太忙了？暂停 1 周
                   </button>
                 ) : (
                   <button
@@ -334,7 +230,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                     className="lc4-text-action is-accent"
                     onClick={() => handleTogglePause(false, false)}
                   >
-                    立即恢复自动匹配
+                    立即恢复
                   </button>
                 )}
                 <button
@@ -345,7 +241,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                     onOpenOnboardingRecalibrate();
                   }}
                 >
-                  重新运行 3 步校准
+                  重新引导
                 </button>
               </div>
             </div>
@@ -355,9 +251,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
               <div className="lc4-ms-block-head">
                 <span className="lc4-drawer-sublabel">每周引荐上限</span>
                 <span className="lc4-ms-meta">
-                  {config.weeklyUsedCount >= config.weeklyCap
-                    ? `本周已达 ${config.weeklyUsedCount}/${config.weeklyCap} 位上限，可随时调高`
-                    : `本周已推 ${config.weeklyUsedCount} / ${config.weeklyCap} 位`}
+                  本周 {config.weeklyUsedCount} / {config.weeklyCap} 位
                 </span>
               </div>
               <div className="lc4-seg-3" role="radiogroup" aria-label="每周引荐上限">
@@ -376,7 +270,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
               </div>
             </div>
 
-            {/* 3. Target Scenario & Inline Goal */}
+            {/* 3. Current Target Direction */}
             <div className="lc4-ms-block">
               <div className="lc4-ms-block-head">
                 <span className="lc4-drawer-sublabel">当前找人方向</span>
@@ -389,7 +283,7 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                     onStartFindFromConfig();
                   }}
                 >
-                  按此画像立即找人 →
+                  按此立即找人 →
                 </button>
               </div>
               <div className="lc4-ms-scenario-chips" role="radiogroup" aria-label="当前找人方向">
@@ -421,189 +315,42 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                     e.currentTarget.blur();
                   }
                 }}
-                placeholder="一句话写明你要找的人与核心条件…"
+                placeholder="一句话描述你想认识哪类人…"
                 aria-label="当前找人目标描述"
               />
-            </div>
-
-            {/* 4. Hard Criteria Tags */}
-            <div className="lc4-ms-block">
-              <span className="lc4-drawer-sublabel">目标硬条件标签</span>
-              {config.targetCriteria.tags.length > 0 && (
-                <div className="lc4-ms-tag-wrap">
-                  {config.targetCriteria.tags.map((tag) => (
-                    <span key={tag} className="lc4-ms-tag">
-                      <span>{tag}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveTag(tag)}
-                        aria-label={`移除条件：${tag}`}
-                      >
-                        <IconClose size={11} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <form className="lc4-ms-inline-add" onSubmit={handleAddTag}>
-                <input
-                  type="text"
-                  maxLength={40}
-                  className="lc4-input"
-                  value={tagDraft}
-                  onChange={(e) => setTagDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  placeholder="加一条硬条件（如：北美湾区 / 单笔 $3M+）…"
-                  aria-label="新增硬条件标签"
-                />
-                <button type="submit" className="lc4-mini-pill-btn" disabled={!tagDraft.trim()}>
-                  添加
-                </button>
-              </form>
-            </div>
-
-            {/* 5. Dealbreakers / Exclusions (Shared with MemoryDrawer) */}
-            <div className="lc4-ms-block">
-              <span className="lc4-drawer-sublabel">绝对排除与底线（与记忆实时同步）</span>
-              {customNeverRules.length > 0 && (
-                <div className="lc4-ms-tag-wrap">
-                  {customNeverRules.map((rule) => (
-                    <span key={rule} className="lc4-ms-tag is-amber">
-                      <i className="lc4-amber-dot" aria-hidden="true" />
-                      <span>{rule}</span>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveNeverRule(rule)}
-                        aria-label={`移除排除项：${rule}`}
-                      >
-                        <IconClose size={11} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <form className="lc4-ms-inline-add" onSubmit={handleAddNever}>
-                <input
-                  type="text"
-                  maxLength={80}
-                  className="lc4-input"
-                  value={neverDraft}
-                  onChange={(e) => setNeverDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  placeholder="加一条排除项（如：排除中介 / 不看纯概念）…"
-                  aria-label="新增绝对排除项"
-                />
-                <button type="submit" className="lc4-mini-pill-btn" disabled={!neverDraft.trim()}>
-                  加入
-                </button>
-              </form>
-            </div>
-
-            {/* 6. Approval Policy */}
-            <div className="lc4-ms-block">
-              <span className="lc4-drawer-sublabel">发信审批策略</span>
-              <div className="lc4-ob-policy-list" role="radiogroup" aria-label="发信审批策略">
-                {POLICY_OPTIONS.map((opt) => {
-                  const active = config.approvalPolicy === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={`lc4-ob-policy-row ${active ? 'is-active' : ''}`}
-                      onClick={() => {
-                        onUpdateConfig({ approvalPolicy: opt.id }, `审批策略已切为「${opt.label}」`);
-                        pulseSaved();
-                      }}
-                    >
-                      <strong>{opt.label}</strong>
-                      <span>{opt.hint}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 7. Real Notification Channel Status */}
-            <div className="lc4-ms-block">
-              <div className="lc4-ms-block-head">
-                <span className="lc4-drawer-sublabel">引荐通知通道</span>
-                <button
-                  type="button"
-                  className="lc4-text-action"
-                  onClick={() => {
-                    onClose();
-                    onOpenConnect();
-                  }}
-                >
-                  管理绑定与接入 →
-                </button>
-              </div>
-              <div className="lc4-ms-channel-strip">
-                <span className={`lc4-ms-ch-pill ${emailReady ? 'is-on' : ''}`}>
-                  工作邮箱 · {emailReady ? '已开启' : '去绑定'}
-                </span>
-                <span className={`lc4-ms-ch-pill ${waReady ? 'is-on' : ''}`}>
-                  WhatsApp · {waReady ? '已开启' : '未开启'}
-                </span>
-                <span className={`lc4-ms-ch-pill ${imReady ? 'is-on' : ''}`}>
-                  iMessage · {imReady ? '已开启' : '未开启'}
-                </span>
-              </div>
             </div>
           </div>
 
           <div className="lc4-drawer-divider" />
 
-          {/* ── SECTION 2: Lightweight Intro History Pipeline ── */}
+          {/* 4. Lightweight Intro History */}
           <div ref={historyAnchorRef} className="lc4-drawer-group">
             <div className="lc4-mem-head">
               <h2>引荐记录</h2>
               <span className="lc4-mem-count">{intros.length}</span>
             </div>
 
-            <div className="lc4-history-filters" role="group" aria-label="按状态筛选引荐记录">
-              {STATUS_FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`lc4-filter-pill ${statusFilter === f.id ? 'is-active' : ''}`}
-                  onClick={() => setStatusFilter(f.id)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            {intros.length > 0 && (
+              <div className="lc4-history-filters" role="group" aria-label="按状态筛选引荐记录">
+                {STATUS_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`lc4-filter-pill ${statusFilter === f.id ? 'is-active' : ''}`}
+                    onClick={() => setStatusFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {filteredIntros.length === 0 ? (
-              <div className="lc4-history-empty">
-                <p>
-                  {intros.length === 0
-                    ? '暂无引荐记录。说出你想找的人，分身会先跨圈层聊完 4 轮再交给你拍板。'
-                    : '该状态下暂无引荐记录。'}
-                </p>
-                {intros.length === 0 && (
-                  <button
-                    type="button"
-                    className="lc4-mini-pill-btn is-accent"
-                    onClick={() => {
-                      onClose();
-                      onStartFindFromConfig();
-                    }}
-                  >
-                    立即帮我找第 1 位
-                  </button>
-                )}
-              </div>
+              <p className="lc4-mem-empty">
+                {intros.length === 0
+                  ? '暂无引荐记录。说出你想认识谁，分身会先跨圈层聊完 4 轮再交给你拍板。'
+                  : '该状态下暂无记录。'}
+              </p>
             ) : (
               <ul className="lc4-history-list">
                 {filteredIntros.map((rec) => {
@@ -628,15 +375,8 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                         {rec.commonGround && (
                           <p className="lc4-history-desc">{rec.commonGround}</p>
                         )}
-                        {rec.status === 'confirmed' && rec.senderSnapshot && (
-                          <p className="lc4-history-snap">
-                            发信快照：{rec.senderSnapshot.displayName}
-                            {rec.senderSnapshot.email ? ` (${rec.senderSnapshot.email})` : ''}
-                          </p>
-                        )}
                       </div>
 
-                      {/* Contextual quick actions per status */}
                       <div className="lc4-history-ops">
                         {rec.status === 'waiting_peer' && (
                           <>
@@ -696,14 +436,14 @@ export const MatchingSettingsDrawer: React.FC<MatchingSettingsDrawerProps> = ({
                               className={`lc4-receipt-op-btn ${rec.qualityFeedback === 'spot_on' ? 'is-active-fb' : ''}`}
                               onClick={() => onFeedbackIntro(rec, 'spot_on')}
                             >
-                              {rec.qualityFeedback === 'spot_on' ? '已标记很对口' : '很对口'}
+                              {rec.qualityFeedback === 'spot_on' ? '很对口 ✓' : '很对口'}
                             </button>
                             <button
                               type="button"
                               className={`lc4-receipt-op-btn ${rec.qualityFeedback === 'off_target' ? 'is-active-fb' : ''}`}
                               onClick={() => onFeedbackIntro(rec, 'off_target')}
                             >
-                              {rec.qualityFeedback === 'off_target' ? '已微调标准' : '偏了，微调'}
+                              {rec.qualityFeedback === 'off_target' ? '已微调' : '偏了'}
                             </button>
                           </>
                         )}

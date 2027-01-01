@@ -204,8 +204,8 @@ const ShieldBlock: React.FC<{
       onClick={() => onInspectBoundary(activeNeverRule)}
     >
       {activeNeverRule
-        ? `已按底线拦截 · 「${activeNeverRule}」 → 调整`
-        : '已按默认安全护栏拦截 → 查看护栏'}
+        ? `已按底线拦截 · 「${activeNeverRule}」 → 查看记忆`
+        : '默认双盲保护生效 → 查看记忆'}
     </button>
   </div>
 );
@@ -262,8 +262,8 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
   const showTypingRow =
     mission.phase === 'chatting' &&
     Boolean(nextImmediateItem && (nextImmediateItem.kind === 'mine' || nextImmediateItem.kind === 'peer'));
-  const nextSpeakerVariant: 'cobalt' | 'emerald' =
-    nextImmediateItem?.kind === 'mine' ? 'cobalt' : 'emerald';
+  const nextSpeakerVariant: 'ink' | 'emerald' =
+    nextImmediateItem?.kind === 'mine' ? 'ink' : 'emerald';
 
   const latestBubble = [...visibleItems].reverse().find((it) => it.kind === 'mine' || it.kind === 'peer');
   const currentSpeaker: 'mine' | 'peer' | 'none' = showTypingRow
@@ -292,10 +292,11 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
         <div className="lc4-muse-task-head">
           <div className="lc4-head-status">
             <div className="lc4-dual-orb-head" aria-hidden="true">
-              {/* Dual-Twin Encounter Stage: vivid Cobalt <-> Emerald orbs */}
+              {/* Dual-Twin Encounter Stage: Ink <-> Emerald Fluid Orbs */}
               <TwinParticleOrb
-                variant="cobalt"
-                size={34}
+                variant="ink"
+                size={30}
+                showRings={false}
                 state="frozen"
               />
               {mission.phase === 'chatting' && (
@@ -303,7 +304,8 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                   <span className="lc4-dual-orb-sep" />
                   <TwinParticleOrb
                     variant="emerald"
-                    size={34}
+                    size={30}
+                    showRings={false}
                     state="frozen"
                     phaseOffset={1.2}
                     className="lc4-orb-enter"
@@ -338,8 +340,9 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
           {mission.phase === 'loading' ? (
             <div className="lc4-muse-task-loading">
               <TwinParticleOrb
-                variant="cobalt"
-                size={58}
+                variant="ink"
+                size={56}
+                showRings
                 state={allowOrbMotion ? 'thinking' : 'frozen'}
                 ariaLabel="分身筛人中"
               />
@@ -374,6 +377,7 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                       <TwinParticleOrb
                         variant="emerald"
                         size={24}
+                        showRings={false}
                         state={isOnlyActive ? 'speaking' : 'frozen'}
                         phaseOffset={idx * 0.6}
                         className="lc4-chat-row-orb"
@@ -384,8 +388,9 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                     </div>
                     {isMine && (
                       <TwinParticleOrb
-                        variant="cobalt"
+                        variant="ink"
                         size={24}
+                        showRings={false}
                         state={isOnlyActive ? 'speaking' : 'frozen'}
                         phaseOffset={idx * 0.6}
                         className="lc4-chat-row-orb"
@@ -396,16 +401,17 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               })}
 
               {showTypingRow && (
-                <div className={`lc4-typing-row ${nextSpeakerVariant === 'cobalt' ? 'is-mine' : 'is-peer'}`}>
+                <div className={`lc4-typing-row ${nextSpeakerVariant === 'ink' ? 'is-mine' : 'is-peer'}`}>
                   <TwinParticleOrb
                     variant={nextSpeakerVariant}
                     size={24}
+                    showRings={false}
                     state={allowOrbMotion ? 'thinking' : 'frozen'}
                     phaseOffset={1.5}
                   />
                   <div
                     className="lc4-typing-indicator"
-                    aria-label={nextSpeakerVariant === 'cobalt' ? '我的分身回复中' : '对方分身回复中'}
+                    aria-label={nextSpeakerVariant === 'ink' ? '我的分身回复中' : '对方分身回复中'}
                   >
                     <i /><i /><i />
                   </div>
@@ -462,11 +468,11 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
               <div className="lc4-transcript-body is-flat">
                 <div className="lc4-transcript-legend">
                   <span className="lc4-tl-item">
-                    <TwinParticleOrb variant="cobalt" size={16} state="frozen" />
+                    <TwinParticleOrb variant="ink" size={18} showRings={false} state="frozen" />
                     <span>{twinName}</span>
                   </span>
                   <span className="lc4-tl-item">
-                    <TwinParticleOrb variant="emerald" size={16} state="frozen" phaseOffset={1.1} />
+                    <TwinParticleOrb variant="emerald" size={18} showRings={false} state="frozen" phaseOffset={1.1} />
                     <span>对方分身</span>
                   </span>
                 </div>
@@ -492,13 +498,13 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
                   return (
                     <div key={item.id} className={`lc4-chat-row is-compact ${isMine ? 'is-mine' : 'is-peer'}`}>
                       {!isMine && (
-                        <TwinParticleOrb variant="emerald" size={16} state="frozen" phaseOffset={idx * 0.5} />
+                        <TwinParticleOrb variant="emerald" size={18} showRings={false} state="frozen" phaseOffset={idx * 0.5} />
                       )}
                       <div className={`lc4-chat-bubble is-compact ${isMine ? 'is-mine' : 'is-peer'}`}>
                         {item.text}
                       </div>
                       {isMine && (
-                        <TwinParticleOrb variant="cobalt" size={16} state="frozen" phaseOffset={idx * 0.5} />
+                        <TwinParticleOrb variant="ink" size={18} showRings={false} state="frozen" phaseOffset={idx * 0.5} />
                       )}
                     </div>
                   );

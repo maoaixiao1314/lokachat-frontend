@@ -25,9 +25,9 @@ import {
   type MutualCcIntro,
   type ScenarioKey,
   type TwinMemorySnapshot,
-  type TwinToneStyle,
   type UserBackgroundInput,
 } from './canvasApi';
+import { getTwinSkill, TWIN_SKILLS, type TwinSkillId } from './twinSkills';
 import { type ImportedAiProfile } from './AIProfileImporter';
 import {
   defaultMatchingConfig,
@@ -89,13 +89,11 @@ interface PendingApproval {
 }
 
 interface MemoryReceipt {
-  kind: 'memory' | 'boundary' | 'bio' | 'tone' | 'forget';
+  kind: 'memory' | 'boundary' | 'bio' | 'forget';
   label: string;
   ruleValue?: string;
   newBio?: string;
   prevBio?: string;
-  newTone?: TwinToneStyle;
-  prevTone?: TwinToneStyle;
   associatedMissionMsgId?: string;
   undone?: boolean;
 }
@@ -107,12 +105,11 @@ interface MuseMessage {
   timeLabel: string;
   receipt?: MemoryReceipt;
   clarifyRaw?: string;
-  tonePicker?: boolean;
   mission?: MissionCardState;
 }
 
 interface LastMutationRecord {
-  kind: 'preference' | 'boundary' | 'bio' | 'tone';
+  kind: 'preference' | 'boundary' | 'bio';
   value: string;
   prevValue?: string;
 }
@@ -131,15 +128,6 @@ const CATEGORY_SHORT_LABELS: Record<ScenarioKey, string> = {
   cofounder: '联合创始人',
   acquisition: '战略并购',
   expert: '行业专家',
-};
-
-const CATEGORY_BRIEF_HINTS: Record<ScenarioKey, string> = {
-  customer: '有预算的终端企业买方或渠道',
-  fundraising: '能直接上会的领投合伙人或天使',
-  talent: '未挂简历的核心工程师与创始 CTO',
-  cofounder: '技能互补、愿意全职共创的搭档',
-  acquisition: '自有现金池的战略并购买方',
-  expert: '刚跨过量产或出海门槛的一线操盘手',
 };
 
 const HERO_PLACEHOLDERS = [
@@ -221,12 +209,6 @@ const COUNTRY_CODES = [
   { code: '+44', label: '+44' },
   { code: '+81', label: '+81' },
 ] as const;
-
-const TONE_LABELS: Record<TwinToneStyle, string> = {
-  direct: '直接干练',
-  warm: '温和开放',
-  rigorous: '严谨务实',
-};
 
 /* ── Helpers ── */
 function nowTime(): string {
@@ -347,10 +329,6 @@ function fallbackExecCopy(text: string): boolean {
   } catch {
     return false;
   }
-}
-
-function toneCopy(tone: TwinToneStyle, variants: { direct: string; warm: string; rigorous: string }): string {
-  return variants[tone] || variants.direct;
 }
 
 /* ── Minimal Precision SVG Icons ── */
@@ -479,9 +457,8 @@ export const SingleCanvasApp: React.FC = () => {
   /* ── Unified Composer State (NEVER unmounts across Horizon <-> Stream!) ── */
   const [composerText, setComposerText] = useState('');
   const [composerFocused, setComposerFocused] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<ScenarioKey | null>(null);
-  const [categoryPopoverOpen, setCategoryPopoverOpen] = useState(false);
-  const [categoryFocusIdx, setCategoryFocusIdx] = useState(0);
+  const [activeSkill, setActiveSkill] = useState<TwinSkillId>('auto');
+  const [skillPopoverOpen, setSkillPopoverOpen] = useState(false);
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [anchorDismissed, setAnchorDismissed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
@@ -528,7 +505,6 @@ export const SingleCanvasApp: React.FC = () => {
   const [scrolled, setScrolled] = useState(false);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
   const [highlightRule, setHighlightRule] = useState<string | null>(null);
-  const [focusGuardrails, setFocusGuardrails] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -569,7 +545,7 @@ export const SingleCanvasApp: React.FC = () => {
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const contactModalRef = useRef<HTMLDivElement | null>(null);
   const accountAnchorRef = useRef<HTMLDivElement | null>(null);
-  const categoryAnchorRef = useRef<HTMLDivElement | null>(null);
+  const skillAnchorRef = useRef<HTMLDivElement | null>(null);
   const latestCardRef = useRef<HTMLDivElement | null>(null);
 
   modalAliveRef.current = contactModalOpen;
@@ -754,8 +730,6 @@ export const SingleCanvasApp: React.FC = () => {
     activeMissionEntry?.mission.phase === 'sentinel' ||
     activeMissionEntry?.mission.phase === 'waiting_peer';
 
-  const activeTone: TwinToneStyle = memory.toneStyle || 'direct';
-
   /* ── Timer & Toast Helpers ── */
   const showToast = useCallback((text: string, undoFn?: () => void) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -836,8 +810,8 @@ export const SingleCanvasApp: React.FC = () => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (categoryPopoverOpen) {
-        setCategoryPopoverOpen(false);
+      if (skillPopoverOpen) {
+        setSkillPopoverOpen(false);
       } else if (accountOpen) {
         setAccountOpen(false);
       } else if (contactModalOpen) {
@@ -861,20 +835,20 @@ export const SingleCanvasApp: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [categoryPopoverOpen, accountOpen, contactModalOpen, onboardingModal.open, onboardingState.status, activeDrawer]);
+  }, [skillPopoverOpen, accountOpen, contactModalOpen, onboardingModal.open, onboardingState.status, activeDrawer]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       if (accountOpen && accountAnchorRef.current && !accountAnchorRef.current.contains(e.target as Node)) {
         setAccountOpen(false);
       }
-      if (categoryPopoverOpen && categoryAnchorRef.current && !categoryAnchorRef.current.contains(e.target as Node)) {
-        setCategoryPopoverOpen(false);
+      if (skillPopoverOpen && skillAnchorRef.current && !skillAnchorRef.current.contains(e.target as Node)) {
+        setSkillPopoverOpen(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [accountOpen, categoryPopoverOpen]);
+  }, [accountOpen, skillPopoverOpen]);
 
   useEffect(() => {
     if (!contactModalOpen && !activeDrawer && !onboardingModal.open) return;
@@ -991,21 +965,6 @@ export const SingleCanvasApp: React.FC = () => {
       if (!silent) showToast('已更新个人背景');
     },
     [userProfile, showToast],
-  );
-
-  const handleChangeToneStyle = useCallback(
-    (style: TwinToneStyle, silent = false) => {
-      const epoch = sessionEpochRef.current;
-      void updateCanvasMemory({
-        toneStyle: style,
-        expectedVersion: memory.version,
-      }).then((next) => {
-        if (epoch !== sessionEpochRef.current) return;
-        setMemory(next);
-        if (!silent) showToast(`已切换为「${TONE_LABELS[style]}」`);
-      });
-    },
-    [memory.version, showToast],
   );
 
   /* Cross-list deduplicated persistence */
@@ -1136,7 +1095,6 @@ export const SingleCanvasApp: React.FC = () => {
     if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
     setActiveDrawer('memory');
     if (rule) {
-      setFocusGuardrails(false);
       setHighlightRule(rule);
       highlightTimerRef.current = window.setTimeout(() => {
         setHighlightRule((cur) => (cur === rule ? null : cur));
@@ -1144,11 +1102,6 @@ export const SingleCanvasApp: React.FC = () => {
       }, 1500);
     } else {
       setHighlightRule(null);
-      setFocusGuardrails(true);
-      highlightTimerRef.current = window.setTimeout(() => {
-        setFocusGuardrails(false);
-        highlightTimerRef.current = null;
-      }, 1500);
     }
   }, []);
 
@@ -1165,8 +1118,8 @@ export const SingleCanvasApp: React.FC = () => {
     setComposerText('');
     setToast(null);
     setActiveDrawer(null);
-    setSelectedCategory(null);
-    setCategoryPopoverOpen(false);
+    setActiveSkill('auto');
+    setSkillPopoverOpen(false);
     setAnchorDismissed(false);
     setPendingApproval(null);
     setContactModalOpen(false);
@@ -1240,8 +1193,7 @@ export const SingleCanvasApp: React.FC = () => {
       const epoch = sessionEpochRef.current;
 
       enterStreamPhase();
-      setSelectedCategory(null);
-      setCategoryPopoverOpen(false);
+      setSkillPopoverOpen(false);
 
       // Cleanly archive any unresolved prior chatting/sentinel card before spawning a new mission
       setMessages((prev) =>
@@ -1274,11 +1226,7 @@ export const SingleCanvasApp: React.FC = () => {
 
       const openingText =
         preNote?.text ||
-        toneCopy(activeTone, {
-          direct: '先帮你跨出二度关系网筛人，和对方分身私下聊完 4 轮再交给你拍板。',
-          warm: '好的，我先替你去圈外找最契合的一位，私下聊透 4 轮后把关键结论交给你决定。',
-          rigorous: '已启动圈外检索与 4 轮硬条件核验，完成后呈交核验结论待你确认。',
-        });
+        '先帮你跨出二度关系网筛人，和对方分身私下聊完 4 轮再交给你拍板。';
 
       setMessages((prev) => [
         ...prev,
@@ -1324,7 +1272,7 @@ export const SingleCanvasApp: React.FC = () => {
         }
       }
     },
-    [activeTone, clearTimersForKey, enterStreamPhase, showToast, startStreamingMission, updateMissionInMsg, userBackground],
+    [clearTimersForKey, enterStreamPhase, showToast, startStreamingMission, updateMissionInMsg, userBackground],
   );
 
   /* ── Immutable Next Candidate / Refinement (Unified Per-Mission Lock!) ── */
@@ -1400,11 +1348,7 @@ export const SingleCanvasApp: React.FC = () => {
             role: 'twin',
             text:
               preNote?.text ||
-              toneCopy(activeTone, {
-                direct: '跳过这一位，继续跨圈层筛下一位更对口的人选。',
-                warm: '好的，先略过这一位，我继续替你找下一位更贴合的伙伴。',
-                rigorous: '已排除当前候选人，正在按条件检索下一位未展示对象。',
-              }),
+              '跳过这一位，继续跨圈层筛下一位更对口的人选。',
             timeLabel: nowTime(),
             receipt: receiptWithMission,
             mission: nextMission,
@@ -1458,7 +1402,7 @@ export const SingleCanvasApp: React.FC = () => {
         inflightOpsRef.current.delete(lockKey);
       }
     },
-    [activeTone, clearTimersForKey, showToast, startStreamingMission, updateMissionInMsg, userBackground],
+    [clearTimersForKey, showToast, startStreamingMission, updateMissionInMsg, userBackground],
   );
 
   /* ── Step 1 of Double Opt-In: Send Masked Request -> Honest waiting_peer State ── */
@@ -1809,10 +1753,6 @@ export const SingleCanvasApp: React.FC = () => {
         if (!receipt.newBio || userIntro === receipt.newBio) {
           handleSaveUserIntro(receipt.prevBio, true);
         }
-      } else if (receipt.kind === 'tone' && receipt.prevTone) {
-        if (!receipt.newTone || (memory.toneStyle || 'direct') === receipt.newTone) {
-          handleChangeToneStyle(receipt.prevTone, true);
-        }
       }
 
       if (receipt.associatedMissionMsgId) {
@@ -1833,11 +1773,9 @@ export const SingleCanvasApp: React.FC = () => {
     },
     [
       clearTimersForKey,
-      handleChangeToneStyle,
       handleRemoveNeverRule,
       handleRemovePreference,
       handleSaveUserIntro,
-      memory.toneStyle,
       showToast,
       updateMissionInMsg,
       userIntro,
@@ -1895,7 +1833,6 @@ export const SingleCanvasApp: React.FC = () => {
       if (payload.linkedinUrl) {
         handleSaveLinkedinUrl(payload.linkedinUrl);
       }
-      handleChangeToneStyle(payload.toneStyle, true);
       for (const b of payload.boundaries) {
         persistMemoryRule(b, 'boundary');
       }
@@ -1908,7 +1845,6 @@ export const SingleCanvasApp: React.FC = () => {
         displayName: payload.displayName,
         email: payload.email,
         userBio: payload.userBio,
-        rolePersona: payload.rolePersona,
         linkedinUrl: payload.linkedinUrl,
         updatedAt: Date.now(),
       };
@@ -1921,11 +1857,10 @@ export const SingleCanvasApp: React.FC = () => {
         matchingPaused: false,
         pauseUntil: null,
         weeklyCap: payload.weeklyCap,
-        approvalPolicy: payload.approvalPolicy,
         targetScenario: payload.targetScenario,
         targetSummary: payload.targetSummary,
         targetCriteria: {
-          tags: payload.criteriaTags,
+          tags: [],
           rawText: payload.targetSummary,
           cofounderMatrix: payload.cofounderMatrix,
         },
@@ -1946,12 +1881,12 @@ export const SingleCanvasApp: React.FC = () => {
       writeOnboardingState(nextOb);
       setOnboardingModal({ open: false, mode: 'fresh' });
 
-      // Immediately enter stream with a living Twin greeting & launch Round 1 real screening!
+      // Immediately enter stream with a living Twin greeting & launch Round 1 screening
       enterStreamPhase();
       const greetText =
         onboardingModal.mode === 'recalibrate'
-          ? `已按你的最新校准更新画像与找人节奏（每周最多 ${payload.weeklyCap} 位），马上为你按新标准跨圈层筛人。`
-          : `你好${payload.displayName ? `，${payload.displayName}` : ''}，我是${payload.twinName}。已记住你的背景、说话风格与底线，每周最多替你推 ${payload.weeklyCap} 位高信号决策人。现在先帮你找第 1 位。`;
+          ? `已更新你的方向与引荐节奏（每周最多 ${payload.weeklyCap} 位），马上按新目标替你跨圈层筛人。`
+          : `你好${payload.displayName ? `，${payload.displayName}` : ''}，我是${payload.twinName}。已记住你的背景与节奏（每周最多 ${payload.weeklyCap} 位），现在先帮你找第 1 位。`;
 
       setMessages((prev) => [
         ...prev,
@@ -1963,13 +1898,11 @@ export const SingleCanvasApp: React.FC = () => {
         },
       ]);
 
-      setSelectedCategory(payload.targetScenario);
       void dispatchNewMission(payload.targetSummary, payload.targetSummary);
     },
     [
       dispatchNewMission,
       enterStreamPhase,
-      handleChangeToneStyle,
       handleSaveLinkedinUrl,
       handleSaveTwinName,
       handleSaveUserIntro,
@@ -2043,45 +1976,17 @@ export const SingleCanvasApp: React.FC = () => {
     [handleRemoveNeverRule, handleRemovePreference, persistMemoryRule, showToast, updateMissionInMsg],
   );
 
-  const handleExportMemoryBackup = useCallback(() => {
-    try {
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        twinName,
-        userIntro,
-        toneStyle: memory.toneStyle || 'direct',
-        preferences: memory.preferences,
-        boundaries: customNeverRules,
-        matchingConfig,
-        introRecords,
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `lokachat-twin-backup-${Date.now()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('已导出分身记忆与设置备份');
-    } catch {
-      showToast('导出失败，请稍后重试');
-    }
-  }, [customNeverRules, introRecords, matchingConfig, memory.preferences, memory.toneStyle, showToast, twinName, userIntro]);
-
-  /* ── Unified Natural-Language Input Submission (8-Priority Router) ── */
+  /* ── Unified Natural-Language Input Submission ── */
   const handleUnifiedSubmit = useCallback(
-    (rawText: string, explicitCat?: ScenarioKey | null) => {
+    (rawText: string) => {
       const text = rawText.trim();
       if (!text) return;
       setComposerText('');
 
-      const effectiveCategory = explicitCat ?? selectedCategory;
       const routed = routeCanvasIntent(text, {
         hasActiveMission: Boolean(activeMissionEntry && !anchorDismissed),
         activeMissionPhase: activeMissionEntry?.mission.phase,
-        explicitCategory: effectiveCategory,
+        activeSkill,
         fromHorizon: canvasPhase === 'horizon',
       });
 
@@ -2149,17 +2054,12 @@ export const SingleCanvasApp: React.FC = () => {
         return;
       }
 
-      /* 8. Find People (Full 6 Boardy Categories — Preserves User Original Text!) */
+      /* 7. Find People (Full 6 Boardy Categories Auto-Detected from Natural Language!) */
       if (routed.type === 'find_people') {
         if (matchingConfig.matchingPaused) {
           handleUpdateMatchingConfig({ matchingPaused: false, pauseUntil: null }, '已为你自动恢复匹配并开始找人');
         }
-        const catLabel = effectiveCategory ? CATEGORY_SHORT_LABELS[effectiveCategory] : '';
-        const apiPrompt =
-          effectiveCategory && !text.includes(catLabel)
-            ? `${catLabel}方向：${routed.prompt}`
-            : routed.prompt;
-        void dispatchNewMission(text, apiPrompt);
+        void dispatchNewMission(text, routed.prompt);
         return;
       }
 
@@ -2206,17 +2106,15 @@ export const SingleCanvasApp: React.FC = () => {
       /* 1. Recall Memory */
       if (routed.type === 'recall_memory') {
         const bioLine = userIntro.trim() || '暂未填写（直接告诉我你在做什么即可记住）';
-        const prefLine =
-          memory.preferences.length > 0 ? memory.preferences.join('；') : '暂无额外偏好';
-        const neverLine =
-          customNeverRules.length > 0 ? customNeverRules.join('；') : '仅启用默认安全护栏';
+        const allItems = [...customNeverRules, ...memory.preferences];
+        const itemsLine = allItems.length > 0 ? allItems.join('；') : '暂无额外条目';
         setMessages((prev) => [
           ...prev,
           userMsg,
           {
             id: nextId('t'),
             role: 'twin',
-            text: `当前记住的背景：「${bioLine}」；代聊语气：「${TONE_LABELS[activeTone]}」；优先找：${prefLine}；自定义底线：${neverLine}。哪条不对直接告诉我改或忘掉。`,
+            text: `当前记住的背景：「${bioLine}」；已记住：${itemsLine}。哪条不对直接告诉我改或忘掉。`,
             timeLabel: nowTime(),
           },
         ]);
@@ -2341,23 +2239,6 @@ export const SingleCanvasApp: React.FC = () => {
             ]);
             return;
           }
-          if (lastMut?.kind === 'tone' && lastMut.prevValue) {
-            const prevTone = lastMut.prevValue as TwinToneStyle;
-            handleChangeToneStyle(prevTone, true);
-            lastMutationRef.current = null;
-            setMessages((prev) => [
-              ...prev,
-              userMsg,
-              {
-                id: nextId('t'),
-                role: 'twin',
-                text: `已将代聊语气恢复为「${TONE_LABELS[prevTone]}」。`,
-                timeLabel: nowTime(),
-                receipt: { kind: 'forget', label: `已恢复语气 · ${TONE_LABELS[prevTone]}` },
-              },
-            ]);
-            return;
-          }
         }
 
         // 2e. Check default hard guardrails (including alias "默认护栏 / 安全护栏")
@@ -2419,59 +2300,7 @@ export const SingleCanvasApp: React.FC = () => {
         return;
       }
 
-      /* 4. Change Tone */
-      if (routed.type === 'change_tone') {
-        if (!routed.tone) {
-          setMessages((prev) => [
-            ...prev,
-            userMsg,
-            {
-              id: nextId('t'),
-              role: 'twin',
-              text: '你想让我替你聊人时用哪种语气？点一下即可切换：',
-              timeLabel: nowTime(),
-              tonePicker: true,
-            },
-          ]);
-          return;
-        }
-        const nextTone = routed.tone;
-        const prevTone = memory.toneStyle || 'direct';
-        if (nextTone === prevTone) {
-          setMessages((prev) => [
-            ...prev,
-            userMsg,
-            {
-              id: nextId('t'),
-              role: 'twin',
-              text: `当前代聊语气已经是「${TONE_LABELS[nextTone]}」。`,
-              timeLabel: nowTime(),
-            },
-          ]);
-          return;
-        }
-        lastMutationRef.current = { kind: 'tone', value: nextTone, prevValue: prevTone };
-        handleChangeToneStyle(nextTone, true);
-        setMessages((prev) => [
-          ...prev,
-          userMsg,
-          {
-            id: nextId('t'),
-            role: 'twin',
-            text: `代聊语气已切为「${TONE_LABELS[nextTone]}」。`,
-            timeLabel: nowTime(),
-            receipt: {
-              kind: 'tone',
-              label: `代聊语气 · ${TONE_LABELS[nextTone]}`,
-              newTone: nextTone,
-              prevTone,
-            },
-          },
-        ]);
-        return;
-      }
-
-      /* 5 & 6. Set Boundary or Remember Preference (Supports Compound Rerun even on duplicate!) */
+      /* 4 & 5. Set Boundary or Remember Preference (Supports Compound Rerun even on duplicate!) */
       if (routed.type === 'set_boundary' || routed.type === 'remember_preference') {
         const explicitKind = routed.type === 'set_boundary' ? 'boundary' : 'preference';
         const res = persistMemoryRule(routed.rule, explicitKind);
@@ -2567,22 +2396,24 @@ export const SingleCanvasApp: React.FC = () => {
     },
     [
       activeMissionEntry,
-      activeTone,
+      activeSkill,
       anchorDismissed,
       canvasPhase,
       customNeverRules,
       dispatchFollowupCandidate,
       dispatchNewMission,
       enterStreamPhase,
-      handleChangeToneStyle,
       handleRemoveNeverRule,
       handleRemovePreference,
       handleRequestApprove,
       handleSaveUserIntro,
+      handleUpdateMatchingConfig,
+      matchingConfig.matchingPaused,
+      matchingConfig.pauseUntil,
+      matchingConfig.weeklyCap,
       memory.preferences,
-      memory.toneStyle,
       persistMemoryRule,
-      selectedCategory,
+      showToast,
       userBackground,
       userIntro,
     ],
@@ -2844,31 +2675,20 @@ export const SingleCanvasApp: React.FC = () => {
   const previewOverlap =
     previewMoment?.commercialOverlap || '双方分身核验方向契合、本人直接拍板，跳过公开名单与中间转手。';
 
-  const categoryMenuItems: Array<{ id: ScenarioKey | null; short: string; desc: string }> = [
-    { id: null, short: '不限场景', desc: '由分身根据你的话自动识别' },
-    ...BOARDY_CATEGORIES.map((c) => ({
-      id: c.id,
-      short: CATEGORY_SHORT_LABELS[c.id],
-      desc: CATEGORY_BRIEF_HINTS[c.id],
-    })),
-  ];
-
-  const handleCategoryKeyDown = (e: React.KeyboardEvent) => {
-    if (!categoryPopoverOpen) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setCategoryFocusIdx((i) => (i + 1) % categoryMenuItems.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setCategoryFocusIdx((i) => (i - 1 + categoryMenuItems.length) % categoryMenuItems.length);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const item = categoryMenuItems[categoryFocusIdx];
-      setSelectedCategory(item.id);
-      setCategoryPopoverOpen(false);
-      composerInputRef.current?.focus();
-    }
-  };
+  const activeSkillMeta = getTwinSkill(activeSkill);
+  const streamStatusLabel = matchingConfig.matchingPaused
+    ? '静修中 · 点击恢复'
+    : isAnyMissionBusy
+      ? '正在跨圈层替你先聊核验…'
+      : activeMissionEntry?.mission.phase === 'sentinel'
+        ? '已聊完 4 轮，等你拍板'
+        : activeMissionEntry?.mission.phase === 'waiting_peer'
+          ? '已发脱敏请求，等对方同意'
+          : activeMissionEntry?.mission.phase === 'confirmed'
+            ? '双人引荐信已就绪'
+            : composerFocused || composerText.trim().length > 0
+              ? '正在听你说'
+              : '已就位';
 
   return (
     <div className={`lc4-root is-${canvasPhase}`}>
@@ -2882,7 +2702,7 @@ export const SingleCanvasApp: React.FC = () => {
               onClick={() => {
                 setActiveDrawer(null);
                 setAccountOpen(false);
-                setCategoryPopoverOpen(false);
+                setSkillPopoverOpen(false);
                 if (messages.length > 0 && canvasPhase === 'stream') {
                   captureComposerPosition();
                   setViewHorizonOverride(true);
@@ -2948,11 +2768,11 @@ export const SingleCanvasApp: React.FC = () => {
                 setMatchingAnchor('settings');
                 setActiveDrawer((d) => (d === 'matching' ? null : 'matching'));
               }}
-              aria-label="找人与引荐"
-              title="Boardy 找人设置与引荐记录"
+              aria-label="引荐"
+              title="引荐节奏与记录"
             >
               <IconShield size={14} />
-              <span className="lc4-top-btn-label">找人</span>
+              <span className="lc4-top-btn-label">引荐</span>
               {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length > 0 && (
                 <span className="lc4-top-count-chip">
                   {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length}
@@ -2969,7 +2789,7 @@ export const SingleCanvasApp: React.FC = () => {
                 setActiveDrawer((d) => (d === 'memory' ? null : 'memory'));
               }}
               aria-label="记忆"
-              title="记忆与人设"
+              title="分身记忆"
             >
               <IconMemoryGlyph />
               <span className="lc4-top-btn-label">记忆</span>
@@ -3071,17 +2891,18 @@ export const SingleCanvasApp: React.FC = () => {
               </div>
             )}
 
-            {/* Meta Muse Character-First Hero Living Twin Presence (Unmistakable Centerpiece!) */}
+            {/* Single Living Twin Hero Centerpiece (Restored Original Voice-Call Fluid Ink Orb!) */}
             <button
               type="button"
               className="lc4-hero-orb-stage"
               onClick={() => setActiveDrawer('memory')}
-              aria-label={`查看 ${twinName} 的记忆与人设`}
-              title="点击查看或调教你的分身"
+              aria-label={`查看 ${twinName} 的记忆`}
+              title="点击查看分身记忆"
             >
               <TwinParticleOrb
-                variant="cobalt"
-                size={isMobileViewport ? 76 : 104}
+                variant="ink"
+                size={isMobileViewport ? 72 : 96}
+                showRings
                 state={
                   matchingConfig.matchingPaused
                     ? 'hibernating'
@@ -3126,17 +2947,18 @@ export const SingleCanvasApp: React.FC = () => {
         {/* Living Muse × Boardy Conversation Feed (Only visible in Stream) */}
         {canvasPhase === 'stream' && (
           <section className="lc4-stream-feed-wrap" aria-label="分身实时对话流">
-            {/* Meta Muse Persistent Living Companion Presence (Floating Flank on Desktop / Sticky Strip on Narrow) */}
-            <aside className="lc4-muse-companion-rail" aria-label="你的分身实时状态">
+            {/* Single Calm Top Presence Strip (Authentic Meta Muse Single-Avatar Philosophy!) */}
+            <div className="lc4-stream-presence-wrap">
               <button
                 type="button"
-                className="lc4-muse-companion-card"
+                className="lc4-stream-presence-bar"
                 onClick={() => setActiveDrawer('memory')}
-                title="点击查看分身记忆与对外脱敏名片"
+                title="点击查看分身记忆"
               >
                 <TwinParticleOrb
-                  variant="cobalt"
-                  size={isMobileViewport ? 40 : 84}
+                  variant="ink"
+                  size={34}
+                  showRings={false}
                   state={
                     matchingConfig.matchingPaused
                       ? 'hibernating'
@@ -3144,30 +2966,15 @@ export const SingleCanvasApp: React.FC = () => {
                         ? 'frozen'
                         : composerFocused || composerText.trim().length > 0
                           ? 'listening'
-                          : 'awakening'
+                          : 'idle'
                   }
                   ariaLabel={`${twinName} 实时分身`}
                 />
-                <div className="lc4-muse-companion-copy">
-                  <strong>{twinName}</strong>
-                  <span className="lc4-muse-companion-bubble">
-                    {matchingConfig.matchingPaused
-                      ? '分身静修中，随时可恢复'
-                      : isAnyMissionBusy
-                        ? '正在跨圈层替你先聊核验…'
-                        : activeMissionEntry?.mission.phase === 'sentinel'
-                          ? '已聊完 4 轮，等你拍板'
-                          : activeMissionEntry?.mission.phase === 'waiting_peer'
-                            ? '已发脱敏请求，等对方同意'
-                            : activeMissionEntry?.mission.phase === 'confirmed'
-                              ? '双人引荐信已就绪'
-                              : composerFocused || composerText.trim().length > 0
-                                ? '我在听，说清想找谁就行'
-                                : '已就位，随时帮你找人'}
-                  </span>
-                </div>
+                <strong>{twinName}</strong>
+                <span className="lc4-presence-sep" aria-hidden="true">·</span>
+                <span className="lc4-presence-status">{streamStatusLabel}</span>
               </button>
-            </aside>
+            </div>
 
             <div className="lc4-muse-feed" role="log" aria-live="polite">
               {messages.map((msg, idx) => {
@@ -3194,15 +3001,6 @@ export const SingleCanvasApp: React.FC = () => {
                     ref={isLast ? latestCardRef : null}
                     className={`lc4-muse-row is-twin ${msg.mission ? 'has-mission' : ''}`}
                   >
-                    <div className="lc4-muse-avatar">
-                      {/* Message avatar orbs stay crisp frozen so strictly ONE hero/active orb runs RAF */}
-                      <TwinParticleOrb
-                        variant="cobalt"
-                        size={28}
-                        state="frozen"
-                      />
-                    </div>
-
                     <div className="lc4-muse-twin-col">
                       <div className="lc4-muse-bubble is-twin">{msg.text}</div>
 
@@ -3232,21 +3030,6 @@ export const SingleCanvasApp: React.FC = () => {
                               </button>
                             </span>
                           )}
-                        </div>
-                      )}
-
-                      {msg.tonePicker && (
-                        <div className="lc4-inline-action-row">
-                          {(['direct', 'warm', 'rigorous'] as const).map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              className={`lc4-inline-chip ${activeTone === t ? 'is-active' : ''}`}
-                              onClick={() => handleUnifiedSubmit(`代聊风格切换为${TONE_LABELS[t]}`)}
-                            >
-                              {TONE_LABELS[t]}
-                            </button>
-                          ))}
                         </div>
                       )}
 
@@ -3361,63 +3144,91 @@ export const SingleCanvasApp: React.FC = () => {
               handleUnifiedSubmit(composerText);
             }}
           >
-            {/* Composer orb stays a vivid frozen badge so strictly ONE large Hero/Companion orb runs RAF */}
-            <TwinParticleOrb
-              variant="cobalt"
-              size={isMobileViewport ? 28 : 32}
-              state={matchingConfig.matchingPaused ? 'hibernating' : 'frozen'}
-              className="lc4-composer-orb"
-            />
-
-            {/* Unified Pure-Selection 6-Category Selector (Cancelable + Arrow Key Accessible) */}
-            <div
-              className="lc4-cat-anchor"
-              ref={categoryAnchorRef}
-              onKeyDown={handleCategoryKeyDown}
-            >
-              <button
-                type="button"
-                className={`lc4-cat-trigger ${selectedCategory ? 'is-selected' : ''}`}
-                aria-label="选择找人场景"
-                aria-expanded={categoryPopoverOpen}
-                aria-haspopup="listbox"
-                onClick={() => {
-                  setCategoryPopoverOpen((v) => !v);
-                  const curIdx = categoryMenuItems.findIndex((x) => x.id === selectedCategory);
-                  setCategoryFocusIdx(curIdx >= 0 ? curIdx : 0);
-                }}
-              >
-                <span>{selectedCategory ? CATEGORY_SHORT_LABELS[selectedCategory] : '找人场景'}</span>
-                <IconChevronDown open={categoryPopoverOpen} />
-              </button>
-
-              {categoryPopoverOpen && (
-                <div
-                  className={`lc4-cat-popover ${canvasPhase === 'stream' ? 'is-up' : 'is-down'}`}
-                  role="listbox"
-                  aria-label="选择找人场景"
+            {/* Extensible Multi-Capability Slot (Replaces hardcoded 6-category people dropdown!) */}
+            <div className="lc4-skill-anchor" ref={skillAnchorRef}>
+              {activeSkill === 'auto' ? (
+                <button
+                  type="button"
+                  className={`lc4-skill-trigger ${skillPopoverOpen ? 'is-open' : ''}`}
+                  aria-label="选择分身能力"
+                  aria-expanded={skillPopoverOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setSkillPopoverOpen((v) => !v)}
                 >
-                  {categoryMenuItems.map((item, idx) => {
-                    const active = selectedCategory === item.id;
-                    const focused = categoryFocusIdx === idx;
+                  <IconPlusMini />
+                  {!isMobileViewport && <span>能力</span>}
+                </button>
+              ) : (
+                <span className="lc4-skill-active-chip">
+                  <button
+                    type="button"
+                    className="lc4-skill-chip-label"
+                    aria-expanded={skillPopoverOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setSkillPopoverOpen((v) => !v)}
+                  >
+                    {activeSkillMeta.shortLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="lc4-skill-chip-clear"
+                    aria-label={`取消固定「${activeSkillMeta.shortLabel}」能力`}
+                    onClick={() => {
+                      setActiveSkill('auto');
+                      setSkillPopoverOpen(false);
+                      composerInputRef.current?.focus();
+                    }}
+                  >
+                    <IconClose size={11} />
+                  </button>
+                </span>
+              )}
+
+              {skillPopoverOpen && (
+                <div
+                  className={`lc4-skill-popover ${canvasPhase === 'stream' ? 'is-up' : 'is-down'}`}
+                  role="menu"
+                  aria-label="分身能力槽"
+                >
+                  {TWIN_SKILLS.filter((s) => s.status === 'active').map((skill) => {
+                    const selected = activeSkill === skill.id;
                     return (
                       <button
-                        key={item.short}
+                        key={skill.id}
                         type="button"
-                        role="option"
-                        aria-selected={active}
-                        className={`lc4-cat-option ${active ? 'is-active' : ''} ${focused ? 'is-kbd' : ''}`}
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        className={`lc4-skill-option ${selected ? 'is-active' : ''}`}
                         onClick={() => {
-                          setSelectedCategory(active ? null : item.id);
-                          setCategoryPopoverOpen(false);
+                          setActiveSkill(skill.id);
+                          setSkillPopoverOpen(false);
                           composerInputRef.current?.focus();
                         }}
                       >
-                        <strong>{item.short}</strong>
-                        <span>{item.desc}</span>
+                        <div className="lc4-skill-opt-head">
+                          <strong>{skill.name}</strong>
+                          {selected && <span className="lc4-skill-state-tag is-on">当前</span>}
+                        </div>
+                        <span>{skill.description}</span>
                       </button>
                     );
                   })}
+
+                  <div className="lc4-skill-divider">更多分身能力 · 即将扩展</div>
+
+                  {TWIN_SKILLS.filter((s) => s.status === 'coming_soon').map((skill) => (
+                    <div
+                      key={skill.id}
+                      className="lc4-skill-option is-upcoming"
+                      aria-disabled="true"
+                    >
+                      <div className="lc4-skill-opt-head">
+                        <strong>{skill.name}</strong>
+                        <span className="lc4-skill-state-tag">即将开放</span>
+                      </div>
+                      <span>{skill.description}</span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -3437,13 +3248,17 @@ export const SingleCanvasApp: React.FC = () => {
               onFocus={() => setComposerFocused(true)}
               onBlur={() => setComposerFocused(false)}
               placeholder={
-                isMobileViewport
-                  ? canvasPhase === 'horizon'
-                    ? '说清想找谁，或记偏好…'
-                    : '换一位、加条件或记偏好…'
-                  : canvasPhase === 'horizon'
-                    ? HERO_PLACEHOLDERS[placeholderIdx]
-                    : '继续说：换一位、收紧条件、记住偏好，或新找一类人…'
+                activeSkill === 'people' && activeSkillMeta.placeholderHint
+                  ? isMobileViewport
+                    ? '描述你想认识哪类人…'
+                    : activeSkillMeta.placeholderHint
+                  : isMobileViewport
+                    ? canvasPhase === 'horizon'
+                      ? '说清想找谁，或记一件事…'
+                      : '换一位、加条件或记一件事…'
+                    : canvasPhase === 'horizon'
+                      ? HERO_PLACEHOLDERS[placeholderIdx]
+                      : '继续说：换一位、收紧条件、记住一件事，或新找一类人…'
               }
               aria-label="对分身说话"
             />
@@ -3527,13 +3342,7 @@ export const SingleCanvasApp: React.FC = () => {
           initialLinkedinUrl={linkedinUrl}
           initialScenario={matchingConfig.targetScenario}
           initialTargetSummary={matchingConfig.targetSummary}
-          initialCriteriaTags={matchingConfig.targetCriteria.tags}
-          initialToneStyle={memory.toneStyle || 'direct'}
-          initialBoundaries={customNeverRules}
           initialWeeklyCap={matchingConfig.weeklyCap}
-          initialApprovalPolicy={matchingConfig.approvalPolicy}
-          hasLinkedEmail={Boolean(userProfile?.email || draftProfile?.email)}
-          hasLinkedPhone={Boolean(userProfile?.phoneVerified)}
           onComplete={handleCompleteOnboarding}
           onSkip={handleSkipOnboarding}
           onNotify={(msg) => showToast(msg)}
@@ -3772,24 +3581,9 @@ export const SingleCanvasApp: React.FC = () => {
         open={activeDrawer === 'matching'}
         initialAnchor={matchingAnchor}
         config={matchingConfig}
-        neverRules={memory.boundaries.never}
         intros={introRecords}
-        linkedEmail={userProfile?.email || draftProfile?.email}
-        maskedPhone={userProfile?.maskedPhone}
-        connectedChannels={connectedChannels}
         onClose={() => setActiveDrawer(null)}
         onUpdateConfig={handleUpdateMatchingConfig}
-        onAddNeverRule={(rule) => {
-          const res = persistMemoryRule(rule, 'boundary');
-          if (res.status === 'duplicate') {
-            showToast('这条排除项已经在底线里了');
-            return false;
-          }
-          showToast('已加入绝对排除底线');
-          return true;
-        }}
-        onRemoveNeverRule={(r) => handleRemoveNeverRule(r)}
-        onOpenConnect={() => setActiveDrawer('connect')}
         onOpenOnboardingRecalibrate={() => setOnboardingModal({ open: true, mode: 'recalibrate' })}
         onJumpToIntroMsg={(rec) => {
           if (rec.msgId && messages.some((m) => m.id === rec.msgId)) {
@@ -3862,27 +3656,23 @@ export const SingleCanvasApp: React.FC = () => {
         open={activeDrawer === 'memory'}
         twinName={twinName}
         userIntro={userIntro}
-        targetSummary={matchingConfig.targetSummary}
         memory={memory}
         highlightRule={highlightRule}
-        focusGuardrails={focusGuardrails}
         onClose={() => setActiveDrawer(null)}
         onSaveTwinName={handleSaveTwinName}
         onSaveUserIntro={(val) => handleSaveUserIntro(val)}
-        onChangeToneStyle={(style) => handleChangeToneStyle(style)}
         onAddRule={(ruleText) => {
           const res = persistMemoryRule(ruleText);
           if (res.status === 'duplicate') {
-            showToast('这条规则已经在列表里了');
+            showToast('这条记忆已经存在了');
             return false;
           }
-          showToast(res.kind === 'boundary' ? '已加入代聊底线' : '已记住为长期偏好');
+          showToast('已写入分身记忆');
           return true;
         }}
         onRemovePreference={(p) => handleRemovePreference(p)}
         onRemoveNeverRule={(r) => handleRemoveNeverRule(r)}
         onOpenRecalibrate={() => setOnboardingModal({ open: true, mode: 'recalibrate' })}
-        onExportBackup={handleExportMemoryBackup}
         onResetConversation={resetCanvasSession}
       />
 
