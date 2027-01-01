@@ -32,6 +32,7 @@ import { type ImportedAiProfile } from './AIProfileImporter';
 import {
   defaultMatchingConfig,
   defaultOnboardingState,
+  purgeAllCanvasStorage,
   readDraftProfile,
   readIntroRecords,
   readMatchingConfig,
@@ -402,8 +403,29 @@ const IconMailMini: React.FC = () => (
   </svg>
 );
 
+/* ── Clean Fresh-Start Demo Bootstrap (?fresh=1 or ?demo=1 resets local demo state once) ── */
+function consumeFreshDemoQueryFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('guest')) return false;
+  const isFresh = params.get('fresh') === '1' || params.get('demo') === '1';
+  if (!isFresh) return false;
+  purgeAllCanvasStorage();
+  params.delete('fresh');
+  params.delete('demo');
+  const nextSearch = params.toString();
+  const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+  try {
+    window.history.replaceState(null, '', nextUrl);
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
 /* ── Main Single-Surface Component ── */
 export const SingleCanvasApp: React.FC = () => {
+  const [bootedFreshDemo] = useState<boolean>(() => consumeFreshDemoQueryFlag());
   const privy = usePrivyBridge();
   const [directGuestParams] = useState<GuestUrlParams | null>(() => readGuestParamsFromLocation());
 
@@ -474,7 +496,8 @@ export const SingleCanvasApp: React.FC = () => {
       };
     }
     const isBrandNew =
-      existingOb.status === 'not_started' && !existingUser && existingMsgs.length === 0;
+      bootedFreshDemo ||
+      (existingOb.status === 'not_started' && !existingUser && existingMsgs.length === 0);
     return { open: isBrandNew, mode: 'fresh' };
   });
 
@@ -1817,6 +1840,21 @@ export const SingleCanvasApp: React.FC = () => {
         persistMemoryRule(p, 'preference');
       }
 
+      // If user completed real/demo registration in Step 02, persist verified account immediately!
+      if (payload.verifiedProfile) {
+        persistCanvasUserProfile(payload.verifiedProfile);
+        setUserProfile(payload.verifiedProfile);
+        if (!connectedChannels.includes('email')) {
+          const nextCh = ['email', ...connectedChannels];
+          setConnectedChannels(nextCh);
+          try {
+            window.localStorage.setItem(CHANNELS_STORAGE_KEY, JSON.stringify(nextCh));
+          } catch {
+            // ignore
+          }
+        }
+      }
+
       // Save Step 2 profile draft so JIT Contact Modal pre-fills everything with zero re-typing!
       const nextDraft = {
         displayName: payload.displayName,
@@ -1878,6 +1916,7 @@ export const SingleCanvasApp: React.FC = () => {
       void dispatchNewMission(payload.targetSummary, payload.targetSummary);
     },
     [
+      connectedChannels,
       dispatchNewMission,
       enterStreamPhase,
       handleSaveLinkedinUrl,
@@ -2613,6 +2652,11 @@ export const SingleCanvasApp: React.FC = () => {
     showToast('已退出当前账号并清理本地会话');
   };
 
+  const handleRestartFreshDemo = () => {
+    handleLogoutReset();
+    setOnboardingModal({ open: true, mode: 'fresh' });
+  };
+
   /* ── Direct Guest Invitation View (?guest=...) ── */
   if (directGuestParams) {
     return (
@@ -2799,6 +2843,14 @@ export const SingleCanvasApp: React.FC = () => {
                     <button
                       type="button"
                       role="menuitem"
+                      className="lc4-acc-item"
+                      onClick={handleRestartFreshDemo}
+                    >
+                      从注册重走完整演示
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       className="lc4-acc-item is-muted"
                       onClick={handleLogoutReset}
                     >
@@ -2811,9 +2863,15 @@ export const SingleCanvasApp: React.FC = () => {
               <button
                 type="button"
                 className="lc4-top-cta-pill"
-                onClick={openBindModalDirect}
+                onClick={() => {
+                  if (onboardingState.status !== 'completed') {
+                    setOnboardingModal({ open: true, mode: 'fresh' });
+                  } else {
+                    openBindModalDirect();
+                  }
+                }}
               >
-                绑定联络
+                {onboardingState.status !== 'completed' ? '注册 / 体验' : '绑定联络'}
               </button>
             )}
           </nav>
@@ -3277,6 +3335,7 @@ export const SingleCanvasApp: React.FC = () => {
           initialScenario={matchingConfig.targetScenario}
           initialTargetSummary={matchingConfig.targetSummary}
           initialWeeklyCap={matchingConfig.weeklyCap}
+          isAlreadyVerified={isVerified}
           onComplete={handleCompleteOnboarding}
           onSkip={handleSkipOnboarding}
           onNotify={(msg) => showToast(msg)}

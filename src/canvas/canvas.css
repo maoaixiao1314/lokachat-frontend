@@ -3715,6 +3715,26 @@ button.lc4-skill-option.is-active { background: var(--accent-cobalt-soft); }
   flex-direction: column;
   gap: 14px;
 }
+.lc4-ob-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lc4-ob-demo-fill {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-cobalt);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-cobalt-soft);
+  white-space: nowrap;
+  transition: background 140ms ease;
+}
+.lc4-ob-demo-fill:hover {
+  background: rgba(0, 100, 224, 0.14);
+}
 .lc4-ob-title {
   font-size: 27px;
   font-weight: 500;

@@ -601,13 +601,23 @@ export const SentinelDecisionCard: React.FC<SentinelDecisionCardProps> = ({
 
           <div className="lc4-muse-sentinel-actions">
             {mission.guestUrl && (
-              <button
-                type="button"
-                className="lc4-muse-skip-btn"
-                onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
-              >
-                {copiedFlag ? '已复制链接' : '复制对方确认链接'}
-              </button>
+              <>
+                <a
+                  href={mission.guestUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lc4-muse-skip-btn lc4-mailto-link"
+                >
+                  打开对方确认页 ↗
+                </a>
+                <button
+                  type="button"
+                  className="lc4-muse-skip-btn"
+                  onClick={() => void triggerCopy(mission.guestUrl!, '已复制对方双盲确认链接')}
+                >
+                  {copiedFlag ? '已复制链接' : '复制确认链接'}
+                </button>
+              </>
             )}
             {onWithdrawWaiting && (
               <button
