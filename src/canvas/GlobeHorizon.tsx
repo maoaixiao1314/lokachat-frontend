@@ -32,9 +32,9 @@ const ARCS: ReadonlyArray<[number, number, number]> = [
 ];
 
 const LIVE_FEED_ITEMS = [
-  { from: '旧金山', to: '上海', detail: '已促成硬科技创始人与领投合伙人双向引荐' },
-  { from: '纽约', to: '伦敦', detail: '跨圈层 4 轮核验完成 · 双方确认互换邮箱' },
-  { from: '新加坡', to: '东京', detail: '已引荐北美制造企业买方与供应链负责人' },
+  { from: '旧金山', to: '上海', detail: '核验后互换邮箱 · 硬科技领投直连' },
+  { from: '纽约', to: '伦敦', detail: '双分身过招完成 · 双向点头揭牌' },
+  { from: '新加坡', to: '东京', detail: '核验后互换邮箱 · 北美制造买方直连' },
 ] as const;
 
 interface Vec3 {
@@ -48,13 +48,7 @@ interface SphereDot {
   isLand: boolean;
 }
 
-/**
- * Lightweight continent mask (lat/lon bounding lobes) so bright white dots
- * clearly trace recognizable global continents over the deep Meta Muse blue sphere,
- * matching Boardy's iconic glowing dotted-continent globe with zero external assets.
- */
 function isApproxLand(lat: number, lon: number): boolean {
-  // Normalize lon to [-180, 180]
   const lo = ((lon + 540) % 360) - 180;
   // North America
   if (lat >= 15 && lat <= 68 && lo >= -138 && lo <= -60) {
@@ -122,8 +116,7 @@ function buildContinentSphere(count: number): SphereDot[] {
     const lat = (Math.asin(Math.max(-1, Math.min(1, y))) * 180) / Math.PI;
     const lon = (Math.atan2(x, z) * 180) / Math.PI;
     const land = isApproxLand(lat, lon);
-    // Dense glowing white continents + ultra-sparse subtle ocean curvature points
-    if (land || i % 18 === 0) {
+    if (land || i % 14 === 0) {
       pts.push({ v: { x, y, z }, isLand: land });
     }
   }
@@ -164,25 +157,32 @@ function slerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
   };
 }
 
-function drawRoundedPill(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  const rr = Math.min(r, h / 2, w / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
-const SPHERE_DOTS = buildContinentSphere(8200);
+/** Pre-baked 16x16 luminous continent dot sprite (replaces thousands of ctx.arc calls!) */
+function createDotSprite(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const off = document.createElement('canvas');
+  off.width = 16;
+  off.height = 16;
+  const c = off.getContext('2d');
+  if (!c) return null;
+  const grad = c.createRadialGradient(8, 8, 1.5, 8, 8, 7.6);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.55, 'rgba(232, 244, 255, 0.82)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  c.fillStyle = grad;
+  c.beginPath();
+  c.arc(8, 8, 7.6, 0, Math.PI * 2);
+  c.fill();
+  return off;
+}
+
+const DESKTOP_DOTS = buildContinentSphere(11000);
+const MOBILE_DOTS = buildContinentSphere(5200);
 const CITY_VECTORS = CITIES.map((c) => latLonToVec3(c.lat, c.lon));
 
 export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
@@ -192,9 +192,23 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const elapsedRef = useRef(0);
+  const pillRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [feedIdx, setFeedIdx] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [rafPaused, setRafPaused] = useState(submerged || paused);
+
+  // Persistent physics state across renders
+  const physRef = useRef({
+    yaw: -1.35,
+    pitch: 0.28,
+    velYaw: 0,
+    velPitch: 0,
+    isDragging: false,
+    lastX: 0,
+    lastY: 0,
+    lastInteractAt: 0,
+    elapsed: 0,
+  });
 
   useEffect(() => {
     if (paused) {
@@ -222,131 +236,170 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const reducedMotion =
       typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-    let width = wrap.clientWidth || 1180;
-    let height = wrap.clientHeight || 300;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    const baseYaw = -1.35; // Starts framing North America / Europe / Asia nicely
-    const pitch = 0.28;
+    const sprite = createDotSprite();
+    let width = wrap.clientWidth || 1440;
+    let height = wrap.clientHeight || 310;
+    let isMobile = width < 640;
+    let dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+    let inView = true;
+    let docVisible = !document.hidden;
     let rafId = 0;
     let lastTime = performance.now();
+    const ph = physRef.current;
+
+    const isActive = () => inView && docVisible && !rafPaused;
 
     const drawFrame = (now: number, advance = true) => {
       const dt = advance ? Math.min(0.05, Math.max(0, (now - lastTime) / 1000)) : 0;
       lastTime = now;
+
       if (!reducedMotion && advance) {
-        elapsedRef.current += dt;
+        ph.elapsed += dt;
+        if (!ph.isDragging) {
+          ph.yaw += ph.velYaw;
+          ph.pitch += ph.velPitch;
+          ph.velYaw *= 0.945;
+          ph.velPitch *= 0.9;
+          // Soft spring return of pitch back to 0.28
+          ph.pitch += (0.28 - ph.pitch) * 0.035;
+          ph.pitch = Math.max(0.1, Math.min(0.52, ph.pitch));
+
+          // Smooth auto-spin resumes 1.2s after drag ends
+          if (now - ph.lastInteractAt > 1200) {
+            ph.yaw += 0.045 * dt;
+          }
+        }
       }
-      const elapsedSec = elapsedRef.current;
-      const yaw = reducedMotion ? baseYaw : baseYaw + elapsedSec * 0.06;
+
+      const yaw = reducedMotion ? -1.35 : ph.yaw;
+      const pitch = reducedMotion ? 0.28 : ph.pitch;
+      const elapsedSec = ph.elapsed;
 
       ctx.clearRect(0, 0, width, height);
 
-      // Bold Boardy-scale horizon dome geometry
-      const radius =
-        width < 560
-          ? width * 0.98
-          : Math.min(width * 0.56, Math.max(460, height * 2.18));
+      // Full-bleed horizon dome geometry
+      const radius = isMobile
+        ? width * 0.88
+        : Math.min(width * 0.56, Math.max(480, height * 2.25));
       const cx = width * 0.5;
-      const topPadding = Math.min(26, height * 0.09);
+      const topPadding = Math.min(28, height * 0.095);
       const cy = radius + topPadding;
 
-      // 1. Soft atmospheric Meta Muse blue horizon corona behind the globe
-      const haloGrad = ctx.createRadialGradient(
-        cx,
-        cy - radius * 0.65,
-        radius * 0.22,
-        cx,
-        cy - radius * 0.55,
-        radius * 1.08,
-      );
-      haloGrad.addColorStop(0, 'rgba(0, 100, 224, 0.24)');
-      haloGrad.addColorStop(0.5, 'rgba(59, 130, 246, 0.09)');
-      haloGrad.addColorStop(1, 'rgba(0, 100, 224, 0)');
-      ctx.fillStyle = haloGrad;
+      // 1. Dual Rayleigh Atmospheric Scattering Halo (1.0-1.05R & 1.04-1.18R)
+      const outerHalo = ctx.createRadialGradient(cx, cy, radius * 0.99, cx, cy, radius * 1.16);
+      outerHalo.addColorStop(0, 'rgba(0, 100, 224, 0.14)');
+      outerHalo.addColorStop(0.55, 'rgba(59, 130, 246, 0.06)');
+      outerHalo.addColorStop(1, 'rgba(0, 100, 224, 0)');
+      ctx.fillStyle = outerHalo;
       ctx.beginPath();
-      ctx.arc(cx, cy - radius * 0.55, radius * 1.08, 0, Math.PI * 2);
+      ctx.arc(cx, cy, radius * 1.16, Math.PI, Math.PI * 2, false);
       ctx.fill();
 
-      // 2. High-presence solid luminous Meta Muse Blue sphere body (Boardy iconic depth!)
+      const innerHalo = ctx.createRadialGradient(cx, cy, radius * 0.985, cx, cy, radius * 1.05);
+      innerHalo.addColorStop(0, 'rgba(59, 130, 246, 0.36)');
+      innerHalo.addColorStop(1, 'rgba(59, 130, 246, 0)');
+      ctx.fillStyle = innerHalo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 1.05, Math.PI, Math.PI * 2, false);
+      ctx.fill();
+
+      // 2. Solid Luminous Meta-Blue Sphere Dome
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
-      ctx.lineTo(cx + radius, height + 20);
-      ctx.lineTo(cx - radius, height + 20);
+      ctx.lineTo(cx + radius, height + 24);
+      ctx.lineTo(cx - radius, height + 24);
       ctx.closePath();
 
       const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.22,
+        cx - radius * 0.2,
         cy - radius * 0.88,
         radius * 0.06,
         cx,
-        cy - radius * 0.15,
+        cy - radius * 0.12,
         radius * 1.08,
       );
       sphereGrad.addColorStop(0, '#5FA8FF');
       sphereGrad.addColorStop(0.26, '#1E74F2');
       sphereGrad.addColorStop(0.62, '#0064E0');
-      sphereGrad.addColorStop(1, '#123A8C');
+      sphereGrad.addColorStop(1, '#0B2A6F');
       ctx.fillStyle = sphereGrad;
       ctx.fill();
-
-      // Clip interior details to the solid sphere dome
       ctx.clip();
 
-      // Subtle atmospheric inner top-edge rim sheen
-      const rimGrad = ctx.createRadialGradient(
-        cx,
-        cy,
-        radius * 0.86,
-        cx,
-        cy,
-        radius * 1.01,
-      );
-      rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      rimGrad.addColorStop(0.75, 'rgba(191, 219, 254, 0.22)');
-      rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.52)');
-      ctx.fillStyle = rimGrad;
+      // Fresnel rim sheen (replaces hard 1.25px white stroke!)
+      const fresnel = ctx.createRadialGradient(cx, cy, radius * 0.84, cx, cy, radius * 1.005);
+      fresnel.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      fresnel.addColorStop(0.72, 'rgba(191, 219, 254, 0.22)');
+      fresnel.addColorStop(0.95, 'rgba(255, 255, 255, 0.56)');
+      fresnel.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+      ctx.fillStyle = fresnel;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Bright crisp white continent dot-matrix + subtle ocean texture
-      for (let i = 0; i < SPHERE_DOTS.length; i += 1) {
-        const dot = SPHERE_DOTS[i];
+      // Subtle 15-degree latitude/longitude hairline graticule (6% white)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.lineWidth = 0.75;
+      for (let latDeg = 15; latDeg <= 75; latDeg += 20) {
+        ctx.beginPath();
+        let started = false;
+        for (let lonDeg = -180; lonDeg <= 180; lonDeg += 10) {
+          const rp = rotatePoint(latLonToVec3(latDeg, lonDeg), yaw, pitch);
+          if (rp.z <= 0) {
+            started = false;
+            continue;
+          }
+          const sx = cx + rp.x * radius;
+          const sy = cy - rp.y * radius;
+          if (!started) {
+            ctx.moveTo(sx, sy);
+            started = true;
+          } else {
+            ctx.lineTo(sx, sy);
+          }
+        }
+        ctx.stroke();
+      }
+
+      // 3. Pre-baked offscreen sprite dot-matrix (11,000 desktop / 5,200 mobile)
+      const dots = isMobile ? MOBILE_DOTS : DESKTOP_DOTS;
+      for (let i = 0; i < dots.length; i += 1) {
+        const dot = dots[i];
         const rp = rotatePoint(dot.v, yaw, pitch);
-        if (rp.z <= -0.04) continue;
+        if (rp.z <= 0) continue;
         const sx = cx + rp.x * radius;
         const sy = cy - rp.y * radius;
         if (sy > height + 8 || sy < -8 || sx < -8 || sx > width + 8) continue;
 
-        const depth = Math.max(0, rp.z);
+        const depth = rp.z;
         if (dot.isLand) {
-          const alpha = Math.min(0.96, 0.34 + depth * 0.64);
-          const r = 1.15 + depth * 1.1;
-          ctx.beginPath();
-          ctx.arc(sx, sy, r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-          ctx.fill();
+          const alpha = Math.min(0.96, 0.32 + depth * 0.66);
+          const sz = (2.4 + depth * 2.2) * (isMobile ? 0.92 : 1);
+          if (sprite) {
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(sprite, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+          } else {
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+            ctx.fillRect(sx - 1, sy - 1, 2, 2);
+          }
         } else {
-          const alpha = 0.08 + depth * 0.1;
-          ctx.beginPath();
-          ctx.arc(sx, sy, 0.85, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(219, 234, 254, ${alpha.toFixed(3)})`;
-          ctx.fill();
+          ctx.globalAlpha = 0.08 + depth * 0.07;
+          ctx.fillStyle = '#DBEAFE';
+          ctx.fillRect(sx - 0.6, sy - 0.6, 1.3, 1.3);
         }
       }
+      ctx.globalAlpha = 1;
 
-      // 4. Luminous white intercontinental connection arcs with traveling light pulses
-      const arcSteps = 44;
+      // 4. Luminous Intercontinental Comet Arcs (lighter composite)
+      const arcSteps = 40;
       for (let aIdx = 0; aIdx < ARCS.length; aIdx += 1) {
         const [fromIdx, toIdx, phaseOffset] = ARCS[aIdx];
         const vA = CITY_VECTORS[fromIdx];
@@ -367,137 +420,128 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
           );
           const sx = cx + rp.x * radius;
           const sy = cy - rp.y * radius;
-          const visible = rp.z > -0.15 && sy < height + 20 && sy > -20;
-          if (visible) anyVisible = true;
-          arcPts.push({ x: sx, y: sy, z: rp.z, visible });
+          const vis = rp.z > -0.05 && sy < height + 20 && sy > -20;
+          if (vis) anyVisible = true;
+          arcPts.push({ x: sx, y: sy, z: rp.z, visible: vis });
         }
         if (!anyVisible) continue;
 
+        ctx.lineWidth = 1.1;
         for (let s = 0; s < arcSteps; s += 1) {
           const p0 = arcPts[s];
           const p1 = arcPts[s + 1];
-          if (!p0.visible && !p1.visible) continue;
+          if (!p0.visible || !p1.visible) continue;
           const avgZ = (p0.z + p1.z) * 0.5;
-          const alpha = avgZ > 0 ? 0.22 + avgZ * 0.26 : 0.08;
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(avgZ > 0 ? 0.18 + avgZ * 0.24 : 0.06).toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
-          ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = 1.15;
           ctx.stroke();
         }
 
         if (!reducedMotion) {
-          const headT = (elapsedSec * 0.2 + phaseOffset) % 1;
-          const tailStart = Math.max(0, headT - 0.22);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const headT = (elapsedSec * 0.22 + phaseOffset) % 1;
+          const tailStart = Math.max(0, headT - 0.28);
           const iStart = Math.floor(tailStart * arcSteps);
           const iEnd = Math.min(arcSteps, Math.ceil(headT * arcSteps));
 
           for (let s = iStart; s < iEnd; s += 1) {
             const p0 = arcPts[s];
             const p1 = arcPts[s + 1];
-            if (!p0.visible && !p1.visible) continue;
+            if (!p0.visible || !p1.visible) continue;
             const segT = (s + 0.5) / arcSteps;
-            const progress = Math.max(
-              0,
-              Math.min(1, (segT - tailStart) / (headT - tailStart + 0.001)),
-            );
-            const alpha = Math.pow(progress, 1.35) * 0.92;
+            const prog = Math.max(0, Math.min(1, (segT - tailStart) / (headT - tailStart + 0.001)));
+            const alpha = Math.pow(prog, 1.4) * 0.88;
+            ctx.strokeStyle = prog > 0.72
+              ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+              : `rgba(96, 165, 250, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = 1.4 + prog * 1.0;
+            ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(p0.x, p0.y);
             ctx.lineTo(p1.x, p1.y);
-            ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
-            ctx.lineWidth = 2.0;
-            ctx.lineCap = 'round';
             ctx.stroke();
           }
 
-          const headIdx = Math.min(arcSteps, Math.round(headT * arcSteps));
-          const hp = arcPts[headIdx];
+          const hp = arcPts[Math.min(arcSteps, Math.round(headT * arcSteps))];
           if (hp && hp.visible && hp.z > 0) {
-            const glow = ctx.createRadialGradient(hp.x, hp.y, 0.5, hp.x, hp.y, 8);
+            const glow = ctx.createRadialGradient(hp.x, hp.y, 0.5, hp.x, hp.y, 9);
             glow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-            glow.addColorStop(0.45, 'rgba(191, 219, 254, 0.65)');
+            glow.addColorStop(0.45, 'rgba(147, 197, 253, 0.55)');
             glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
             ctx.fillStyle = glow;
             ctx.beginPath();
-            ctx.arc(hp.x, hp.y, 8, 0, Math.PI * 2);
+            ctx.arc(hp.x, hp.y, 9, 0, Math.PI * 2);
             ctx.fill();
           }
+          ctx.restore();
+        }
+      }
+
+      // 5. City Double-Ring Pulses on Canvas + Frosted DOM Chinese Pills (Zero React setState!)
+      const visibleCities: Array<{ idx: number; sx: number; sy: number; z: number; alpha: number }> = [];
+      for (let i = 0; i < CITY_VECTORS.length; i += 1) {
+        const rp = rotatePoint(CITY_VECTORS[i], yaw, pitch);
+        const alpha = smoothstep(0.18, 0.42, rp.z);
+        const sx = cx + rp.x * radius;
+        const sy = cy - rp.y * radius;
+        const inBounds = sy < height - 74 && sy > 28 && sx > 72 && sx < width - 72;
+
+        if (alpha > 0.02 && inBounds) {
+          visibleCities.push({ idx: i, sx, sy, z: rp.z, alpha });
+          const pulse = reducedMotion ? 0.5 : (elapsedSec * 0.56 + i * 0.37) % 1;
+          const isEmeraldPulse = i % 3 === 0;
+          const ringRgb = isEmeraldPulse ? '16, 185, 129' : '255, 255, 255';
+
+          ctx.strokeStyle = `rgba(${ringRgb}, ${((1 - pulse) * 0.48 * alpha).toFixed(3)})`;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 4 + pulse * 14, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
       ctx.restore();
 
-      // Crisp bright outer atmospheric edge ring along the top arc
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, Math.PI, Math.PI * 2, false);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-
-      // 5. Floating crisp white city label pills (Boardy signature "New York" badge!)
-      const visibleCities: Array<{ city: GlobeCity; sx: number; sy: number; z: number; idx: number }> = [];
-      for (let i = 0; i < CITY_VECTORS.length; i += 1) {
-        const rp = rotatePoint(CITY_VECTORS[i], yaw, pitch);
-        if (rp.z <= 0.25) continue;
-        const sx = cx + rp.x * radius;
-        const sy = cy - rp.y * radius;
-        if (sy > height - 74 || sy < 24 || sx < 68 || sx > width - 68) continue;
-        visibleCities.push({ city: CITIES[i], sx, sy, z: rp.z, idx: i });
-      }
+      // Update frosted Chinese DOM city pills (at most 2 desktop / 1 mobile)
       visibleCities.sort((a, b) => b.z - a.z);
-
-      for (let k = 0; k < Math.min(2, visibleCities.length); k += 1) {
-        const item = visibleCities[k];
-        const pulse = reducedMotion ? 0.5 : (Math.sin(elapsedSec * 2.2 + item.idx * 1.1) + 1) * 0.5;
-
-        // Glowing white beacon dot
-        ctx.beginPath();
-        ctx.arc(item.sx, item.sy, 5 + pulse * 4, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.18 + pulse * 0.16).toFixed(3)})`;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(item.sx, item.sy, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fill();
-
-        // Crisp white floating city pill above beacon (only for top-most visible city on narrow screens)
-        if (width >= 520 || k === 0) {
-          const label = item.city.name;
-          ctx.font = '500 11.5px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
-          const tw = ctx.measureText(label).width;
-          const pw = tw + 18;
-          const ph = 24;
-          const px = item.sx - pw / 2;
-          const py = item.sy - ph - 10;
-
-          ctx.save();
-          ctx.shadowColor = 'rgba(13, 17, 23, 0.16)';
-          ctx.shadowBlur = 12;
-          ctx.shadowOffsetY = 4;
-          drawRoundedPill(ctx, px, py, pw, ph, 12);
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-          ctx.fill();
-          ctx.restore();
-
-          ctx.fillStyle = '#0D1117';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, item.sx, py + ph / 2 + 0.5);
+      const maxPills = isMobile ? 1 : 2;
+      const shownIds = new Map<number, { sx: number; sy: number; alpha: number }>();
+      for (let k = 0; k < Math.min(maxPills, visibleCities.length); k += 1) {
+        const c = visibleCities[k];
+        shownIds.set(c.idx, { sx: c.sx, sy: c.sy, alpha: c.alpha });
+      }
+      for (let i = 0; i < CITIES.length; i += 1) {
+        const pillEl = pillRefs.current[i];
+        if (!pillEl) continue;
+        const pos = shownIds.get(i);
+        if (pos) {
+          pillEl.style.opacity = pos.alpha.toFixed(3);
+          pillEl.style.transform = `translate3d(${pos.sx.toFixed(1)}px, ${(pos.sy - 14).toFixed(1)}px, 0) translate(-50%, -100%)`;
+        } else {
+          pillEl.style.opacity = '0';
         }
       }
 
-      if (!reducedMotion && advance) {
+      if (!reducedMotion && advance && isActive()) {
         rafId = window.requestAnimationFrame((t) => drawFrame(t, true));
+      } else {
+        rafId = 0;
       }
     };
 
     const resize = () => {
-      width = Math.max(300, wrap.clientWidth || 1180);
-      height = Math.max(150, wrap.clientHeight || 300);
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(300, wrap.clientWidth || 1440);
+      height = Math.max(180, wrap.clientHeight || 310);
+      isMobile = width < 640;
+      dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -508,25 +552,108 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
       }
     };
 
-    resize();
+    const startLoop = () => {
+      if (!reducedMotion && !rafId && isActive()) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame((t) => drawFrame(t, true));
+      }
+    };
 
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => resize());
-      ro.observe(wrap);
+    // Pointer inertia drag-to-spin (touch-action: pan-y preserves vertical scroll!)
+    const onPointerDown = (e: PointerEvent) => {
+      if (reducedMotion) return;
+      ph.isDragging = true;
+      ph.lastX = e.clientX;
+      ph.lastY = e.clientY;
+      ph.velYaw = 0;
+      ph.velPitch = 0;
+      ph.lastInteractAt = performance.now();
+      setDragging(true);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!ph.isDragging) return;
+      const dx = e.clientX - ph.lastX;
+      const dy = e.clientY - ph.lastY;
+      ph.lastX = e.clientX;
+      ph.lastY = e.clientY;
+      const dyaw = dx * 0.0045;
+      const dpitch = dy * 0.0022;
+      ph.yaw += dyaw;
+      ph.pitch = Math.max(0.1, Math.min(0.52, ph.pitch + dpitch));
+      ph.velYaw = dyaw;
+      ph.velPitch = dpitch;
+      ph.lastInteractAt = performance.now();
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!ph.isDragging) return;
+      ph.isDragging = false;
+      ph.lastInteractAt = performance.now();
+      setDragging(false);
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    };
+
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          inView = entries[0]?.isIntersecting ?? true;
+          if (isActive()) startLoop();
+          else if (rafId) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+        },
+        { rootMargin: '80px 0px' },
+      );
+      io.observe(wrap);
     }
-    window.addEventListener('resize', resize);
 
-    if (!reducedMotion) {
-      rafId = window.requestAnimationFrame((t) => drawFrame(t, true));
-    } else {
+    const onVis = () => {
+      docVisible = !document.hidden;
+      if (isActive()) startLoop();
+      else if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    resize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    ro?.observe(wrap);
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', onVis);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+
+    if (reducedMotion) {
       drawFrame(performance.now(), false);
+    } else {
+      startLoop();
     }
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVis);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
       ro?.disconnect();
+      io?.disconnect();
     };
   }, [rafPaused]);
 
@@ -535,12 +662,29 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={`lc4-globe-horizon ${submerged ? 'is-submerged' : ''}`}
-      aria-label="全球分身实时引荐网络"
+      className={`lc4-globe-horizon ${submerged ? 'is-submerged' : ''} ${dragging ? 'is-dragging' : ''}`}
+      aria-label="全球分身实时引荐网络（可拖动旋转）"
       aria-hidden={submerged}
     >
       <canvas ref={canvasRef} className="lc4-globe-canvas" aria-hidden="true" />
-      {/* Boardy-inspired crisp white floating live-intro capsule over the lower globe */}
+
+      {/* Crisp 12.5px frosted Chinese DOM city beacons positioned via rAF */}
+      <div className="lc4-globe-cities-layer" aria-hidden="true">
+        {CITIES.map((city, idx) => (
+          <div
+            key={city.name}
+            ref={(el) => {
+              pillRefs.current[idx] = el;
+            }}
+            className="lc4-globe-city-pill"
+          >
+            <i className="lc4-city-dot" />
+            <span>{city.zhName}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Frosted porcelain live-intro capsule over the lower globe */}
       <div className="lc4-globe-micro-anchor">
         <div
           key={matchingPaused ? 'paused' : feedIdx}
@@ -553,7 +697,7 @@ export const GlobeHorizon: React.FC<GlobeHorizonProps> = ({
             <span className="lc4-globe-live-text">分身静修中 · 自动匹配已暂停，随时可一键恢复</span>
           ) : (
             <span className="lc4-globe-live-text">
-              刚刚促成 <strong>{currentItem.from}</strong> ↔ <strong>{currentItem.to}</strong> · {currentItem.detail}
+              <strong>{currentItem.from}</strong> ↔ <strong>{currentItem.to}</strong> · {currentItem.detail}
             </span>
           )}
         </div>

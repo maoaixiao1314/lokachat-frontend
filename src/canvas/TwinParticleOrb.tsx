@@ -84,7 +84,7 @@ export const TwinParticleOrb: React.FC<TwinParticleOrbProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 640 ? 1.5 : 2);
     canvas.width = Math.round(size * dpr);
     canvas.height = Math.round(size * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -209,16 +209,52 @@ export const TwinParticleOrb: React.FC<TwinParticleOrbProps> = ({
       return;
     }
 
+    let inView = true;
+    let docVisible = typeof document === 'undefined' ? true : !document.hidden;
+
     const render = (now: number) => {
+      if (!inView || !docVisible) {
+        rafId = 0;
+        return;
+      }
       const tSec = now * 0.001 + phaseOffset;
       energy += (targetEnergyRef.current - energy) * 0.07;
       drawFrame(tSec, energy);
       rafId = window.requestAnimationFrame(render);
     };
 
+    const resumeIfVisible = () => {
+      if (inView && docVisible && !rafId) {
+        rafId = window.requestAnimationFrame(render);
+      } else if ((!inView || !docVisible) && rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          inView = entries[0]?.isIntersecting ?? true;
+          resumeIfVisible();
+        },
+        { rootMargin: '80px 0px' },
+      );
+      io.observe(canvas);
+    }
+
+    const onVis = () => {
+      docVisible = !document.hidden;
+      resumeIfVisible();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
     rafId = window.requestAnimationFrame(render);
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [size, isPeer, isStatic, phaseOffset]);
 

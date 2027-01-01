@@ -2938,21 +2938,24 @@ export const SingleCanvasApp: React.FC = () => {
               aria-label={`查看 ${twinName} 的记忆`}
               title="点击查看分身记忆"
             >
-              <TwinParticleOrb
-                variant="ink"
-                size={isMobileViewport ? 62 : 82}
-                showRings
-                state={
-                  matchingConfig.matchingPaused
-                    ? 'hibernating'
-                    : onboardingModal.open || activeDrawer || contactModalOpen
-                      ? 'frozen'
-                      : composerFocused || composerText.trim().length > 0
-                        ? 'listening'
-                        : 'awakening'
-                }
-                ariaLabel={`${twinName} 活体分身`}
-              />
+              <span className="lc4-orb-pedestal">
+                <span className="lc4-orb-orbit" aria-hidden="true" />
+                <TwinParticleOrb
+                  variant="ink"
+                  size={isMobileViewport ? 62 : 82}
+                  showRings={false}
+                  state={
+                    matchingConfig.matchingPaused
+                      ? 'hibernating'
+                      : onboardingModal.open || activeDrawer || contactModalOpen
+                        ? 'frozen'
+                        : composerFocused || composerText.trim().length > 0
+                          ? 'listening'
+                          : 'awakening'
+                  }
+                  ariaLabel={`${twinName} 活体分身`}
+                />
+              </span>
               <span className="lc4-hero-orb-caption">
                 <i
                   className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`}
@@ -2970,14 +2973,14 @@ export const SingleCanvasApp: React.FC = () => {
             </button>
 
             <h1 className="lc4-hero-title">
-              <span>不用知道名字，</span>
+              <span className="lc4-hero-line-1">匿名破圈，</span>
               <br />
-              <span>直接认识对的人。</span>
+              <span className="lc4-hero-line-2">只见对的人。</span>
             </h1>
             <p className="lc4-hero-sub">
               {matchingConfig.matchingPaused
                 ? '分身当前正在静修，随时可恢复自动匹配或直接开口找人。'
-                : '说清你想找谁，你的 AI 分身先跨圈层聊完 4 轮再交给你拍板。'}
+                : '分身先私下过招，双向点头才揭牌。'}
             </p>
           </div>
         )}
