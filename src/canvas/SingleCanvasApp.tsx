@@ -36,13 +36,11 @@ import {
   readIntroRecords,
   readMatchingConfig,
   readOnboardingState,
-  readSkipBannerDismissed,
   upsertIntroRecord,
   writeDraftProfile,
   writeIntroRecords,
   writeMatchingConfig,
   writeOnboardingState,
-  writeSkipBannerDismissed,
   type CanvasIntroRecord,
   type CanvasMatchingConfig,
   type CanvasOnboardingState,
@@ -345,24 +343,6 @@ const IconPlusMini: React.FC = () => (
   </svg>
 );
 
-const IconMemoryGlyph: React.FC = () => (
-  <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <circle cx="8" cy="8" r="5.6" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M8 5.2v2.8l2 1.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const IconLinkGlyph: React.FC = () => (
-  <svg width={13} height={13} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path
-      d="M6.6 9.4 9.4 6.6M5.4 7.4 4.1 8.7a2.2 2.2 0 1 0 3.1 3.1l1.3-1.3M10.6 8.6l1.3-1.3a2.2 2.2 0 0 0-3.1-3.1L7.5 5.5"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
 const IconArrowUp: React.FC<{ size?: number }> = ({ size = 15 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path d="M8 12.6V3.6M4.2 7.2 8 3.4l3.8 3.8" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
@@ -474,9 +454,6 @@ export const SingleCanvasApp: React.FC = () => {
   );
   const [introRecords, setIntroRecords] = useState<CanvasIntroRecord[]>(() => readIntroRecords());
   const [draftProfile, setDraftProfile] = useState(() => readDraftProfile());
-  const [skipBannerDismissed, setSkipBannerDismissed] = useState<boolean>(() =>
-    readSkipBannerDismissed(),
-  );
   const [matchingAnchor, setMatchingAnchor] = useState<'settings' | 'history'>('settings');
   const [onboardingModal, setOnboardingModal] = useState<{
     open: boolean;
@@ -2621,7 +2598,6 @@ export const SingleCanvasApp: React.FC = () => {
     setIntroRecords([]);
     setDraftProfile(null);
     setOnboardingState(defaultOnboardingState());
-    setSkipBannerDismissed(false);
     setViewHorizonOverride(true);
     setFormDisplayName('');
     setFormEmail('');
@@ -2692,7 +2668,7 @@ export const SingleCanvasApp: React.FC = () => {
 
   return (
     <div className={`lc4-root is-${canvasPhase}`}>
-      {/* ── Single-Row Ultra-Minimal Header (ZERO Dual Tabs · ZERO Red Dots) ── */}
+      {/* ── Ultra-Minimal Boardy × Meta Muse Topbar (Zero Visual Noise) ── */}
       <header className={`lc4-topbar ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="lc4-topbar-inner">
           <div className="lc4-topbar-left">
@@ -2715,44 +2691,34 @@ export const SingleCanvasApp: React.FC = () => {
                 <BrandMark size={15} />
               </span>
               <span className="lc4-brand-name">LokaChat</span>
-              {canvasPhase === 'stream' && twinName !== '我的分身' && (
-                <span className="lc4-brand-sub">· {twinName}</span>
-              )}
             </button>
 
-            <button
-              type="button"
-              className={`lc4-status-pill ${matchingConfig.matchingPaused ? 'is-paused' : ''}`}
-              onClick={() => {
-                if (matchingConfig.matchingPaused) {
+            {matchingConfig.matchingPaused && (
+              <button
+                type="button"
+                className="lc4-paused-chip"
+                onClick={() =>
                   handleUpdateMatchingConfig(
                     { matchingPaused: false, pauseUntil: null },
                     '已恢复自动匹配',
-                  );
-                } else {
-                  setMatchingAnchor('settings');
-                  setActiveDrawer('matching');
+                  )
                 }
-              }}
-              title={matchingConfig.matchingPaused ? '点击立即恢复自动匹配' : '查看找人节奏与状态'}
-            >
-              <i className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`} aria-hidden="true" />
-              <span>
-                {matchingConfig.matchingPaused
-                  ? '已暂停 · 点击恢复'
-                  : `活跃中 · ${matchingConfig.weeklyCap}位/周`}
-              </span>
-            </button>
+                title="点击立即恢复自动匹配"
+              >
+                <i className="lc4-status-dot is-amber" aria-hidden="true" />
+                <span>已暂停 · 恢复</span>
+              </button>
+            )}
           </div>
 
-          <div className="lc4-topbar-right">
-            {messages.length > 0 && (
+          <nav className="lc4-topbar-right" aria-label="主导航">
+            {messages.length > 0 && canvasPhase === 'stream' && (
               <button
                 type="button"
-                className="lc4-top-ghost-btn"
+                className="lc4-top-link"
                 onClick={resetCanvasSession}
                 aria-label="新对话"
-                title="新对话"
+                title="开启新对话"
               >
                 <IconPlusMini />
                 <span className="lc4-top-btn-label">新对话</span>
@@ -2761,7 +2727,7 @@ export const SingleCanvasApp: React.FC = () => {
 
             <button
               type="button"
-              className={`lc4-top-ghost-btn ${activeDrawer === 'matching' ? 'is-active' : ''}`}
+              className={`lc4-top-link ${activeDrawer === 'matching' ? 'is-active' : ''}`}
               aria-expanded={activeDrawer === 'matching'}
               onClick={() => {
                 setAccountOpen(false);
@@ -2769,10 +2735,8 @@ export const SingleCanvasApp: React.FC = () => {
                 setActiveDrawer((d) => (d === 'matching' ? null : 'matching'));
               }}
               aria-label="引荐"
-              title="引荐节奏与记录"
             >
-              <IconShield size={14} />
-              <span className="lc4-top-btn-label">引荐</span>
+              <span>引荐</span>
               {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length > 0 && (
                 <span className="lc4-top-count-chip">
                   {introRecords.filter((r) => r.status === 'sentinel' || r.status === 'waiting_peer').length}
@@ -2782,32 +2746,28 @@ export const SingleCanvasApp: React.FC = () => {
 
             <button
               type="button"
-              className={`lc4-top-ghost-btn ${activeDrawer === 'memory' ? 'is-active' : ''}`}
+              className={`lc4-top-link ${activeDrawer === 'memory' ? 'is-active' : ''}`}
               aria-expanded={activeDrawer === 'memory'}
               onClick={() => {
                 setAccountOpen(false);
                 setActiveDrawer((d) => (d === 'memory' ? null : 'memory'));
               }}
               aria-label="记忆"
-              title="分身记忆"
             >
-              <IconMemoryGlyph />
-              <span className="lc4-top-btn-label">记忆</span>
+              <span>记忆</span>
             </button>
 
             <button
               type="button"
-              className={`lc4-top-ghost-btn ${activeDrawer === 'connect' ? 'is-active' : ''}`}
+              className={`lc4-top-link ${activeDrawer === 'connect' ? 'is-active' : ''}`}
               aria-expanded={activeDrawer === 'connect'}
               onClick={() => {
                 setAccountOpen(false);
                 setActiveDrawer((d) => (d === 'connect' ? null : 'connect'));
               }}
               aria-label="连接"
-              title="上下文与连接"
             >
-              <IconLinkGlyph />
-              <span className="lc4-top-btn-label">连接</span>
+              <span>连接</span>
             </button>
 
             {isVerified ? (
@@ -2850,13 +2810,13 @@ export const SingleCanvasApp: React.FC = () => {
             ) : (
               <button
                 type="button"
-                className="lc4-top-outline-btn"
+                className="lc4-top-cta-pill"
                 onClick={openBindModalDirect}
               >
                 绑定联络
               </button>
             )}
-          </div>
+          </nav>
         </div>
       </header>
 
@@ -2864,34 +2824,9 @@ export const SingleCanvasApp: React.FC = () => {
           THE ONE SINGLE LIVING SURFACE (Persistent Single Composer DOM!)
          ════════════════════════════════════════════════════════════════ */}
       <main className={`lc4-surface is-${canvasPhase}`}>
-        {/* Horizon Headline Block (Only visible in Horizon) */}
+        {/* Horizon Headline Block (Boardy Monumental Scale × Meta Muse Serenity) */}
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-head-block">
-            {onboardingState.status === 'skipped' && !skipBannerDismissed && !isVerified && (
-              <div className="lc4-skip-whisper-bar" role="status">
-                <span>补充 30 秒分身画像与找人节奏，跨圈匹配准 3 倍</span>
-                <button
-                  type="button"
-                  className="lc4-skip-whisper-cta"
-                  onClick={() => setOnboardingModal({ open: true, mode: 'fresh' })}
-                >
-                  去唤醒 →
-                </button>
-                <button
-                  type="button"
-                  className="lc4-skip-whisper-close"
-                  aria-label="不再提示唤醒引导"
-                  onClick={() => {
-                    setSkipBannerDismissed(true);
-                    writeSkipBannerDismissed(true);
-                  }}
-                >
-                  <IconClose size={11} />
-                </button>
-              </div>
-            )}
-
-            {/* Single Living Twin Hero Centerpiece (Restored Original Voice-Call Fluid Ink Orb!) */}
             <button
               type="button"
               className="lc4-hero-orb-stage"
@@ -2901,7 +2836,7 @@ export const SingleCanvasApp: React.FC = () => {
             >
               <TwinParticleOrb
                 variant="ink"
-                size={isMobileViewport ? 72 : 96}
+                size={isMobileViewport ? 62 : 82}
                 showRings
                 state={
                   matchingConfig.matchingPaused
@@ -2914,7 +2849,7 @@ export const SingleCanvasApp: React.FC = () => {
                 }
                 ariaLabel={`${twinName} 活体分身`}
               />
-              <span className="lc4-hero-orb-pill">
+              <span className="lc4-hero-orb-caption">
                 <i
                   className={`lc4-status-dot ${matchingConfig.matchingPaused ? 'is-amber' : 'is-emerald'}`}
                   aria-hidden="true"
@@ -2932,14 +2867,13 @@ export const SingleCanvasApp: React.FC = () => {
 
             <h1 className="lc4-hero-title">
               <span>不用知道名字，</span>
+              <br />
               <span>直接认识对的人。</span>
             </h1>
             <p className="lc4-hero-sub">
               {matchingConfig.matchingPaused
-                ? '分身当前正在静修（自动匹配已暂停），随时可一键恢复或直接找人。'
-                : onboardingState.status === 'completed'
-                  ? `${twinName} 已记住你的背景与 ${customNeverRules.length} 条底线，说清想找谁，先替你聊完 4 轮。`
-                  : '说清你想找谁，分身先替你核对方向与条件。'}
+                ? '分身当前正在静修，随时可恢复自动匹配或直接开口找人。'
+                : '说清你想找谁，你的 AI 分身先跨圈层聊完 4 轮再交给你拍板。'}
             </p>
           </div>
         )}
