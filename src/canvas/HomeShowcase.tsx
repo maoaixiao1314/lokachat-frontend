@@ -39,18 +39,18 @@ export interface HomeShowcaseProps {
 const INTRO_STEPS = [
   {
     num: '01',
-    title: '说清想见谁',
-    body: '像发消息给朋友一样，说出你手头的事和标准。',
+    title: '说清你要找谁',
+    body: '不知道名字也没关系。像对朋友开口一样，说出你手头的事、硬条件和排除项。',
   },
   {
     num: '02',
-    title: '分身匿名摸底',
-    body: '双方分身先核对契合度，同意前没人知道你是谁。',
+    title: '双分身私下聊 4 轮排雷',
+    body: '你的分身跨出二度关系网筛人，先核对方向、拍板权与底线，同意前零身份暴露。',
   },
   {
     num: '03',
-    title: '双方点头再介绍',
-    body: '两边确认后，一封体面的引荐信直达邮箱。',
+    title: '双方点头，邮箱与对话双轨直连',
+    body: '两边独立同意后发出双人暖引荐信；对方在常用邮箱回信，你留在对话框就能直接看、直接回。',
   },
 ] as const;
 
@@ -117,42 +117,42 @@ const PREVIEW_SCENARIOS: ReadonlyArray<PreviewScenario> = [
 const TWIN_ACCORDION = [
   {
     id: 'memory' as const,
-    title: '记住你的标准',
-    body: '随口一句「只见能拍板的人」，分身自动记下并在每轮代聊里执行。',
+    title: '记住你的全部上下文，找人从不从零解释',
+    body: '随口一句「只见能拍板的人」「以后别推中介」，分身自动沉淀为长期记忆；也能一键导入 Claude / Codex / ChatGPT 对你的认知，每条记忆随时可查、可改、可忘掉。',
   },
   {
     id: 'boundary' as const,
-    title: '守住你的边界',
-    body: '双方独立点头前，姓名、公司与邮箱全部锁定，绝不越界报底价。',
+    title: '守住商业底线，把敏感试探挡在见面之前',
+    body: '替你出去社交时只递出脱敏名片，双方点头前锁定姓名与邮箱；先聊到第 3 轮时，一旦对方试探底价、估值或排他条款，分身当场礼貌拦下，留给两位真人亲谈。',
   },
   {
     id: 'always' as const,
-    title: '全天候替你摸底',
-    body: '不用翻名单、不用群发冷邮件，分身在后台先核验 4 轮再交给你拍板。',
+    title: '双轨直回、自动约时间与密送退场',
+    body: '双方点头后由分身居中发信；你在对话框就能看对方邮件回信并沿原线程直回，一句「帮我们约时间」自动协调日历，聊顺后移入密送它就悄然退场。',
   },
 ] as const;
 
 const MEMORY_PRESETS = [
-  { label: '只见决策人', reply: '记住了。以后只帮你筛能直接拍板的决策人。' },
-  { label: '不提前报估值', reply: '记住了。在你们真人直聊前，绝不透露估值与底价。' },
-  { label: '不要中介', reply: '明白。遇到中介或转手介绍，我会直接替你婉拒。' },
+  { label: '只见决策人', reply: '记住了。以后跨圈层找人时，只替你筛能直接拍板的一手决策人。' },
+  { label: '不提前报估值', reply: '记住了。和对方分身摸底时，遇到估值、底价或排他试探，我当场替你拦下。' },
+  { label: '不要中介', reply: '明白。遇到融资中介或二道转手，在筛人阶段就会直接过滤掉。' },
 ] as const;
 
 const MCP_STEPS = [
   {
     num: '01',
-    title: '你的 AI 写出初稿',
-    body: '基于长期对话总结你的项目与想见的人，不用重复填表。',
+    title: '把已经懂你的 AI 直接连上分身',
+    body: '复制一行标准 MCP 配置接入 Claude、Codex、ChatGPT 或 Cursor，聊项目聊到缺人时随口就能派活。',
   },
   {
     num: '02',
-    title: '由你点头确认',
-    body: '任何外联或引荐请求，未经你同意绝不擅自发出。',
+    title: '任何外联与引荐，始终由你拍板',
+    body: '外部 AI 只负责把上下文移交给你的分身；未经你本人点头，绝不擅自向外发出任何邀约。',
   },
   {
     num: '03',
-    title: '分身接手促成见面',
-    body: '跨圈层匿名核验后，双方同意即在邮箱完成双人暖引荐。',
+    title: '跨平台找人与记忆实时同步',
+    body: '在外部 AI 发起的找人任务、4 轮核验与双人暖引荐信，全部无缝同步回你的 LokaChat 分身。',
   },
 ] as const;
 
@@ -352,13 +352,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
         >
           <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
+              <span className="lc4-banner-eyebrow">01 · 替你找人</span>
               <h2 id="home-boardy-h" className="lc4-h2-monument">
-                一次引荐，
+                不用大海捞针，
                 <br />
-                如何发生。
+                让分身先替你聊透。
               </h2>
               <p className="lc4-sub-monument">
-                不群发、不打扰，双方分身先谈拢再见面。
+                告别群发冷邮件与低效寒暄。你的分身先跨圈层筛人、匿名聊透 4 轮，只把真正对口的一手决策人送到你面前。
               </p>
 
               <div className="lc4-clean-steps" role="tablist" aria-label="引荐三步流程">
@@ -507,7 +508,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                         }}
                       >
                         {isUnlockedStep ? <IconCheck size={12} /> : <IconUnlock size={12} />}
-                        <span>{isUnlockedStep ? '双方已同意 · 引荐信已发' : '模拟双方同意'}</span>
+                        <span>{isUnlockedStep ? '已发引荐信' : '模拟双方同意'}</span>
                       </button>
                       <button
                         type="button"
@@ -520,7 +521,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                           )
                         }
                       >
-                        <span>帮我找这位</span>
+                        <span>派分身找这位</span>
                         <IconArrowRight size={12} />
                       </button>
                     </div>
@@ -543,11 +544,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
         >
           <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
+              <span className="lc4-banner-eyebrow">02 · 个人分身</span>
               <h2 id="home-twin-h" className="lc4-h2-monument">
-                越懂你，越准。
+                只站在你一边的分身，
+                <br />
+                越聊越懂你。
               </h2>
               <p className="lc4-sub-monument">
-                随时一句自然语言，改偏好、设底线，把繁琐筛选交给分身。
+                它不是全网共用的撮合机器人，而是只对你负责的私人代理——懂你手头的项目、守住绝不越界的底线，每一次反馈都在让下一次找人更准。
               </p>
 
               <div className="lc4-muse-accordion lc4-clean-acc" role="tablist" aria-label="分身核心能力">
@@ -725,13 +729,14 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
         >
           <div className="lc4-luxury-split">
             <div className="lc4-luxury-left">
+              <span className="lc4-banner-eyebrow">03 · MCP 开放接入</span>
               <h2 id="home-mcp-h" className="lc4-h2-monument">
-                你的 AI 懂你，
+                把你的分身，
                 <br />
-                我来找人。
+                带进你每天用的 AI。
               </h2>
               <p className="lc4-sub-monument">
-                把你在 Claude、Codex、ChatGPT 或 Cursor 里的积累直接带给分身。
+                你的分身不该被锁在单一网页里。连上标准 MCP 协议，在 Claude、Codex、ChatGPT 或 Cursor 里聊到缺人时随口一句，分身立刻动身替你跨圈层找人。
               </p>
 
               <div className="lc4-clean-steps lc4-mcp-steps">
@@ -886,8 +891,8 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
 
           {/* Iconic Boardy-Style Closing Band with Vector Ecosystem Arc */}
           <div className="lc4-closing-finale">
-            <h3 className="lc4-closing-title">准备好见第一位了吗？</h3>
-            <p className="lc4-closing-sub">说清你想见谁，剩下的交给分身。</p>
+            <h3 className="lc4-closing-title">你的个人分身，已经就位。</h3>
+            <p className="lc4-closing-sub">告诉它你正在做什么、想见谁，剩下的交给分身。</p>
 
             <div className="lc4-ecosystem-arc" aria-label="支持接入的 AI 与协同工具">
               <svg
@@ -938,7 +943,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 }
               }}
             >
-              <span>{isVerified ? '回到顶部，开始找人' : '免费开始'}</span>
+              <span>{isVerified ? '回到顶部，对分身开口' : '免费创建我的分身'}</span>
               <IconArrowRight size={14} />
             </button>
           </div>
@@ -963,7 +968,7 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 document.getElementById('home-boardy')?.scrollIntoView({ behavior: 'smooth' })
               }
             >
-              引荐方式
+              替你找人
             </button>
             <button
               type="button"
@@ -979,11 +984,11 @@ export const HomeShowcase: React.FC<HomeShowcaseProps> = ({
                 document.getElementById('home-mcp')?.scrollIntoView({ behavior: 'smooth' })
               }
             >
-              连接 AI
+              MCP 接入
             </button>
           </div>
 
-          <span className="lc4-footer-note">双盲引荐 · 随时退出</span>
+          <span className="lc4-footer-note">个人分身 · 双盲引荐 · 随时退出</span>
         </div>
       </footer>
     </div>

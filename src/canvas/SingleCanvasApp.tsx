@@ -3006,9 +3006,9 @@ export const SingleCanvasApp: React.FC = () => {
             <div className="lc4-topbar-anchors" aria-label="主页分区跳转">
               {(
                 [
-                  { id: 'boardy', target: 'home-boardy', label: '引荐方式' },
+                  { id: 'boardy', target: 'home-boardy', label: '替你找人' },
                   { id: 'twin', target: 'home-twin', label: '个人分身' },
-                  { id: 'mcp', target: 'home-mcp', label: '连接 AI' },
+                  { id: 'mcp', target: 'home-mcp', label: 'MCP 接入' },
                 ] as const
               ).map((item) => (
                 <button
@@ -3152,55 +3152,57 @@ export const SingleCanvasApp: React.FC = () => {
           THE ONE SINGLE LIVING SURFACE (Persistent Single Composer DOM!)
          ════════════════════════════════════════════════════════════════ */}
       <main className={`lc4-surface is-${canvasPhase}`}>
-        {/* Horizon Headline Block (Boardy Monumental Scale × Meta Muse Serenity) */}
+        {/* Horizon Headline Block (Personal Twin Protagonist × Boardy Clarity) */}
         {canvasPhase === 'horizon' && (
           <div className="lc4-horizon-head-block">
             <button
               type="button"
-              className="lc4-hero-presence-pill"
+              className="lc4-hero-twin-stage"
               onClick={() => {
                 if (isVerified) setActiveDrawer('memory');
                 else setOnboardingModal({ open: true, mode: 'fresh', initialStep: 1 });
               }}
               aria-label={`查看 ${twinName} 的分身状态`}
             >
-              <TwinParticleOrb
-                variant="ink"
-                size={26}
-                showRings={false}
-                state={
-                  matchingConfig.matchingPaused
-                    ? 'hibernating'
-                    : onboardingModal.open || activeDrawer || contactModalOpen
-                      ? 'frozen'
-                      : composerFocused || composerText.trim().length > 0
-                        ? 'listening'
-                        : 'idle'
-                }
-                ariaLabel={`${twinName} 活体分身`}
-              />
-              <span className="lc4-hero-presence-txt">
+              <span className="lc4-hero-twin-halo" aria-hidden="true">
+                <TwinParticleOrb
+                  variant="ink"
+                  size={68}
+                  showRings={false}
+                  state={
+                    matchingConfig.matchingPaused
+                      ? 'hibernating'
+                      : onboardingModal.open || activeDrawer || contactModalOpen
+                        ? 'frozen'
+                        : composerFocused || composerText.trim().length > 0
+                          ? 'listening'
+                          : 'idle'
+                  }
+                  ariaLabel={`${twinName} 活体分身`}
+                />
+              </span>
+              <span className="lc4-hero-twin-caption">
                 {!isVerified
-                  ? 'AI 分身 · 双方同意前保密'
+                  ? '你的个人 AI 分身 · 双方同意前保密'
                   : `${twinName} · ${
                       matchingConfig.matchingPaused
                         ? '已暂停'
                         : composerFocused || composerText.trim().length > 0
                           ? '正在听你说'
-                          : '已就位'
+                          : '已就位，随时派活'
                     }`}
               </span>
             </button>
 
             <h1 className="lc4-hero-title">
-              <span className="lc4-hero-line-1">说你想见谁，</span>
+              <span className="lc4-hero-line-1">你的个人分身，</span>
               <br />
-              <span className="lc4-hero-line-2">我来介绍。</span>
+              <span className="lc4-hero-line-2">替你先去见对的人。</span>
             </h1>
             <p className="lc4-hero-sub">
               {matchingConfig.matchingPaused
-                ? '匹配已暂停，点顶部恢复，或直接说你想见谁。'
-                : '分身先替你摸底，双方点头再引荐。'}
+                ? '匹配已暂停，点顶部恢复，或直接告诉分身你想见谁。'
+                : '它记住你的方向与底线，先替你跨出圈子私下摸底；双方都点头，一封暖引荐信直达收件箱。'}
             </p>
           </div>
         )}
@@ -3431,9 +3433,34 @@ export const SingleCanvasApp: React.FC = () => {
               handleUnifiedSubmit(trimmed);
             }}
           >
-            {/* Meta Muse Exact Circular '+' Capability Slot (Shown in Stream Mode) */}
+            {/* Persistent Living Twin Orb + Meta Muse Circular '+' Capability Slot (Shown in Stream Mode) */}
             {canvasPhase === 'stream' && (
-              <div className="lc4-skill-anchor" ref={skillAnchorRef}>
+              <>
+                <button
+                  type="button"
+                  className="lc4-composer-twin-anchor"
+                  onClick={() => setActiveDrawer('memory')}
+                  title={`${twinName} · 点击查看记忆与底线`}
+                  aria-label={`打开 ${twinName} 的记忆与底线`}
+                >
+                  <TwinParticleOrb
+                    variant="ink"
+                    size={28}
+                    showRings={false}
+                    state={
+                      matchingConfig.matchingPaused
+                        ? 'hibernating'
+                        : onboardingModal.open || activeDrawer || contactModalOpen
+                          ? 'frozen'
+                          : isAnyMissionBusy
+                            ? 'thinking'
+                            : composerFocused || composerText.trim().length > 0
+                              ? 'listening'
+                              : 'idle'
+                    }
+                  />
+                </button>
+                <div className="lc4-skill-anchor" ref={skillAnchorRef}>
                 {activeSkill === 'auto' ? (
                   <button
                     type="button"
@@ -3520,12 +3547,13 @@ export const SingleCanvasApp: React.FC = () => {
                   </div>
                 )}
               </div>
+              </>
             )}
 
             <div className={`lc4-composer-input-field ${canvasPhase === 'horizon' ? 'is-boardy-hero' : ''}`}>
               {canvasPhase === 'horizon' && (
                 <span className="lc4-hero-input-eyebrow" aria-hidden="true">
-                  想认识
+                  对分身说
                 </span>
               )}
               <input
@@ -3566,10 +3594,10 @@ export const SingleCanvasApp: React.FC = () => {
               >
                 <span>
                   {composerText.trim()
-                    ? '开始找人'
+                    ? '派分身去找'
                     : isVerified
-                      ? '试找一位'
-                      : '免费开始'}
+                      ? '派分身找第 1 位'
+                      : '创建我的分身'}
                 </span>
                 <IconArrowRight size={14} />
               </button>
@@ -3645,7 +3673,7 @@ export const SingleCanvasApp: React.FC = () => {
                   document.getElementById('home-boardy')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                <span>看引荐流程</span>
+                <span>看怎么找人</span>
                 <IconArrowDown size={12} />
               </button>
               <span className="lc4-opt-dot" aria-hidden="true" />
@@ -3660,7 +3688,7 @@ export const SingleCanvasApp: React.FC = () => {
                   });
                 }}
               >
-                <span>{isVerified ? '修改找人目标' : '创建分身'}</span>
+                <span>{isVerified ? '调整分身目标' : '30 秒创建分身'}</span>
                 <IconArrowRight size={12} />
               </button>
             </div>

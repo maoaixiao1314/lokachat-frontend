@@ -10181,6 +10181,70 @@ a.lc4-et-sim-btn {
   white-space: nowrap;
 }
 
+/* Personal Twin Hero Protagonist Stage (68px Living Orb + Warm Porcelain Halo) */
+.lc4-hero-twin-stage {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: transform 220ms var(--ease);
+}
+.lc4-hero-twin-stage:hover {
+  transform: translateY(-2px);
+}
+.lc4-hero-twin-halo {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 0%, rgba(244, 241, 234, 0.84) 68%, rgba(20, 21, 24, 0.04) 100%);
+  box-shadow:
+    0 12px 30px -14px rgba(20, 21, 24, 0.2),
+    0 0 0 1px rgba(20, 21, 24, 0.06);
+}
+.lc4-hero-twin-caption {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+}
+
+/* Persistent Living Twin Orb Anchored Left of Stream Floating Composer */
+.lc4-composer-twin-anchor {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  transition: transform 160ms var(--ease), border-color 160ms ease;
+}
+.lc4-composer-twin-anchor:hover {
+  transform: scale(1.06);
+  border-color: var(--line);
+}
+
+/* Refined Banner Eyebrow for 01 / 02 / 03 Homepage Sections */
+.lc4-banner-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+  margin-bottom: 12px;
+}
+
 @media (max-width: 680px) {
   .lc4-topbar-anchors {
     display: none;
